@@ -205,7 +205,7 @@ export default function GameRoom({
     setChatInput('');
   }, [chatInput, socket]);
 
-  const { onSquareClick, onDrop, onPromotionSelect, onPromotionCancel, resetGame } = useGameRoomMoveHandlers({
+  const { onSquareClick, onDrop, onPromotionSelect, onPromotionCancel } = useGameRoomMoveHandlers({
     game,
     fenHistory,
     myColor,
@@ -216,26 +216,25 @@ export default function GameRoom({
     clearInvalidMoveHighlight,
     pendingMoveRef,
     moveRequestCounterRef,
-    resetFeedbackTimerRef,
     setGame,
     setLastMove,
     setMoveFrom,
     pendingPromotion,
     setPendingPromotion,
-    setResetPulse,
   });
 
   const closeResultModal = useCallback(() => {
     setIsResultModalOpen(false);
   }, []);
 
+  const canRequestRoomAction = !!myColor && !!socket && socket.connectionState === 'connected';
+
   const handleResetGame = useCallback(() => {
-    resetGame();
+    if (!canRequestRoomAction || !socket) return;
+    socket.emit('request-reset');
     setPendingPromotion(null);
     setIsResultModalOpen(false);
-  }, [resetGame]);
-
-  const canRequestRoomAction = !!myColor && !!socket && socket.connectionState === 'connected';
+  }, [canRequestRoomAction, socket]);
 
   const requestUndo = useCallback(() => {
     if (!canRequestRoomAction || !socket) {
@@ -492,7 +491,8 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={handleResetGame}
-                  className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 ${resetPulse ? 'reset-feedback' : ''}`}
+                  disabled={!canRequestRoomAction}
+                  className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 disabled:cursor-not-allowed disabled:opacity-45 ${resetPulse ? 'reset-feedback' : ''}`}
                 >
                   {t('single.resetGame')}
                 </button>
@@ -577,7 +577,7 @@ export default function GameRoom({
       <GameResultModal
         isOpen={isResultModalOpen}
         onClose={closeResultModal}
-        onRestart={handleResetGame}
+        onRestart={canRequestRoomAction ? handleResetGame : undefined}
         title={modalData.title}
         subtitle={modalData.subtitle}
         outcome={gameResult?.outcome}

@@ -20,6 +20,7 @@ export type WorkerErrorCode = SharedWorkerErrorCode;
 
 export interface StoredRoomState {
   fen: string;
+  revision?: number;
   fenHistory?: string[];
 }
 

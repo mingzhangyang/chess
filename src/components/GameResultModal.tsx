@@ -6,7 +6,7 @@ import type { GameOutcome } from '../utils/gameResult';
 interface GameResultModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRestart: () => void;
+  onRestart?: () => void;
   title: string;
   subtitle: string;
   outcome?: GameOutcome;
@@ -138,18 +138,20 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
           </p>
 
           <div className="flex w-full flex-col gap-3">
-            <button
-              type="button"
-              data-dialog-focusable="true"
-              onClick={() => {
-                onRestart();
-                onClose();
-              }}
-              className="button-accent flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-semibold tracking-wide shadow-md transition-all active:scale-[0.98]"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t('single.resetGame')}
-            </button>
+            {onRestart && (
+              <button
+                type="button"
+                data-dialog-focusable="true"
+                onClick={() => {
+                  onRestart();
+                  onClose();
+                }}
+                className="button-accent flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-semibold tracking-wide shadow-md transition-all active:scale-[0.98]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {t('single.resetGame')}
+              </button>
+            )}
             
             <button
               type="button"

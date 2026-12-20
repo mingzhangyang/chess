@@ -175,8 +175,11 @@ test('game-room control footer aligns with single-player action layout', () => {
   assert.doesNotMatch(boardPanelSource, /t\('game\.reset'\)/);
 });
 
-test('game-room swap and undo buttons emit room action requests', () => {
+test('game-room swap, undo and reset buttons emit room action requests', () => {
   const source = readFileSync(gameRoomPath, 'utf8');
+  assert.match(source, /socket\.emit\('request-reset'\)/);
+  assert.match(source, /onClick=\{handleResetGame\}\s+disabled=\{!canRequestRoomAction\}/);
+  assert.match(source, /onRestart=\{canRequestRoomAction \? handleResetGame : undefined\}/);
   assert.match(source, /socket\.emit\('request-swap'\)/);
   assert.match(source, /socket\.emit\('request-undo'\)/);
 });

@@ -15,12 +15,15 @@ import { SlidingWindowRateLimiter } from './rateLimiter';
 import { isClientEventType, parseWireEnvelope } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
 import { SessionRegistry, type Session } from './SessionRegistry';
+import { isGameFinished } from './chessRules';
 
 interface JoinPayload {
   userName?: unknown;
+  supportsResetApproval?: unknown;
 }
 
 interface PendingRoomAction {
+  revision: number;
   requestId: string;
   action: RoomActionType;
   requesterId: string;
@@ -53,7 +56,8 @@ function parsePendingRoomAction(value: unknown): PendingRoomAction | null {
   const record = value as Record<string, unknown>;
   if (
     typeof record.requestId !== 'string'
-    || (record.action !== 'undo' && record.action !== 'swap')
+    || (record.action !== 'undo' && record.action !== 'swap' && record.action !== 'reset')
+    || typeof record.revision !== 'number' || !Number.isSafeInteger(record.revision)
     || typeof record.requesterId !== 'string'
     || typeof record.approverId !== 'string'
   ) {
@@ -65,6 +69,7 @@ function parsePendingRoomAction(value: unknown): PendingRoomAction | null {
   }
 
   return {
+    revision: record.revision,
     requestId: record.requestId,
     action: record.action,
     requesterId: record.requesterId,
@@ -194,6 +199,7 @@ export class RoomDurableObject {
         this.enqueueSessionCommand(ws, session, () => this.handleChessMove(ws, session, event.payload));
         return;
       }
+      case 'request-reset':
       case 'reset-game': {
         this.enqueueSessionCommand(ws, session, () => this.handleResetGame(ws, session));
         return;
@@ -263,6 +269,7 @@ export class RoomDurableObject {
 
     session.name = normalizeUserName(payload?.userName);
     session.joined = true;
+    session.supportsResetApproval = payload?.supportsResetApproval === true;
     this.sessions.assignSeatIfAvailable(session);
     ws.serializeAttachment(session);
 
@@ -360,6 +367,9 @@ export class RoomDurableObject {
       return;
     }
 
+    if (this.pendingRoomAction && this.pendingRoomAction.action !== 'swap') {
+      await this.resolveAction(this.pendingRoomAction, false);
+    }
     this.send(ws, {
       type: 'move-accepted',
       payload: {
@@ -375,6 +385,18 @@ export class RoomDurableObject {
   }
 
   private async handleResetGame(ws: WebSocket, session: Session): Promise<void> {
+    if (session.role !== 'player') {
+      this.sendError(ws, 'spectator-cannot-reset');
+      return;
+    }
+    if (this.pendingRoomAction) {
+      this.sendError(ws, 'action-request-pending');
+      return;
+    }
+    if (this.sessions.findOpponentPlayer(session.id)
+      && !isGameFinished(this.roomState.getFen(), this.roomState.getFenHistory())) {
+      return this.handleActionRequest(ws, session, 'reset');
+    }
     const result = await this.roomState.reset(session.role);
     if ('code' in result) {
       this.sendError(ws, result.code);
@@ -422,7 +444,14 @@ export class RoomDurableObject {
       return;
     }
 
+    // Older clients render all non-undo prompts as swap requests.
+    if (action === 'reset' && (!session.supportsResetApproval || !opponent.session.supportsResetApproval)) {
+      this.sendError(ws, 'reset-update-required');
+      return;
+    }
+
     const pendingAction: PendingRoomAction = {
+      revision: this.roomState.getRevision(),
       requestId: crypto.randomUUID(),
       action,
       requesterId: session.id,
@@ -477,73 +506,39 @@ export class RoomDurableObject {
       return;
     }
 
-    if (!parsedResponse.accept) {
-      await this.clearPendingRoomAction();
-      this.broadcast({
-        type: 'action-resolved',
-        payload: {
-          requestId: pendingAction.requestId,
-          action: pendingAction.action,
-          accepted: false,
-        },
-      });
-      return;
+    const stale = pendingAction.action !== 'swap' && pendingAction.revision !== this.roomState.getRevision();
+    if (!parsedResponse.accept || stale) {
+      return this.resolveAction(pendingAction, false);
     }
 
-    if (pendingAction.action === 'undo') {
-      const undoResult = await this.roomState.undo();
-      if ('code' in undoResult) {
-        this.sendError(ws, undoResult.code);
-        await this.clearPendingRoomAction();
-        this.broadcast({
-          type: 'action-resolved',
-          payload: {
-            requestId: pendingAction.requestId,
-            action: pendingAction.action,
-            accepted: false,
-          },
-        });
-        return;
+    if (pendingAction.action === 'swap') {
+      if (!this.sessions.swapPlayerColors()) {
+        this.sendError(ws, 'action-requires-opponent');
+        return this.resolveAction(pendingAction, false);
       }
-
-      await this.clearPendingRoomAction();
-      this.broadcast({
-        type: 'action-resolved',
-        payload: {
-          requestId: pendingAction.requestId,
-          action: pendingAction.action,
-          accepted: true,
-        },
-      });
-      this.syncRoomStateToAll();
-      return;
+    } else {
+      const result = pendingAction.action === 'undo'
+        ? await this.roomState.undo()
+        : await this.roomState.reset(session.role);
+      if ('code' in result) {
+        this.sendError(ws, result.code);
+        return this.resolveAction(pendingAction, false);
+      }
     }
 
-    const swapped = this.sessions.swapPlayerColors();
-    if (!swapped) {
-      this.sendError(ws, 'action-requires-opponent');
-      await this.clearPendingRoomAction();
-      this.broadcast({
-        type: 'action-resolved',
-        payload: {
-          requestId: pendingAction.requestId,
-          action: pendingAction.action,
-          accepted: false,
-        },
-      });
-      return;
+    await this.resolveAction(pendingAction, true);
+    if (pendingAction.action === 'reset') {
+      this.broadcast({ type: 'reset-game' });
     }
+    this.syncRoomStateToAll();
+  }
 
+  private async resolveAction(pending: PendingRoomAction, accepted: boolean): Promise<void> {
     await this.clearPendingRoomAction();
     this.broadcast({
       type: 'action-resolved',
-      payload: {
-        requestId: pendingAction.requestId,
-        action: pendingAction.action,
-        accepted: true,
-      },
+      payload: { requestId: pending.requestId, action: pending.action, accepted },
     });
-    this.syncRoomStateToAll();
   }
 
   private handleOfferAnswerCandidate(
@@ -746,6 +741,9 @@ export class RoomDurableObject {
   private broadcast(message: ServerEnvelope, excludeSessionId?: string): void {
     const serializedMessage = JSON.stringify(message);
     for (const [ws, session] of this.sessions.entries()) {
+      if ((message.type === 'action-requested' || message.type === 'action-resolved') && session.role !== 'player') {
+        continue;
+      }
       if (excludeSessionId && session.id === excludeSessionId) {
         continue;
       }

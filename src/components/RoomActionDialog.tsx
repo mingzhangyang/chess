@@ -13,9 +13,11 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
   const dialogRef = useRef<HTMLDivElement>(null);
   const declineButtonRef = useRef<HTMLButtonElement>(null);
   const title = t('game.actionRequestTitle');
-  const prompt = action === 'undo'
-    ? t('game.undoRequestPrompt', { requesterName })
-    : t('game.swapRequestPrompt', { requesterName });
+  const prompt = t({
+    undo: 'game.undoRequestPrompt',
+    swap: 'game.swapRequestPrompt',
+    reset: 'game.resetRequestPrompt',
+  }[action], { requesterName });
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
