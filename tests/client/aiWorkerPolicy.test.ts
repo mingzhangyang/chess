@@ -38,6 +38,16 @@ test('AI watchdog allows engine startup, failure recovery, and depth-one grace',
   assert.equal(resolveAiWorkerResponseTimeoutMs('stockfish-wasm', 'expert', 100_000), 20_000 + STOCKFISH_WORKER_RESPONSE_GRACE_MS);
 });
 
+test('WCD uses a longer default Stockfish think time than expert', () => {
+  assert.equal(resolveAiSearchTimeMs('stockfish-wasm', 'wcd'), 15_000);
+  assert.equal(resolveAiSearchTimeMs('stockfish-wasm', 'wcd', 45_000), 45_000);
+  assert.equal(resolveAiSearchTimeMs('stockfish-wasm', 'wcd', 100_000), 60_000);
+  assert.equal(resolveAiSearchTimeMs('stockfish-wasm', 'expert'), 3_200);
+  assert.equal(resolveAiWorkerResponseTimeoutMs('stockfish-wasm', 'wcd', Number.NaN), 15_000 + STOCKFISH_WORKER_RESPONSE_GRACE_MS);
+  assert.equal(resolveAiWorkerCount('stockfish-wasm', 'wcd', true, 16), 1);
+  assert.equal(resolveAiSearchTimeMs('ts', 'wcd'), 15_000, 'TS fallback gets the same budget');
+});
+
 test('Stockfish cold-start watchdog preserves all six readiness waits, search buffer and TS fallback', () => {
   const coldStartAndFallbackMs =
     6 * STOCKFISH_INIT_TIMEOUT_MS

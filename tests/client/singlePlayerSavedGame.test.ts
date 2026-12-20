@@ -52,6 +52,12 @@ test('an in-progress game round-trips with its history, color and difficulty', (
   assert.equal(restored.playerColor, 'b');
 });
 
+test('a World Champion Difficulty game can be saved and resumed', () => {
+  const storage = new MemoryStorage();
+  persistSinglePlayerGame(storage, play(['e4', 'e5']), 'wcd', 'w', 99);
+  assert.equal(readSavedSinglePlayerGame(storage)?.difficulty, 'wcd');
+});
+
 test('promotions survive a save and restore', () => {
   const storage = new MemoryStorage();
   const game = new Chess();

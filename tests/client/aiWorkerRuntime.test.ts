@@ -88,6 +88,8 @@ test('worker request validators enforce bounded protocol inputs', () => {
     difficulty: 'hard',
   };
   assert.equal(isAiComputeRequest(valid), true);
+  assert.equal(isAiComputeRequest({ ...valid, difficulty: 'wcd' }), true);
+  assert.equal(isAiComputeRequest({ ...valid, difficulty: 'unknown' }), false);
   assert.equal(isAiComputeRequest({ ...valid, fen: 'x'.repeat(MAX_AI_FEN_LENGTH + 1) }), false);
   assert.equal(isAiComputeRequest({
     ...valid,
@@ -432,6 +434,7 @@ test('reserves a bounded emergency budget when Stockfish has already timed out',
   assert.equal(resolveAiFallbackTimeLimit('hard', 1500, 400), 1100);
   assert.equal(resolveAiFallbackTimeLimit('hard', 1500, 1600), EMERGENCY_TS_FALLBACK_TIME_MS);
   assert.equal(resolveAiFallbackTimeLimit('expert', undefined, 100), 3100);
+  assert.equal(resolveAiFallbackTimeLimit('wcd', undefined, 100), 14900);
 });
 
 test('falls back to ts adapter when stockfish init fails', async () => {

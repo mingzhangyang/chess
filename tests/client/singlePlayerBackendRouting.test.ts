@@ -7,9 +7,9 @@ const singlePlayerPath = path.resolve(process.cwd(), 'src/components/SinglePlaye
 const aiHookPath = path.resolve(process.cwd(), 'src/hooks/useSinglePlayerAi.ts');
 const workerPath = path.resolve(process.cwd(), 'src/workers/chessAiWorker.ts');
 
-test('single-player routes expert difficulty to stockfish backend', () => {
+test('single-player routes expert and WCD difficulty to stockfish backend', () => {
   const source = readFileSync(singlePlayerPath, 'utf8');
-  assert.match(source, /const aiBackend: 'ts' \| 'stockfish-wasm' = difficulty === 'expert' \? 'stockfish-wasm' : 'ts';/);
+  assert.match(source, /const aiBackend: 'ts' \| 'stockfish-wasm' = isStockfishDifficulty\(difficulty\) \? 'stockfish-wasm' : 'ts';/);
   const hook = readFileSync(aiHookPath, 'utf8');
   assert.match(hook, /type: 'compute-best-move'[\s\S]*?difficulty,[\s\S]*?backend: aiBackend,/);
 });
@@ -40,7 +40,7 @@ test('single-player terminates redundant AI workers after accepting a move', () 
 test('single-player sends stockfish expert options separately from ts tuning', () => {
   const source = readFileSync(singlePlayerPath, 'utf8');
   assert.match(source, /const aiTuning = useMemo<Partial<AiTuning>>\(\(\) => \{/);
-  assert.match(source, /const stockfishSkillLevel = useMemo\(\(\) => /);
+  assert.match(source, /const stockfishSkillLevel = useMemo\(\s*\(\) => /);
   assert.match(source, /const stockfishMoveTimeMs = useMemo\(\s*\(\) => /);
   const hook = readFileSync(aiHookPath, 'utf8');
   assert.match(hook, /const payload: AiComputeRequest = \{[\s\S]*?tuning: aiBackend === 'ts' \? aiTuning : undefined,/);

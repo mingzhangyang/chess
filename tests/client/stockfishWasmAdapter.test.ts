@@ -130,6 +130,34 @@ test('expert mode plays at full strength by default', async () => {
   adapter.dispose();
 });
 
+test('wcd mode plays at full strength and thinks longer by default', async () => {
+  const engine = new FakeStockfishEngine();
+  const adapter = new StockfishWasmAdapter({
+    createFactory: async () => async () => engine,
+    initTimeoutMs: 200,
+  });
+
+  await adapter.computeBestMove({ fen: 'start', difficulty: 'wcd', stockfishSkillLevel: 3 });
+
+  assert.ok(engine.commands.includes('setoption name Skill Level value 20'), 'WCD ignores the skill override');
+  assert.ok(!engine.commands.includes('setoption name Skill Level value 3'));
+  assert.ok(engine.commands.includes('go movetime 15000'));
+  adapter.dispose();
+});
+
+test('wcd may think up to 60 seconds while expert stays capped at 20', async () => {
+  const engine = new FakeStockfishEngine();
+  const adapter = new StockfishWasmAdapter({
+    createFactory: async () => async () => engine,
+    initTimeoutMs: 200,
+  });
+  await adapter.computeBestMove({ fen: 'start', difficulty: 'wcd', timeLimitMs: 90_000 });
+  assert.ok(engine.commands.includes('go movetime 60000'));
+  await adapter.computeBestMove({ fen: 'start', difficulty: 'expert', timeLimitMs: 90_000 });
+  assert.ok(engine.commands.includes('go movetime 20000'));
+  adapter.dispose();
+});
+
 test('keeps the engine hash between moves instead of resetting every search', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({

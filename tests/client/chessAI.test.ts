@@ -45,6 +45,7 @@ import {
   getAiTuning,
   getBestMove,
   hasStandardOpeningProvenance,
+  pickMoveFromTopBand,
   getLastSearchDiagnostics,
   resolveSearchDeadlinesMs,
   resolveSearchTimeLimit,
@@ -556,6 +557,18 @@ test('aborted PVS nodes should not update move-ordering heuristics', () => {
   searchState.searchAborted = false;
 });
 
+test('wcd selection always plays the top-scored move without randomization', () => {
+  const scored = [
+    { move: 'b', score: 95 },
+    { move: 'a', score: 100 },
+    { move: 'c', score: 99 },
+  ];
+  const move = pickMoveFromTopBand(scored, 'wcd', false, DEFAULT_AI_TUNING, () => {
+    throw new Error('wcd selection must be deterministic');
+  });
+  assert.equal(move, 'a');
+});
+
 test('expert fallback selection should not consume randomization', { timeout: 60_000 }, () => {
   const originalRandom = Math.random;
   Math.random = () => {
@@ -623,6 +636,7 @@ test('TS search gives medium and hard larger default time budgets', () => {
   assert.equal(resolveSearchTimeLimit('medium', undefined), 3000);
   assert.equal(resolveSearchTimeLimit('hard', undefined), 10_000);
   assert.equal(resolveSearchTimeLimit('expert', undefined), 3000);
+  assert.equal(resolveSearchTimeLimit('wcd', undefined), 15_000);
 });
 
 test('medium and hard default tuning keeps move selection close to the best move', () => {
