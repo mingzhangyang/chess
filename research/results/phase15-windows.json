@@ -1,0 +1,165 @@
+{
+  "hiddenCount": 0,
+  "runs": [
+    {
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "hardwareConcurrency": 8,
+      "calibrationMs": 217,
+      "rows": [
+        {
+          "ply": "40",
+          "backend": "ts",
+          "visitsPerSecond": 40462,
+          "completedDepth": "4/5/5",
+          "elapsedMs": "985/988/988",
+          "moves": "Rg5 Rg5 Rg5",
+          "telemetry": []
+        },
+        {
+          "ply": "40",
+          "backend": "kernel",
+          "visitsPerSecond": 819064,
+          "completedDepth": "9/9/9",
+          "elapsedMs": "987/987/988",
+          "moves": "Ke1 Ke1 Ke1",
+          "telemetry": []
+        },
+        {
+          "ply": "80",
+          "backend": "ts",
+          "visitsPerSecond": 52599,
+          "completedDepth": "9/9/9",
+          "elapsedMs": "992/993/992",
+          "moves": "b5 b5 b5",
+          "telemetry": []
+        },
+        {
+          "ply": "80",
+          "backend": "kernel",
+          "visitsPerSecond": 820262,
+          "completedDepth": "13/13/13",
+          "elapsedMs": "993/989/989",
+          "moves": "b5 b5 b5",
+          "telemetry": []
+        }
+      ]
+    },
+    {
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "hardwareConcurrency": 8,
+      "calibrationMs": 327,
+      "rows": [
+        {
+          "ply": "40",
+          "backend": "ts",
+          "visitsPerSecond": 34453,
+          "completedDepth": "3/4/4",
+          "elapsedMs": "992/991/989",
+          "moves": "Rg4 Rg5 Rg5",
+          "telemetry": []
+        },
+        {
+          "ply": "40",
+          "backend": "kernel",
+          "visitsPerSecond": 526198,
+          "completedDepth": "8/8/8",
+          "elapsedMs": "991/993/986",
+          "moves": "Rg4 Rg4 Ke1",
+          "telemetry": []
+        },
+        {
+          "ply": "80",
+          "backend": "ts",
+          "visitsPerSecond": 50239,
+          "completedDepth": "9/9/9",
+          "elapsedMs": "999/996/992",
+          "moves": "b5 b5 b5",
+          "telemetry": []
+        },
+        {
+          "ply": "80",
+          "backend": "kernel",
+          "visitsPerSecond": 765750,
+          "completedDepth": "12/12/12",
+          "elapsedMs": "994/994/994",
+          "moves": "b5 b5 b5",
+          "telemetry": []
+        }
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "difficulty": "medium",
+      "ply": "40",
+      "kernel": false,
+      "wallMs": 3977,
+      "move": "Ke1",
+      "depth": 6,
+      "telemetry": []
+    },
+    {
+      "difficulty": "medium",
+      "ply": "40",
+      "kernel": true,
+      "wallMs": 4053,
+      "move": "Kc1",
+      "depth": 11,
+      "telemetry": []
+    },
+    {
+      "difficulty": "medium",
+      "ply": "80",
+      "kernel": true,
+      "wallMs": 3761,
+      "move": "b5",
+      "depth": 15,
+      "telemetry": []
+    },
+    {
+      "difficulty": "medium",
+      "ply": "80",
+      "kernel": false,
+      "wallMs": 3588,
+      "move": "b5",
+      "depth": 11,
+      "telemetry": []
+    },
+    {
+      "difficulty": "hard",
+      "ply": "40",
+      "kernel": false,
+      "wallMs": 11646,
+      "move": "Rg5",
+      "depth": 8,
+      "telemetry": []
+    },
+    {
+      "difficulty": "hard",
+      "ply": "40",
+      "kernel": true,
+      "wallMs": 19438,
+      "move": "Kc1",
+      "depth": 14,
+      "telemetry": []
+    },
+    {
+      "difficulty": "hard",
+      "ply": "80",
+      "kernel": true,
+      "wallMs": 25185,
+      "move": "h4",
+      "depth": 17,
+      "telemetry": []
+    },
+    {
+      "difficulty": "hard",
+      "ply": "80",
+      "kernel": false,
+      "wallMs": 14931,
+      "move": "b5",
+      "depth": 13,
+      "telemetry": []
+    }
+  ]
+}
