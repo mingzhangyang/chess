@@ -1,0 +1,165 @@
+[
+  {
+    "level": "expert",
+    "wdl": [
+      98,
+      1,
+      1
+    ],
+    "white": 48.5,
+    "black": 50,
+    "pairs": 50,
+    "score": 0.985,
+    "score95": [
+      0.7929354417360158,
+      1
+    ],
+    "elo": 727,
+    "elo95": [
+      233,
+      "+∞"
+    ],
+    "endings": {
+      "checkmate": 99,
+      "threefold": 1
+    },
+    "independent": {
+      "moves": 4137,
+      "medianDepth": 8,
+      "meanMs": 287.42,
+      "p95Ms": 299,
+      "maxMs": 330,
+      "overLimit": 152
+    },
+    "legacy": {
+      "moves": 4089,
+      "medianDepth": 5,
+      "meanMs": 286.7,
+      "p95Ms": 297,
+      "maxMs": 457,
+      "overLimit": 83
+    }
+  },
+  {
+    "level": "hard",
+    "wdl": [
+      32,
+      0,
+      0
+    ],
+    "white": 16,
+    "black": 16,
+    "pairs": 16,
+    "score": 1,
+    "score95": [
+      0.6604746210648451,
+      1
+    ],
+    "elo": "+∞",
+    "elo95": [
+      116,
+      "+∞"
+    ],
+    "endings": {
+      "checkmate": 32
+    },
+    "independent": {
+      "moves": 1429,
+      "medianDepth": 8,
+      "meanMs": 287.32,
+      "p95Ms": 298,
+      "maxMs": 316,
+      "overLimit": 37
+    },
+    "legacy": {
+      "moves": 1413,
+      "medianDepth": 5,
+      "meanMs": 285.82,
+      "p95Ms": 295,
+      "maxMs": 321,
+      "overLimit": 23
+    }
+  },
+  {
+    "level": "medium",
+    "wdl": [
+      32,
+      0,
+      0
+    ],
+    "white": 16,
+    "black": 16,
+    "pairs": 16,
+    "score": 1,
+    "score95": [
+      0.6604746210648451,
+      1
+    ],
+    "elo": "+∞",
+    "elo95": [
+      116,
+      "+∞"
+    ],
+    "endings": {
+      "checkmate": 32
+    },
+    "independent": {
+      "moves": 1480,
+      "medianDepth": 8,
+      "meanMs": 288.28,
+      "p95Ms": 301,
+      "maxMs": 334,
+      "overLimit": 75
+    },
+    "legacy": {
+      "moves": 1464,
+      "medianDepth": 4,
+      "meanMs": 286.56,
+      "p95Ms": 298,
+      "maxMs": 334,
+      "overLimit": 33
+    }
+  },
+  {
+    "level": "easy",
+    "wdl": [
+      7,
+      18,
+      7
+    ],
+    "white": 10.5,
+    "black": 5.5,
+    "pairs": 16,
+    "score": 0.5,
+    "score95": [
+      0.1604746210648451,
+      0.8395253789351549
+    ],
+    "elo": 0,
+    "elo95": [
+      -287,
+      287
+    ],
+    "endings": {
+      "checkmate": 14,
+      "maxPlies": 16,
+      "fiftyMove": 2
+    },
+    "independent": {
+      "moves": 4872,
+      "medianDepth": 0,
+      "meanMs": 29.93,
+      "p95Ms": 60,
+      "maxMs": 108,
+      "overLimit": 0
+    },
+    "legacy": {
+      "moves": 4872,
+      "medianDepth": 0,
+      "meanMs": 28.25,
+      "p95Ms": 55,
+      "maxMs": 132,
+      "overLimit": 0
+    }
+  }
+]
