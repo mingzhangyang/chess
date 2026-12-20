@@ -1,5 +1,5 @@
 /**
- * The independent kernel as the worker's search stage, behind the default-off
+ * The independent kernel as the worker's search stage, selected by the
  * `tsSearchKernel: 'independent'` request field. getBestMove (chessAI.ts)
  * still handles game over, easy and the opening books; this module replaces
  * only its time-managed search. Root selection is the production one: the

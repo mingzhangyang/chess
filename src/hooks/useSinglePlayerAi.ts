@@ -282,7 +282,7 @@ export function useSinglePlayerAi({
     setAiComputeError(false);
     const fen = game.fen();
     const historyWindow = getAiHistoryWindow(game);
-    // Default off: ?aiKernel=independent (remembered in localStorage) opts in.
+    // The TS backend uses independent search unless this browser opts out.
     const tsSearchKernel = aiBackend === 'ts'
       ? resolveTsSearchKernel(window.location.search, getBrowserStorage())
       : undefined;

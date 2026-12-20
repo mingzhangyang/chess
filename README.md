@@ -6,6 +6,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs)
 - Single-player mode with difficulty levels
+- Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Expert difficulty defaults to `stockfish.wasm` in Web Workers (automatic fallback to built-in TS engine)
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)

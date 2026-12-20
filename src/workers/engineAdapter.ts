@@ -22,7 +22,7 @@ export interface EngineAdapterComputeInput {
   tuning?: Partial<AiTuning>;
   timeLimitMs?: number;
   stockfishSkillLevel?: number;
-  /** TS backend only, default off: search with the independent kernel. */
+  /** TS backend only. Omit for legacy search. */
   tsSearchKernel?: 'independent';
 }
 

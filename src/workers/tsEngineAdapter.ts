@@ -97,7 +97,7 @@ export const createLazyKernelLoader = <T>(importModule: () => Promise<T>) => {
   };
 };
 
-// The production default never imports the independent kernel chunk.
+// Legacy requests skip the independent kernel chunk.
 const lazyKernelEngine = createLazyKernelLoader<KernelEngineModule>(
   () => import('../utils/chess-ai/independent/kernelEngine'),
 );

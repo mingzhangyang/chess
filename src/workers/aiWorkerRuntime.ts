@@ -23,7 +23,7 @@ export interface AiComputeRequest {
   tuning?: Partial<AiTuning>;
   timeLimitMs?: number;
   stockfishSkillLevel?: number;
-  /** Default off; the TS backend only. */
+  /** TS backend only. Omit for legacy search. */
   tsSearchKernel?: 'independent';
 }
 
