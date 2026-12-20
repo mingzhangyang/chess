@@ -437,6 +437,14 @@ test('reserves a bounded emergency budget when Stockfish has already timed out',
   assert.equal(resolveAiFallbackTimeLimit('wcd', undefined, 100), 14900);
 });
 
+test('deducts elapsed Stockfish time before capping the remaining WCD budget for TS', () => {
+  assert.equal(resolveAiFallbackTimeLimit('wcd', 60_000, 25_000), 20_000);
+  assert.equal(resolveAiFallbackTimeLimit('wcd', 45_000, 32_000), 13_000);
+  assert.equal(resolveAiFallbackTimeLimit('wcd', 90_000, 55_000), 5_000);
+  assert.equal(resolveAiFallbackTimeLimit('wcd', 60_000, 60_000), EMERGENCY_TS_FALLBACK_TIME_MS);
+  assert.equal(resolveAiFallbackTimeLimit('expert', 60_000, 15_000), 5_000);
+});
+
 test('falls back to ts adapter when stockfish init fails', async () => {
   const shared = new SharedArrayBuffer(TT_BYTES);
   let stockfishInitCalls = 0;

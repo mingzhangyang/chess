@@ -1,7 +1,11 @@
 import { resolveSearchTimeLimit, type AiTuning } from '../utils/chessAI';
 import { MAX_REPETITION_HISTORY_LENGTH } from '../utils/chess-ai/chessAIRepetition';
 import { TT_BYTES } from '../utils/chess-ai/chessAITranspositionTable';
-import { STOCKFISH_WCD_MAX_MOVE_TIME_MS, STOCKFISH_WCD_MOVE_TIME_MS } from '../utils/aiWorkerPolicy';
+import {
+  resolveStockfishMaxMoveTimeMs,
+  STOCKFISH_WCD_MAX_MOVE_TIME_MS,
+  STOCKFISH_WCD_MOVE_TIME_MS,
+} from '../utils/aiWorkerPolicy';
 import type { AiEngineBackend, EngineAdapter } from './engineAdapter';
 import { StockfishWasmAdapter } from './stockfishWasmAdapter';
 import { KernelSearchError, TsEngineAdapter } from './tsEngineAdapter';
@@ -163,10 +167,12 @@ export const resolveAiFallbackTimeLimit = (
   const requested = requestedTimeLimitMs !== undefined
     && Number.isFinite(requestedTimeLimitMs)
     && requestedTimeLimitMs > 0
-    ? Math.min(20_000, Math.max(1, Math.floor(requestedTimeLimitMs)))
+    ? Math.min(resolveStockfishMaxMoveTimeMs(difficulty), Math.max(1, Math.floor(requestedTimeLimitMs)))
     : FALLBACK_TIME_LIMITS_MS[difficulty] ?? 1000;
   const elapsed = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
-  return Math.max(EMERGENCY_TS_FALLBACK_TIME_MS, Math.floor(requested - elapsed));
+  // The TS search cap applies only to the time left after Stockfish failed.
+  const remaining = Math.max(EMERGENCY_TS_FALLBACK_TIME_MS, Math.floor(requested - elapsed));
+  return resolveSearchTimeLimit(difficulty, remaining);
 };
 
 const adapterByBackend = new Map<AiEngineBackend, EngineAdapter>();
