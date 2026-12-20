@@ -82,3 +82,23 @@ test('the stack grows beyond its initial capacity and rejects popping the root',
   assert.equal(stack.size, 1);
   assert.throws(() => stack.pop(), /root/);
 });
+
+test('colliding histories retain exact snapshots and counts after growth and branching', () => {
+  const stack = new RepetitionStack(false, 1);
+  const live = board(1);
+  const push = (marker: number) => {
+    live[63] = marker;
+    stack.push(-1, -2, live, stack.size % 2 ? -1 : 1, 15, 7, 'reversible');
+  };
+  for (const marker of [1, 0, 2, 0, 1, 0, 2, 0, 1]) push(marker);
+  assert.equal(stack.count, 3);
+  const before = signature(stack);
+  stack.pop();
+  push(3);
+  assert.equal(stack.count, 1);
+  stack.pop();
+  push(2);
+  assert.equal(stack.count, 3);
+  assert.deepEqual(signature(stack), before);
+  assert.equal(stack.complete, false);
+});

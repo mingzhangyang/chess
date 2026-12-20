@@ -403,3 +403,31 @@ test('history-aware transposition keys merge transpositions only when their repe
   assert.notDeepEqual([clock.transpositionKeyLow, clock.transpositionKeyHigh],
     [base.transpositionKeyLow, base.transpositionKeyHigh]);
 });
+
+test('sibling moves restore the sealed root after table changes, null moves and nested captures', () => {
+  const p = SearchPosition.fromHistory(INITIAL, ['e2e4', 'd7d5'].map(toMove));
+  const state = () => ({
+    ...snapshot(p), mg: p.pieceSquareMg, eg: p.pieceSquareEg, draw: p.drawHalfmoveClock,
+    bits: [...p.occupancy, ...p.officerOccupancy, ...p.sliderOccupancy, ...p.pawnFileMasks],
+    key: [p.transpositionKeyLow, p.transpositionKeyHigh, p.pawnKey],
+  });
+  const root = state();
+  p.makeMove(toMove('e4d5'));
+  p.undo();
+  assert.deepEqual(state(), root);
+  p.usePieceSquareTables(new Int32Array(13 * 64).fill(7), new Int32Array(13 * 64).fill(-5));
+  const tuned = state();
+  assert.equal(tuned.mg, 224);
+  for (const first of ['null', 'e4d5', 'g1f3', 'null']) {
+    if (first === 'null') p.makeNullMove();
+    else p.makeMove(toMove(first));
+    const child = state();
+    for (const reply of [first === 'e4d5' ? 'd8d5' : 'd5e4', 'g8f6']) {
+      p.makeMove(toMove(reply));
+      p.undo();
+      assert.deepEqual(state(), child);
+    }
+    p.undo();
+    assert.deepEqual(state(), tuned);
+  }
+});

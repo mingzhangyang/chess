@@ -205,3 +205,21 @@ test('kernel evaluator handles accepted boards with more than 32 non-pawn pieces
     }
   }
 });
+
+test('packed passers distinguish doubled rooks from queens on both sides of the board', () => {
+  for (const enablePassedPawnKingDistance of [false, true]) {
+    for (const enableRookBehindPassedPawn of [false, true]) {
+      const tuning = { ...DEFAULT_AI_TUNING, enablePassedPawnKingDistance, enableRookBehindPassedPawn };
+      const evaluator = new KernelEvaluator(tuning, 0);
+      for (const fen of [
+        '4k2r/7r/P7/P6p/7p/8/R7/R3K3 w - - 0 1',
+        '4k2q/8/P7/P6p/7p/8/8/Q3K3 w - - 0 1',
+      ]) {
+        const position = new SearchPosition(fen);
+        for (const color of ['w', 'b'] as const) {
+          assert.equal(evaluator.evaluate(position, color), evaluateBoard(position, color, tuning));
+        }
+      }
+    }
+  }
+});

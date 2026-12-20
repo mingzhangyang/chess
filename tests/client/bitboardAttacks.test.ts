@@ -119,3 +119,20 @@ test('kernel king safety equals the shared king safety for both kings and both s
     }
   }
 });
+
+test('slider mobility matches a ray walk for every origin and both occupancies', () => {
+  const position = { squares: new Int8Array(64), occupancy: new Int32Array(4) } as SearchPosition;
+  let seed = 137;
+  for (let i = 0; i < 256; i++) {
+    position.occupancy.fill(0);
+    for (let s = 0; s < 64; s++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const piece = i === 0 ? 0 : (seed >>> 30) % 3 - 1;
+      position.squares[s] = piece;
+      if (piece) position.occupancy[(piece > 0 ? 0 : 2) + (s >> 5)] |= 1 << s;
+    }
+    for (let s = 0; s < 64; s++) for (const white of [true, false]) for (const type of [3, 4, 5]) {
+      assert.equal(kernelMobility(position, s, type, white), pseudoMobility(position.squares, s, type, white));
+    }
+  }
+});

@@ -36,3 +36,22 @@ test('reject mismatched trees, missing samples and invalid durations', () => {
     assert.throws(() => summarizePairs([run(9, 10), altered]));
   }
 });
+
+test('keep evaluation comparisons separate from generator comparisons', () => {
+  const { summary, ...data } = run(9, 10);
+  const { generatorSha256, ...runtime } = summary;
+  const evaluation = { ...data, summary: { ...runtime, evaluationSha256: generatorSha256 } };
+  assert.deepEqual(summarizePairs([evaluation]).evaluationSha256, generatorSha256);
+  assert.throws(() => summarizePairs([evaluation, run(9, 10)]));
+});
+
+test('state comparisons require matching combined source digests', () => {
+  const { summary, ...data } = run(9, 10);
+  const { generatorSha256, ...runtime } = summary;
+  const state = { ...data, summary: { ...runtime, stateSha256: generatorSha256 } };
+  assert.deepEqual(summarizePairs([state]).stateSha256, generatorSha256);
+  assert.throws(() => summarizePairs([state, run(9, 10)]));
+  const other = structuredClone(state);
+  other.summary.stateSha256.baseline = 'c'.repeat(64);
+  assert.throws(() => summarizePairs([state, other]));
+});

@@ -1,0 +1,115 @@
+{
+  "stateSha256": {
+    "baseline": "71db7f3c9e3db4cb2c3197acf3c9505ebc54a206bc10377c27dcc612929339a0",
+    "candidate": "2beabb5af244c33f1c9149671c06052798983f32c5dd4aa1c6727e0b8fe48e8f"
+  },
+  "runs": 5,
+  "pairsPerPosition": 40,
+  "medianSavingPct": 4.8,
+  "p95Ms": [
+    150.61,
+    143.418
+  ],
+  "depths": [
+    {
+      "name": "ply 40",
+      "median": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "ply 80",
+      "median": [
+        11,
+        11
+      ]
+    }
+  ],
+  "positions": [
+    {
+      "name": "start",
+      "savingPct": 4.9
+    },
+    {
+      "name": "ply 40",
+      "savingPct": 5.33
+    },
+    {
+      "name": "ply 80",
+      "savingPct": 4.3
+    },
+    {
+      "name": "kiwipete",
+      "savingPct": 3.13
+    },
+    {
+      "name": "rook endgame",
+      "savingPct": 8.66
+    },
+    {
+      "name": "promotions and checks",
+      "savingPct": 4.45
+    },
+    {
+      "name": "underpromotion race",
+      "savingPct": 4.04
+    },
+    {
+      "name": "en passant",
+      "savingPct": 7.19
+    },
+    {
+      "name": "castling rooks",
+      "savingPct": 1.49
+    },
+    {
+      "name": "middlegame",
+      "savingPct": 2.98
+    },
+    {
+      "name": "mate in two",
+      "savingPct": 4.07
+    },
+    {
+      "name": "queen vs rook",
+      "savingPct": 4.31
+    },
+    {
+      "name": "repetition history",
+      "savingPct": 4.87
+    },
+    {
+      "name": "random 0 (ply 30)",
+      "savingPct": 6.09
+    },
+    {
+      "name": "random 1 (ply 43)",
+      "savingPct": 6.29
+    },
+    {
+      "name": "random 2 (ply 43)",
+      "savingPct": 6.08
+    },
+    {
+      "name": "random 3 (ply 20)",
+      "savingPct": 2.2
+    },
+    {
+      "name": "random 4 (ply 39)",
+      "savingPct": 4.14
+    },
+    {
+      "name": "random 5 (ply 43)",
+      "savingPct": 4.8
+    },
+    {
+      "name": "random 6 (ply 32)",
+      "savingPct": 5.61
+    },
+    {
+      "name": "random 7 (ply 31)",
+      "savingPct": 6.57
+    }
+  ]
+}

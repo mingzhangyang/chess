@@ -211,7 +211,7 @@ export class SearchPosition {
   private drawHalfmove = 0;
   private fullmove = 1;
   private material = 0;
-  // Terms of the tapered evaluation kept up to date by setSquare; see the getters.
+  // Terms of the tapered evaluation kept up to date by relocate and updateTerms; see the getters.
   private psqMg = 0;
   private psqEg = 0;
   private psqTableMg: Int32Array = PIECE_SQUARE_MG;
@@ -246,6 +246,8 @@ export class SearchPosition {
   private hashHigh = 0;
   private depth = 0;
   private readonly frames: UndoFrame[] = [];
+  // After undo the next sibling can reuse the parent snapshot at this depth.
+  private snapshotReady = false;
   // Results of markCheck and markPins.
   private evasionLow = 0;
   private evasionHigh = 0;
@@ -279,7 +281,6 @@ export class SearchPosition {
         const piece = symbol === symbol.toUpperCase() ? type : -type;
         const square = rank * 8 + file;
         this.board[square] = piece;
-        this.material += Math.sign(piece) * PIECE_VALUES[type];
         this.updateTerms(piece, square, 1);
         if (piece === 6) { this.whiteKing = square; whiteKings += 1; }
         if (piece === -6) { this.blackKing = square; blackKings += 1; }
@@ -310,9 +311,6 @@ export class SearchPosition {
     this.drawHalfmove = this.halfmove;
     this.fullmove = parseClock(fullmove, 1);
     this.legalEpFile = this.findLegalEnPassantFile();
-    for (let square = 0; square < 64; square += 1) {
-      if (this.board[square]) this.xorKey(pieceKeyIndex(this.board[square], square));
-    }
     this.xorKey(CASTLING_KEYS + this.rights);
     if (this.side === -1) this.xorKey(TURN_KEY);
     if (this.legalEpFile !== NO_SQUARE) this.xorKey(EP_KEYS + this.legalEpFile);
@@ -422,6 +420,7 @@ export class SearchPosition {
     if (mg === this.psqTableMg && eg === this.psqTableEg) return;
     if (this.depth !== 0) throw new Error('piece-square tables can only change at the root');
     if (mg.length !== 13 * 64 || eg.length !== 13 * 64) throw new Error('invalid piece-square tables');
+    this.snapshotReady = false;
     this.psqTableMg = mg; this.psqTableEg = eg;
     this.psqMg = 0; this.psqEg = 0;
     for (let square = 0; square < 64; square += 1) {
@@ -464,17 +463,8 @@ export class SearchPosition {
     this.psqEg += sign * this.psqTableEg[index];
     const type = piece > 0 ? piece : -piece;
     this.phase += sign * PHASE_BY_TYPE[type];
-    const word = square >> 5;
-    const bit = 1 << (square & 31);
-    this.bits[(piece > 0 ? 0 : 2) + word] ^= bit;
-    if (type > 1 && type < 6) this.bits[4 + word] ^= bit;
-    if (type === 3 || type === 5) this.bits[(piece > 0 ? WHITE_DIAGONAL : BLACK_DIAGONAL) + word] ^= bit;
-    if (type === 4 || type === 5) this.bits[(piece > 0 ? WHITE_DIAGONAL : BLACK_DIAGONAL) + 2 + word] ^= bit;
-    if (type === 1) {
-      this.pawnHash = (this.pawnHash ^ HASH_LOW[pieceKeyIndex(piece, square)]) >>> 0;
-      const file = square & 7;
-      this.pawnFiles[(piece > 0 ? 0 : 2) + (file >> 2)] ^= 1 << (((file & 3) << 3) | (square >> 3));
-    } else if (type !== 6) {
+    this.material += (piece > 0 ? sign : -sign) * PIECE_VALUES[type];
+    if (type > 1 && type < 6) {
       if (piece > 0) {
         this.whiteNonPawn += sign * PIECE_VALUES[type];
         if (type === 3) this.whiteBishops += sign;
@@ -482,6 +472,23 @@ export class SearchPosition {
         this.blackNonPawn += sign * PIECE_VALUES[type];
         if (type === 3) this.blackBishops += sign;
       }
+    }
+    this.togglePiece(piece, type, square);
+  }
+
+  private togglePiece(piece: number, type: number, square: number): void {
+    const key = pieceKeyIndex(piece, square);
+    this.xorKey(key);
+    const word = square >> 5;
+    const bit = 1 << (square & 31);
+    this.bits[(piece > 0 ? 0 : 2) + word] ^= bit;
+    if (type > 1 && type < 6) this.bits[4 + word] ^= bit;
+    if (type === 3 || type === 5) this.bits[(piece > 0 ? WHITE_DIAGONAL : BLACK_DIAGONAL) + word] ^= bit;
+    if (type === 4 || type === 5) this.bits[(piece > 0 ? WHITE_DIAGONAL : BLACK_DIAGONAL) + 2 + word] ^= bit;
+    if (type === 1) {
+      this.pawnHash = (this.pawnHash ^ HASH_LOW[key]) >>> 0;
+      const file = square & 7;
+      this.pawnFiles[(piece > 0 ? 0 : 2) + (file >> 2)] ^= 1 << (((file & 3) << 3) | (square >> 3));
     }
   }
 
@@ -495,19 +502,15 @@ export class SearchPosition {
     this.hashHigh = (this.hashHigh ^ HASH_HIGH[index]) >>> 0;
   }
 
-  private setSquare(square: number, piece: number): void {
-    const old = this.board[square];
-    if (old) {
-      this.xorKey(pieceKeyIndex(old, square));
-      this.material -= Math.sign(old) * PIECE_VALUES[Math.abs(old)];
-      this.updateTerms(old, square, -1);
-    }
-    if (piece) {
-      this.xorKey(pieceKeyIndex(piece, square));
-      this.material += Math.sign(piece) * PIECE_VALUES[Math.abs(piece)];
-      this.updateTerms(piece, square, 1);
-    }
-    this.board[square] = piece;
+  // Relocation leaves material, phase and piece counts unchanged.
+  private relocate(piece: number, type: number, from: number, to: number): void {
+    const offset = (piece + 6) * 64;
+    this.psqMg += this.psqTableMg[offset + to] - this.psqTableMg[offset + from];
+    this.psqEg += this.psqTableEg[offset + to] - this.psqTableEg[offset + from];
+    this.togglePiece(piece, type, from);
+    this.togglePiece(piece, type, to);
+    this.board[from] = 0;
+    this.board[to] = piece;
   }
 
   /** Geometric attacks count even when the attacking piece is pinned. */
@@ -1191,9 +1194,12 @@ export class SearchPosition {
   }
 
   private prepareFrame(kind: UndoFrame['kind']): UndoFrame {
-    const frame = this.frames[this.depth] ?? createFrame();
-    if (!this.frames[this.depth]) this.frames[this.depth] = frame;
+    const frame = this.frames[this.depth] ??= createFrame();
     frame.kind = kind;
+    if (this.snapshotReady) {
+      this.snapshotReady = false;
+      return frame;
+    }
     frame.side = this.side; frame.rights = this.rights;
     frame.epSquare = this.epSquare; frame.epFile = this.legalEpFile;
     frame.halfmove = this.halfmove; frame.drawHalfmove = this.drawHalfmove; frame.fullmove = this.fullmove; frame.material = this.material;
@@ -1308,12 +1314,20 @@ export class SearchPosition {
     frame.captureSquare = captureSquare; frame.rookFrom = rookFrom; frame.rookTo = rookTo;
     frame.rookPiece = rookFrom === NO_SQUARE ? 0 : this.board[rookFrom];
 
-    this.xorKey(CASTLING_KEYS + this.rights);
     if (this.legalEpFile !== NO_SQUARE) this.xorKey(EP_KEYS + this.legalEpFile);
-    this.setSquare(from, 0);
-    if (captureSquare !== to) this.setSquare(captureSquare, 0);
-    this.setSquare(to, promotion ? this.side * promotion : moving);
-    if (rookFrom !== NO_SQUARE) { this.setSquare(rookFrom, 0); this.setSquare(rookTo, frame.rookPiece); }
+    if (captured) {
+      this.updateTerms(captured, captureSquare, -1);
+      if (captureSquare !== to) this.board[captureSquare] = 0;
+    }
+    if (promotion) {
+      this.updateTerms(moving, from, -1);
+      this.updateTerms(this.side * promotion, to, 1);
+      this.board[from] = 0;
+      this.board[to] = this.side * promotion;
+    } else {
+      this.relocate(moving, type, from, to);
+    }
+    if (rookFrom !== NO_SQUARE) this.relocate(frame.rookPiece, 4, rookFrom, rookTo);
     if (moving === 6) { this.whiteKing = to; this.rights &= ~(WHITE_KING_SIDE | WHITE_QUEEN_SIDE); }
     if (moving === -6) { this.blackKing = to; this.rights &= ~(BLACK_KING_SIDE | BLACK_QUEEN_SIDE); }
     if ((moving === 4 && from === 63) || (captured === 4 && captureSquare === 63)) this.rights &= ~WHITE_KING_SIDE;
@@ -1326,8 +1340,11 @@ export class SearchPosition {
     if (this.side === -1) this.fullmove += 1;
     this.side = -this.side as SearchSide;
     this.xorKey(TURN_KEY);
-    this.xorKey(CASTLING_KEYS + this.rights);
-    this.legalEpFile = this.findLegalEnPassantFile();
+    if (this.rights !== frame.rights) {
+      this.xorKey(CASTLING_KEYS + frame.rights);
+      this.xorKey(CASTLING_KEYS + this.rights);
+    }
+    this.legalEpFile = newEpSquare === NO_SQUARE ? NO_SQUARE : this.findLegalEnPassantFile();
     if (this.legalEpFile !== NO_SQUARE) this.xorKey(EP_KEYS + this.legalEpFile);
     const irreversible = type === 1 || captured !== 0 || this.rights !== frame.rights;
     this.repetition.push(this.hashLow, this.hashHigh, this.board, this.side, this.rights, this.legalEpFile,
@@ -1364,7 +1381,7 @@ export class SearchPosition {
     this.repetition.pop();
     if (frame.kind === 'move') {
       this.board[frame.from] = frame.moving;
-      this.board[frame.to] = 0;
+      if (frame.captureSquare !== frame.to) this.board[frame.to] = 0;
       this.board[frame.captureSquare] = frame.captured;
       if (frame.rookFrom !== NO_SQUARE) {
         this.board[frame.rookFrom] = frame.rookPiece;
@@ -1387,6 +1404,7 @@ export class SearchPosition {
     this.whiteKing = frame.whiteKing; this.blackKing = frame.blackKing;
     this.hashLow = frame.hashLow; this.hashHigh = frame.hashHigh;
     this.depth -= 1;
+    this.snapshotReady = true;
   }
 
   checkpoint(): number { return this.depth; }
