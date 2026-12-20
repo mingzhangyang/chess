@@ -63,6 +63,9 @@ const naiveAttacked = (squares: Int8Array, target: number, by: 1 | -1): boolean 
 test('attack tests with slider pre-checks agree with a naive scan on every square', () => {
   let checks = 0;
   for (const position of positions()) {
+    const white = position.sideToMove === 1;
+    const king = white ? position.whiteKingSquare : position.blackKingSquare;
+    assert.equal(position.isInCheck(), naiveAttacked(position.squares, king, white ? -1 : 1), position.toFen());
     for (let square = 0; square < 64; square += 1) for (const by of [1, -1] as const) {
       assert.equal(position.isSquareAttackedBy(square, by), naiveAttacked(position.squares, square, by), `${position.toFen()} ${square} ${by}`);
       checks += 1;

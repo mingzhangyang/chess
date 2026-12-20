@@ -121,3 +121,77 @@ test('the in-check answer stays correct across null moves, undo and checkpoint r
   quiet.restore(0);
   assert.equal(quiet.isInCheck(), false);
 });
+
+test('tactical filtering preserves cross-word captures, edge files and empty destinations', () => {
+  for (const fen of [
+    '4k3/8/8/1p4p1/P6P/8/8/4K3 w - - 0 1',
+    '4k3/8/8/p6p/1P4P1/8/8/4K3 b - - 0 1',
+    '4k3/8/8/Pp6/8/8/8/4K3 w - b6 0 1',
+    '4k3/8/8/8/6Pp/8/8/4K3 b - g3 0 1',
+    '4k3/P6P/8/8/8/8/8/4K3 w - - 0 1',
+    '4k3/8/8/8/8/8/p6p/4K3 b - - 0 1',
+    '4k3/8/1p3p2/2P1P3/3Q4/8/8/4K3 w - - 0 1',
+  ]) {
+    const position = new SearchPosition(fen);
+    checkPosition(position, 'tactical boundary');
+    const count = position.generateMoveCodes(buffer, true, true);
+    const moves = referenceMoveCodes(fen, true);
+    assert.equal(count > 0, moves.length > 0);
+    assert.deepEqual([...buffer.subarray(0, count)], moves.slice(0, count));
+  }
+});
+
+test('checking first and generating first agree on simultaneous checks, pins and evasions', () => {
+  for (const fen of [
+    '4r1k1/8/8/8/1b6/8/4R3/4K3 w - - 0 1', // bishop check and a rook pin
+    '4r1k1/8/8/8/1b6/8/8/4K3 w - - 0 1', // two sliding checkers
+    '4k3/4b3/5N2/8/8/8/8/4R1K1 b - - 0 1', // knight check and a bishop pin
+    '7k/8/2n5/8/3K4/8/4n3/8 w - - 0 1', // checking knights in both words
+    '4k3/8/8/8/8/5n2/6P1/4K3 w - - 0 1', // remove the checking knight with gxf3
+    '4r1k1/8/8/8/4p3/8/4R3/4K3 w - - 0 1', // enemy pawn blocks the pin
+    '4r1k1/8/8/8/4P3/8/4R3/4K3 w - - 0 1', // two shields exclude a pin
+    '4k3/8/8/3pP3/4K3/8/8/8 w - d6 0 1', // en passant evasion
+  ]) {
+    const game = new Chess(fen);
+    for (const checkFirst of [false, true]) {
+      const position = new SearchPosition(fen);
+      if (checkFirst) assert.equal(position.isInCheck(), game.isCheck());
+      const moves = codesOf(position);
+      assert.deepEqual(moves, referenceMoveCodes(fen));
+      assert.equal(position.isInCheck(), game.isCheck());
+      for (const code of moves) {
+        position.makeMoveCode(code);
+        const next = new Chess(position.toFen());
+        assert.equal(position.isInCheck(), next.isCheck());
+        assert.deepEqual(codesOf(position), referenceMoveCodes(position.toFen()));
+        position.undo();
+        assert.equal(position.isInCheck(), game.isCheck());
+        assert.deepEqual(codesOf(position), moves);
+      }
+    }
+  }
+});
+
+test('king facts survive growing the depth cache and revisiting a sibling', () => {
+  const p = new SearchPosition('4k3/8/8/8/8/8/R7/4K3 w - - 0 1');
+  const cycle = ['a2e2', 'e8f8', 'e2a2', 'f8e8'];
+  const play = (uci: string) => {
+    const move = codesOf(p).find(code => moveCodeToUci(code) === uci);
+    assert.ok(move, uci);
+    p.makeMoveCode(move);
+  };
+  for (let ply = 0; ply < 68; ply++) {
+    assert.equal(p.isInCheck(), ply % 4 === 1);
+    play(cycle[ply % 4]);
+  }
+  for (let ply = 67; ply >= 0; ply--) {
+    p.undo();
+    assert.equal(p.isInCheck(), ply % 4 === 1);
+    if (ply % 4 === 0) {
+      play('a2b2');
+      assert.equal(p.isInCheck(), false);
+      assert.deepEqual(codesOf(p), referenceMoveCodes(p.toFen()));
+      p.undo();
+    }
+  }
+});
