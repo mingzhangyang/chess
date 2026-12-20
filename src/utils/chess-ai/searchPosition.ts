@@ -738,7 +738,12 @@ export class SearchPosition {
     const sliders = side === 1 ? BLACK_DIAGONAL : WHITE_DIAGONAL;
     let low = 0;
     let high = 0;
-    for (let direction = 0; direction < 8; direction += 1) {
+    // Only inspect line families that contain a potential pinner.
+    const lines = king * 4;
+    const diagonal = (LINE_UNIONS[lines] & bits[sliders]) | (LINE_UNIONS[lines + 1] & bits[sliders + 1]);
+    const orthogonal = (LINE_UNIONS[lines + 2] & bits[sliders + 2]) | (LINE_UNIONS[lines + 3] & bits[sliders + 3]);
+    const last = orthogonal ? 8 : FIRST_ORTHOGONAL_DIRECTION;
+    for (let direction = diagonal ? 0 : FIRST_ORTHOGONAL_DIRECTION; direction < last; direction += 1) {
       // Only an enemy slider of the ray's kind can pin along it.
       const kind = sliders + (direction < FIRST_ORTHOGONAL_DIRECTION ? 0 : 2);
       const mask = (king * 8 + direction) * 2;

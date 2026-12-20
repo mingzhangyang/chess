@@ -1,6 +1,7 @@
 // Run from repo root with Node 22. Pass the baseline searchPosition.ts as argv[2].
 // Both bundles use the same dependencies, fixtures, features and build options.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { build } from 'esbuild';
@@ -75,6 +76,9 @@ const p95 = id => {
   return times[Math.ceil(times.length * 0.95) - 1];
 };
 for (const row of rows) row.savingPct = +(100 * median(row.ms.map(([a, b]) => 1 - b / a))).toFixed(2);
-const summary = { node: process.version, cpu: cpus()[0].model, positions: rows.length,
+const digest = source => createHash('sha256').update(source).digest('hex');
+const summary = {
+  generatorSha256: { baseline: digest(baseline), candidate: digest(candidate) },
+  node: process.version, cpu: cpus()[0].model, positions: rows.length,
   medianSavingPct: median(rows.map(r => r.savingPct)), p95Ms: [p95(0), p95(1)] };
 console.log(JSON.stringify({ summary, rows, timed }));
