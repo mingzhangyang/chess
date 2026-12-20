@@ -20,16 +20,16 @@
  * the king zone are still evaluated per call, mobility and the king zone from
  * the occupancy bitboards (kernelMobility, kernelKingSafety). The non-tapered evaluation
  * is not the default and is delegated to evaluateBoard unchanged, ignoring the weights.
- * Mop-up and the passed pawns' king distance are not weighted: they stay the shared terms.
+ * Mop-up and passed-pawn king distance use the shared scoring constants.
  *
  * Every term is an integer or, for king safety, a multiple of one half, so the
  * sums are exact in any order and equal the shared evaluator's sums.
  */
 import {
-  countRooksBehindPassedPawns, evaluateBoard, evaluateMopUp, evaluatePassedPawnKingDistance,
+  evaluateBoard, evaluateMopUp, PASSED_PAWN_KING_DISTANCE_FACTOR,
   hasKnightOutpost, MAX_PHASE, POPCOUNT8, type EvaluationTuning,
 } from '../chessAIEvaluation';
-import { FIRST_ORTHOGONAL_DIRECTION, KNIGHT_TARGETS, RAY_ASCENDING, RAY_MASKS, RAYS } from '../boardGeometry';
+import { KNIGHT_TARGETS } from '../boardGeometry';
 import type { SearchPosition } from '../searchPosition';
 import { DEFAULT_KERNEL_EVAL_WEIGHTS, pieceSquareTables, type KernelEvalWeights } from './kernelEvalWeights';
 
@@ -41,16 +41,29 @@ const KING = 6;
 // --- Bitboard tables for mobility and the king zone (two 32-bit words per mask) ---
 const KNIGHT_MASKS = new Int32Array(128);
 const KING_ZONE_MASKS = new Int32Array(128);
-const RAY_LENGTHS = new Int8Array(64 * 8);
-/** Chebyshev distance, which along a ray is the number of steps. */
-const DISTANCE = new Int8Array(64 * 64);
+// Index by origin on a line and its occupied squares. Include the first
+// blocker on either side, then remove friendly destinations at lookup.
+const LINE_ATTACKS = new Uint8Array(8 * 256);
+for (let origin = 0; origin < 8; origin++) {
+  for (let bits = 0; bits < 256; bits++) {
+    for (const step of [-1, 1]) {
+      for (let i = origin + step; i >= 0 && i < 8; i += step) {
+        LINE_ATTACKS[origin * 256 + bits] |= 1 << i;
+        if (bits & (1 << i)) break;
+      }
+    }
+  }
+}
+const DIAGONALS = new Int32Array(64 * 4);
 for (let square = 0; square < 64; square += 1) {
   for (const target of KNIGHT_TARGETS[square]) KNIGHT_MASKS[square * 2 + (target >> 5)] |= 1 << (target & 31);
-  for (let direction = 0; direction < 8; direction += 1) RAY_LENGTHS[square * 8 + direction] = RAYS[square][direction].length;
   for (let other = 0; other < 64; other += 1) {
     const rankGap = Math.abs((square >> 3) - (other >> 3));
     const fileGap = Math.abs((square & 7) - (other & 7));
-    DISTANCE[square * 64 + other] = Math.max(rankGap, fileGap);
+    if (rankGap === fileGap && square !== other) {
+      const line = (square >> 3) - (other >> 3) === (square & 7) - (other & 7) ? 0 : 2;
+      DIAGONALS[square * 4 + line + (other >> 5)] |= 1 << other;
+    }
     if (rankGap <= 2 && fileGap <= 2) KING_ZONE_MASKS[square * 2 + (other >> 5)] |= 1 << (other & 31);
   }
 }
@@ -59,7 +72,20 @@ const popcount32 = (value: number): number => {
   v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
   return (Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24);
 };
-const lowestBit = (value: number): number => 31 - Math.clz32(value & -value);
+// Gather one bit from each rank into a byte, in rank order.
+const fileBits = (low: number, high: number, file: number): number =>
+  (Math.imul((low >>> file) & 0x01010101, 0x01020408) >>> 24)
+  | ((Math.imul((high >>> file) & 0x01010101, 0x01020408) >>> 24) << 4);
+
+// Queens appear in both slider masks. Only rooks are exclusively orthogonal.
+const rookFile = (sliders: Int32Array, white: boolean, file: number): number => {
+  const i = white ? 0 : 4;
+  return fileBits(sliders[i + 2] & ~sliders[i], sliders[i + 3] & ~sliders[i + 1], file);
+};
+
+// Each diagonal has at most one square per file. Sum the four bytes
+// without carries to project its masked occupancy onto the file axis.
+const fold = (bits: number): number => Math.imul(bits, 0x01010101) >>> 24;
 
 /**
  * pseudoMobility (chessAIEvaluation.ts) from the occupancy bitboards: empty
@@ -74,17 +100,23 @@ export const kernelMobility = (position: SearchPosition, square: number, type: n
   const allLow = occupancy[0] | occupancy[2];
   const allHigh = occupancy[1] | occupancy[3];
   let count = 0;
-  const last = type === BISHOP ? FIRST_ORTHOGONAL_DIRECTION : 8;
-  for (let direction = type === ROOK ? FIRST_ORTHOGONAL_DIRECTION : 0; direction < last; direction += 1) {
-    const mask = (square * 8 + direction) * 2;
-    const blockLow = RAY_MASKS[mask] & allLow;
-    const blockHigh = RAY_MASKS[mask + 1] & allHigh;
-    if (blockLow === 0 && blockHigh === 0) { count += RAY_LENGTHS[square * 8 + direction]; continue; }
-    const blocker = RAY_ASCENDING[direction]
-      ? (blockLow !== 0 ? lowestBit(blockLow) : 32 + lowestBit(blockHigh))
-      : (blockHigh !== 0 ? 63 - Math.clz32(blockHigh) : 31 - Math.clz32(blockLow));
-    const own = ((blocker < 32 ? ownLow >>> blocker : ownHigh >>> (blocker - 32)) & 1) !== 0;
-    count += DISTANCE[square * 64 + blocker] - (own ? 1 : 0);
+  const file = square & 7;
+  const rank = square >> 3;
+  if (type !== BISHOP) {
+    const shift = rank * 8;
+    const row = ((square < 32 ? allLow : allHigh) >>> shift) & 255;
+    const own = (square < 32 ? ownLow : ownHigh) >>> shift;
+    count += POPCOUNT8[LINE_ATTACKS[file * 256 + row] & ~own];
+    count += POPCOUNT8[LINE_ATTACKS[rank * 256 + fileBits(allLow, allHigh, file)] & ~fileBits(ownLow, ownHigh, file)];
+  }
+  if (type !== ROOK) {
+    for (let i = square * 4; i < square * 4 + 4; i += 2) {
+      const low = DIAGONALS[i];
+      const high = DIAGONALS[i + 1];
+      const blockers = fold((low & allLow) | (high & allHigh));
+      const own = fold((low & ownLow) | (high & ownHigh));
+      count += POPCOUNT8[LINE_ATTACKS[file * 256 + blockers] & fold(low | high) & ~own];
+    }
   }
   return count;
 };
@@ -241,10 +273,6 @@ export class KernelEvaluator {
   private readonly blackPawns = new Uint8Array(8);
   private readonly whitePassed = new Uint8Array(8);
   private readonly blackPassed = new Uint8Array(8);
-  private readonly whiteRooks = new Uint8Array(8);
-  private readonly blackRooks = new Uint8Array(8);
-  /** Squares of knights, bishops, rooks and queens of the current call. */
-  private readonly pieces = new Int8Array(64);
   /** Offset of the current position's slot after `loadPawns`. */
   private slot = 0;
   private readonly pawnScores = new Int32Array(2);
@@ -278,8 +306,6 @@ export class KernelEvaluator {
     if (table[slot + 4] === 1 && table[slot] === files[0] && table[slot + 1] === files[1]
       && table[slot + 2] === files[2] && table[slot + 3] === files[3]) {
       this.hits += 1;
-      unpack(table[slot + 9], table[slot + 10], this.whitePassed);
-      unpack(table[slot + 11], table[slot + 12], this.blackPassed);
       return;
     }
     const scores = this.pawnScores;
@@ -311,67 +337,51 @@ export class KernelEvaluator {
     const opponent = myWhite ? 'b' : 'w';
     const myPawns = myWhite ? this.whitePawns : this.blackPawns;
     const oppPawns = myWhite ? this.blackPawns : this.whitePawns;
-    const myPassed = myWhite ? this.whitePassed : this.blackPassed;
-    const oppPassed = myWhite ? this.blackPassed : this.whitePassed;
-    const myRooks = myWhite ? this.whiteRooks : this.blackRooks;
-    const oppRooks = myWhite ? this.blackRooks : this.whiteRooks;
     const myKing = myWhite ? position.whiteKingSquare : position.blackKingSquare;
     const oppKing = myWhite ? position.blackKingSquare : position.whiteKingSquare;
     const myKingRank = myKing >> 3; const myKingFile = myKing & 7;
     const oppKingRank = oppKing >> 3; const oppKingFile = oppKing & 7;
 
-    // Pieces other than pawns and kings, and the rook files they need first.
-    const whiteRooks = this.whiteRooks; const blackRooks = this.blackRooks;
-    for (let file = 0; file < 8; file += 1) { whiteRooks[file] = 0; blackRooks[file] = 0; }
-    const pieces = this.pieces;
+    const sign = myWhite ? 1 : -1;
+    let mg = sign * position.pieceSquareMg;
+    let eg = sign * position.pieceSquareEg;
     const officers = position.officerOccupancy;
-    let pieceCount = 0;
+    const sliders = position.sliderOccupancy;
     for (let word = 0; word < 2; word += 1) {
       let bits = officers[word];
       while (bits !== 0) {
         const bit = bits & -bits;
         bits ^= bit;
         const square = (word << 5) | (31 - Math.clz32(bit));
-        pieces[pieceCount++] = square;
         const piece = squares[square];
-        if (piece === ROOK) whiteRooks[square & 7] |= 1 << (square >> 3);
-        else if (piece === -ROOK) blackRooks[square & 7] |= 1 << (square >> 3);
-      }
-    }
-
-    const sign = myWhite ? 1 : -1;
-    let mg = sign * position.pieceSquareMg;
-    let eg = sign * position.pieceSquareEg;
-    for (let index = 0; index < pieceCount; index += 1) {
-      const square = pieces[index];
-      const piece = squares[square];
-      const white = piece > 0;
-      const type = white ? piece : -piece;
-      const mine = white === myWhite;
-      const rank = square >> 3;
-      const file = square & 7;
-      let mgSigned = 0;
-      let egSigned = 0;
-      if (type === ROOK) {
-        const friendlyPawns = mine ? myPawns : oppPawns;
-        const enemyPawns = mine ? oppPawns : myPawns;
-        const rooks = mine ? myRooks : oppRooks;
-        if (friendlyPawns[file] === 0) {
-          if (enemyPawns[file] === 0) { mgSigned += weights.rookOpenFileMg; egSigned += weights.rookOpenFileEg; }
-          else { mgSigned += weights.rookSemiOpenFileMg; egSigned += weights.rookSemiOpenFileEg; }
+        const white = piece > 0;
+        const type = white ? piece : -piece;
+        const mine = white === myWhite;
+        const rank = square >> 3;
+        const file = square & 7;
+        let mgSigned = 0;
+        let egSigned = 0;
+        if (type === ROOK) {
+          const friendlyPawns = mine ? myPawns : oppPawns;
+          const enemyPawns = mine ? oppPawns : myPawns;
+          const rooks = rookFile(sliders, white, file);
+          if (friendlyPawns[file] === 0) {
+            if (enemyPawns[file] === 0) { mgSigned += weights.rookOpenFileMg; egSigned += weights.rookOpenFileEg; }
+            else { mgSigned += weights.rookSemiOpenFileMg; egSigned += weights.rookSemiOpenFileEg; }
+          }
+          if (rank === (white ? 1 : 6)) { mgSigned += weights.rookSeventhRankMg; egSigned += weights.rookSeventhRankEg; }
+          if (POPCOUNT8[rooks] >= 2) { mgSigned += weights.doubledRooksMg; egSigned += weights.doubledRooksEg; }
         }
-        if (rank === (white ? 1 : 6)) { mgSigned += weights.rookSeventhRankMg; egSigned += weights.rookSeventhRankEg; }
-        if (POPCOUNT8[rooks[file]] >= 2) { mgSigned += weights.doubledRooksMg; egSigned += weights.doubledRooksEg; }
+        const mobility = kernelMobility(position, square, type, white);
+        mgSigned += mobility * weights.mobilityMg[type];
+        egSigned += mobility * weights.mobilityEg[type];
+        if (type === KNIGHT && tuning.enableKnightOutpost
+          && hasKnightOutpost(rank, file, white, mine ? myPawns : oppPawns, mine ? oppPawns : myPawns)) {
+          mgSigned += weights.knightOutpostMg;
+          egSigned += weights.knightOutpostEg;
+        }
+        if (mine) { mg += mgSigned; eg += egSigned; } else { mg -= mgSigned; eg -= egSigned; }
       }
-      const mobility = kernelMobility(position, square, type, white);
-      mgSigned += mobility * weights.mobilityMg[type];
-      egSigned += mobility * weights.mobilityEg[type];
-      if (type === KNIGHT && tuning.enableKnightOutpost
-        && hasKnightOutpost(rank, file, white, mine ? myPawns : oppPawns, mine ? oppPawns : myPawns)) {
-        mgSigned += weights.knightOutpostMg;
-        egSigned += weights.knightOutpostEg;
-      }
-      if (mine) { mg += mgSigned; eg += egSigned; } else { mg -= mgSigned; eg -= egSigned; }
     }
 
     if (tuning.aiStyle !== 'balanced') {
@@ -391,13 +401,34 @@ export class KernelEvaluator {
     mg += table[slot + mine] - table[slot + theirs];
     eg += table[slot + mine + 1] - table[slot + theirs + 1];
 
+    // Each set bit represents one passer. Read the cached words directly,
+    // including multiple passers on one file, without unpacking empty files.
     if ((table[slot + 9] | table[slot + 10] | table[slot + 11] | table[slot + 12]) !== 0) {
-      const kingDistanceNet = evaluatePassedPawnKingDistance(myPassed, color, myKingRank, myKingFile, oppKingRank, oppKingFile, tuning)
-        - evaluatePassedPawnKingDistance(oppPassed, opponent, oppKingRank, oppKingFile, myKingRank, myKingFile, tuning);
+      let kingDistanceNet = 0;
+      let rooksBehindNet = 0;
+      for (let word = 0; word < 4; word++) {
+        const white = word < 2;
+        let bits = table[slot + 9 + word];
+        while (bits) {
+          const bit = 31 - Math.clz32(bits & -bits);
+          bits &= bits - 1;
+          const file = (word & 1) * 4 + (bit >> 3);
+          const rank = bit & 7;
+          if (tuning.enablePassedPawnKingDistance) {
+            // Both sides contribute opponent distance minus our distance
+            // from our perspective. Truncate separately for every pawn.
+            const delta = (white ? oppKingRank - myKingRank : myKingRank - oppKingRank)
+              + Math.abs(oppKingFile - file) - Math.abs(myKingFile - file);
+            const advancement = Math.max(1, white ? 7 - rank : rank);
+            kingDistanceNet += Math.trunc(delta * PASSED_PAWN_KING_DISTANCE_FACTOR * advancement / 4);
+          }
+          if (tuning.enableRookBehindPassedPawn && (rookFile(sliders, white, file) & ~atOrAhead(rank, white))) {
+            rooksBehindNet += white === myWhite ? 1 : -1;
+          }
+        }
+      }
       mg += Math.trunc(kingDistanceNet / 2);
       eg += kingDistanceNet;
-      const rooksBehindNet = countRooksBehindPassedPawns(myPassed, myRooks, color, tuning)
-        - countRooksBehindPassedPawns(oppPassed, oppRooks, opponent, tuning);
       mg += rooksBehindNet * weights.rookBehindPassedMg;
       eg += rooksBehindNet * weights.rookBehindPassedEg;
     }

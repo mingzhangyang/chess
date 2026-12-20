@@ -10,10 +10,12 @@ const median = values => {
 };
 
 function validate(run) {
-  const { node, cpu, positions, generatorSha256 } = run.summary;
-  assert.match(generatorSha256?.baseline, /^[0-9a-f]{64}$/, 'missing baseline source ID');
-  assert.match(generatorSha256?.candidate, /^[0-9a-f]{64}$/, 'missing candidate source ID');
-  assert.notEqual(generatorSha256.baseline, generatorSha256.candidate);
+  const { node, cpu, positions } = run.summary;
+  const key = run.summary.evaluationSha256 ? 'evaluationSha256' : 'generatorSha256';
+  const source = run.summary[key];
+  assert.match(source?.baseline, /^[0-9a-f]{64}$/, 'missing baseline source ID');
+  assert.match(source?.candidate, /^[0-9a-f]{64}$/, 'missing candidate source ID');
+  assert.notEqual(source.baseline, source.candidate);
   assert.ok(Number.isInteger(positions) && positions > 0);
   const samples = run.rows[0].ms.length;
   assert.ok(samples > 0 && samples % 2 === 0, 'expected balanced alternating pairs');
@@ -32,7 +34,7 @@ function validate(run) {
     assert.ok(names.has(name) && depths.length === 2 && depths.every(n => Number.isInteger(n) && n >= 0));
     return name;
   });
-  return { node, cpu, generatorSha256, samples, rows, timed };
+  return { node, cpu, key, source, samples, rows, timed };
 }
 
 export function summarizePairs(runs) {
@@ -57,7 +59,7 @@ export function summarizePairs(runs) {
     const entries = runs.flatMap(run => run.timed.filter(row => row.name === name));
     return { name, median: [0, 1].map(i => median(entries.map(row => row.depths[i]))) };
   });
-  return { generatorSha256: layout.generatorSha256, runs: runs.length, pairsPerPosition: layout.samples * runs.length,
+  return { [layout.key]: layout.source, runs: runs.length, pairsPerPosition: layout.samples * runs.length,
     medianSavingPct: round(median(savings)), p95Ms, depths, positions };
 }
 

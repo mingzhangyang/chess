@@ -32,7 +32,7 @@ export interface EvaluationTuning {
 
 const PASSED_PAWN_BONUS = [0, 0, 10, 20, 40, 60, 90, 130];
 const KNIGHT_OUTPOST_MG_BONUS = 24;
-const PASSED_PAWN_KING_DISTANCE_FACTOR = 3;
+export const PASSED_PAWN_KING_DISTANCE_FACTOR = 3;
 export const ROOK_BEHIND_PASSED_PAWN_MG_BONUS = 16;
 export const ROOK_BEHIND_PASSED_PAWN_EG_BONUS = 28;
 export const TEMPO_BONUS = 10;

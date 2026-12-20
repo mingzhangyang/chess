@@ -36,3 +36,11 @@ test('reject mismatched trees, missing samples and invalid durations', () => {
     assert.throws(() => summarizePairs([run(9, 10), altered]));
   }
 });
+
+test('keep evaluation comparisons separate from generator comparisons', () => {
+  const { summary, ...data } = run(9, 10);
+  const { generatorSha256, ...runtime } = summary;
+  const evaluation = { ...data, summary: { ...runtime, evaluationSha256: generatorSha256 } };
+  assert.deepEqual(summarizePairs([evaluation]).evaluationSha256, generatorSha256);
+  assert.throws(() => summarizePairs([evaluation, run(9, 10)]));
+});
