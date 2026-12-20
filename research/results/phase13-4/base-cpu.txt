@@ -1,0 +1,58 @@
+/tmp/base134.cpuprofile
+6205.84 ms; 5523 included / 2 excluded samples
+
+Self time by category
+1200.15 ms  19.34%  Evaluation
+1662.80 ms  26.79%  Move generation and legality
+387.87 ms  6.25%  Static exchange
+200.75 ms  3.23%  Staged move picker
+70.27 ms  1.13%  Sort / move ordering
+358.77 ms  5.78%  Transposition table
+1032.32 ms  16.63%  Make/undo and repetition
+0.00 ms  0.00%  Draw detection
+16.21 ms  0.26%  Initialization / allocation
+1033.55 ms  16.65%  Search bodies / other tree work
+194.40 ms  3.13%  Boundary / preparation / result
+48.74 ms  0.79%  Garbage collection (measured window)
+
+Self time by function
+737.67 ms  11.89%  minimax (file:///tmp/base134.mjs:8132) [659]
+445.51 ms  7.18%  evaluate (file:///tmp/base134.mjs:6667) [398]
+409.23 ms  6.59%  generateTacticals (file:///tmp/base134.mjs:4999) [368]
+316.16 ms  5.09%  kernelKingSafety (file:///tmp/base134.mjs:6474) [276]
+315.94 ms  5.09%  storeKey (file:///tmp/base134.mjs:7956) [282]
+301.46 ms  4.86%  leastValuableAttacker (file:///tmp/base134.mjs:4725) [270]
+287.51 ms  4.63%  generateFrom (file:///tmp/base134.mjs:5149) [258]
+285.16 ms  4.60%  isSquareAttacked (file:///tmp/base134.mjs:4608) [252]
+283.19 ms  4.56%  applyMove (file:///tmp/base134.mjs:5383) [252]
+254.43 ms  4.10%  kernelMobility (file:///tmp/base134.mjs:6445) [226]
+247.67 ms  3.99%  push (file:///tmp/base134.mjs:4010) [223]
+210.94 ms  3.40%  isSquareAttackedVacating (file:///tmp/base134.mjs:4646) [183]
+202.18 ms  3.26%  quiescence (file:///tmp/base134.mjs:8336) [182]
+175.08 ms  2.82%  generateMoveCodes (file:///tmp/base134.mjs:4971) [158]
+160.83 ms  2.59%  setSquare (file:///tmp/base134.mjs:4593) [144]
+130.99 ms  2.11%  next (file:///tmp/base134.mjs:7786) [118]
+122.84 ms  1.98%  updateTerms (file:///tmp/base134.mjs:4559) [107]
+113.89 ms  1.84%  prepareFrame (file:///tmp/base134.mjs:5262) [99]
+101.78 ms  1.64%  loadPawns (file:///tmp/base134.mjs:6635) [91]
+101.02 ms  1.63%  markPins (file:///tmp/base134.mjs:4828) [90]
+94.20 ms  1.52%  undo (file:///tmp/base134.mjs:5463) [85]
+83.16 ms  1.34%  staticExchange (file:///tmp/base134.mjs:4687) [76]
+76.16 ms  1.23%  addCandidate (file:///tmp/base134.mjs:4935) [64]
+50.50 ms  0.81%  markCheck (file:///tmp/base134.mjs:4871) [46]
+48.74 ms  0.79%  (garbage collector) (:0) [40]
+42.36 ms  0.68%  reset (file:///tmp/base134.mjs:7728) [38]
+41.59 ms  0.67%  _isKingAttacked (file:///tmp/base134.mjs:2665) [35]
+38.69 ms  0.62%  addPawnCandidate (file:///tmp/base134.mjs:4954) [35]
+37.08 ms  0.60%  sortMoves (file:///tmp/base134.mjs:7672) [33]
+28.00 ms  0.45%  _movePiece (file:///tmp/base134.mjs:2897) [25]
+27.23 ms  0.44%  kernelPawnStructure (file:///tmp/base134.mjs:6536) [24]
+26.66 ms  0.43%  _makeMove (file:///tmp/base134.mjs:2903) [24]
+25.61 ms  0.41%  rookFile (file:///tmp/base134.mjs:6440) [23]
+25.24 ms  0.41%  storedQuiet (file:///tmp/base134.mjs:7771) [23]
+24.19 ms  0.39%  get transpositionKeyHigh (file:///tmp/base134.mjs:4448) [21]
+23.12 ms  0.37%  generateQuietMoveCodes (file:///tmp/base134.mjs:5052) [19]
+21.18 ms  0.34%  _moves (file:///tmp/base134.mjs:2753) [19]
+20.90 ms  0.34%  clamp (file:///tmp/base134.mjs:7997) [19]
+19.39 ms  0.31%  _undoMove (file:///tmp/base134.mjs:3002) [16]
+18.64 ms  0.30%  get transpositionKeyLow (file:///tmp/base134.mjs:4445) [14]

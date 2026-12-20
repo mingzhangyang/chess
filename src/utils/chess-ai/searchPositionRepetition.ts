@@ -82,7 +82,7 @@ export class RepetitionStack {
     this.hashLow[index] = hashLow >>> 0;
     this.hashHigh[index] = hashHigh >>> 0;
     this.identity[index] = identity;
-    this.boards.set(board, index * 64);
+    if (transition !== 'null') this.boards.set(board, index * 64);
 
     let start: number;
     let complete: boolean;
@@ -103,7 +103,11 @@ export class RepetitionStack {
       let count = 1;
       for (let earlier = index - 2; earlier >= start; earlier -= 2) {
         if (this.hashLow[earlier] === this.hashLow[index] && this.hashHigh[earlier] === this.hashHigh[index]
-          && this.identity[earlier] === identity && this.sameBoard(earlier, index)) count += 1;
+          && this.identity[earlier] === identity && this.sameBoard(earlier, index)) {
+          // The nearest exact match already counted every earlier match in this window.
+          count += this.counts[earlier];
+          break;
+        }
       }
       this.counts[index] = count;
       // A commutative sum identifies the multiset of repeatable positions.

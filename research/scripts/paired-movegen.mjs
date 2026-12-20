@@ -1,4 +1,5 @@
 // Run from repo root with Node 22. Pass the baseline searchPosition.ts (or kernelEvaluation.ts with --eval) as argv[2].
+// With --state pass a directory containing searchPosition.ts and searchPositionRepetition.ts.
 // Both bundles use the same dependencies, fixtures, features and build options.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -8,9 +9,11 @@ import { build } from 'esbuild';
 
 const trace = process.argv.includes('--trace');
 const evaluation = process.argv.includes('--eval');
+const state = process.argv.includes('--state');
+assert.ok(!(state && evaluation));
 const target = evaluation ? 'independent/kernelEvaluation.ts' : 'searchPosition.ts';
 
-async function bundle(source) {
+async function bundle(source, repetition) {
   const result = await build({
     stdin: { resolveDir: process.cwd(), contents: `
       ${trace ? `
@@ -23,6 +26,9 @@ async function bundle(source) {
     plugins: [{
       name: target,
       setup(builder) {
+        if (state) builder.onLoad({ filter: /\/chess-ai\/searchPositionRepetition\.ts$/ }, () => ({
+          contents: repetition, loader: 'ts', resolveDir: process.cwd() + '/src/utils/chess-ai',
+        }));
         builder.onLoad({ filter: evaluation ? /\/chess-ai\/independent\/kernelEvaluation\.ts$/ : /\/chess-ai\/searchPosition\.ts$/ }, () => ({
           contents: source, loader: 'ts', resolveDir: process.cwd() + '/src/utils/chess-ai' + (evaluation ? '/independent' : ''),
         }));
@@ -31,10 +37,13 @@ async function bundle(source) {
   });
   return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64'));
 }
-const baseline = readFileSync(process.argv[2], 'utf8');
-const candidate = readFileSync('src/utils/chess-ai/' + target, 'utf8');
-assert.notEqual(baseline, candidate);
-const engines = [await bundle(baseline), await bundle(candidate)];
+const sources = (path) => state
+  ? [target, 'searchPositionRepetition.ts'].map(file => readFileSync(path + '/' + file, 'utf8'))
+  : [readFileSync(path, 'utf8')];
+const baseline = sources(process.argv[2]);
+const candidate = sources('src/utils/chess-ai' + (state ? '' : '/' + target));
+assert.notDeepEqual(baseline, candidate);
+const engines = [await bundle(...baseline), await bundle(...candidate)];
 const cases = engines[0].goldenCases().filter(c => !c.tuning && !c.name.includes('no history'));
 const controls = cases.filter(c => ['ply 40', 'ply 80'].includes(c.name));
 for (const c of controls) c.depth = c.name === 'ply 40' ? 7 : 11;
@@ -46,6 +55,17 @@ if (trace) {
       backend: 'independent', input: c.input, maxDepth: c.depth, timeLimitMs: 60_000, random: () => 0,
     })
     : engines[id].runGoldenCase(c);
+  // Compare each restored/advanced position directly, even at leaves that
+  // never reach evaluation. Keep one immutable string per transition.
+  const snapshot = p => [
+    p.toFen({ rawEnPassant: true }), p.drawHalfmoveClock, p.ply, p.positionHash,
+    p.transpositionKeyLow, p.transpositionKeyHigh, p.repetitionCount, p.repetitionWindowLength,
+    p.hasCompleteHistory, p.materialBalance, p.pieceSquareMg, p.pieceSquareEg, p.phaseWeight,
+    p.whiteNonPawnMaterial, p.blackNonPawnMaterial, p.whiteBishopCount, p.blackBishopCount,
+    p.whiteKingSquare, p.blackKingSquare, p.pawnKey, p.pawnFileMasks, p.occupancy,
+    p.officerOccupancy, p.sliderOccupancy,
+  ].join('|');
+  let snapshots = 0;
   const events = [];
   let cursor = 0;
   let total = 0;
@@ -60,7 +80,12 @@ if (trace) {
       position[method] = function (...args) {
         record(tag);
         if (tag === 0) record(args[0]);
-        return original.apply(this, args);
+        const result = original.apply(this, args);
+        if (state) {
+          record(snapshot(this));
+          if (id === 1) snapshots++;
+        }
+        return result;
       };
     }
     const evaluator = engine.KernelEvaluator.prototype;
@@ -81,7 +106,7 @@ if (trace) {
     assert.equal(cursor, events.length, c.name);
     total += cursor;
   }
-  console.log({ positions: cases.length, matchedValues: total });
+  console.log(JSON.stringify({ positions: cases.length, matchedValues: total - snapshots, snapshots }));
   process.exit(0);
 }
 
@@ -130,9 +155,9 @@ const p95 = id => {
   return times[Math.ceil(times.length * 0.95) - 1];
 };
 for (const row of rows) row.savingPct = +(100 * median(row.ms.map(([a, b]) => 1 - b / a))).toFixed(2);
-const digest = source => createHash('sha256').update(source).digest('hex');
+const digest = source => createHash('sha256').update(source.join('\0')).digest('hex');
 const summary = {
-  [evaluation ? 'evaluationSha256' : 'generatorSha256']: { baseline: digest(baseline), candidate: digest(candidate) },
+  [state ? 'stateSha256' : evaluation ? 'evaluationSha256' : 'generatorSha256']: { baseline: digest(baseline), candidate: digest(candidate) },
   node: process.version, cpu: cpus()[0].model, positions: rows.length,
   medianSavingPct: median(rows.map(r => r.savingPct)), p95Ms: [p95(0), p95(1)] };
 console.log(JSON.stringify({ summary, rows, timed }));

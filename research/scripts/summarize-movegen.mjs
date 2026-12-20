@@ -11,7 +11,7 @@ const median = values => {
 
 function validate(run) {
   const { node, cpu, positions } = run.summary;
-  const key = run.summary.evaluationSha256 ? 'evaluationSha256' : 'generatorSha256';
+  const key = run.summary.stateSha256 ? 'stateSha256' : run.summary.evaluationSha256 ? 'evaluationSha256' : 'generatorSha256';
   const source = run.summary[key];
   assert.match(source?.baseline, /^[0-9a-f]{64}$/, 'missing baseline source ID');
   assert.match(source?.candidate, /^[0-9a-f]{64}$/, 'missing candidate source ID');
