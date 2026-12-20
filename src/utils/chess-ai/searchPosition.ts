@@ -33,6 +33,28 @@ for (let square = 0; square < 64; square += 1) {
     LINE_UNIONS[at + 1] |= RAY_MASKS[(square * 8 + direction) * 2 + 1];
   }
 }
+// Empty-board capture destinations, indexed by signed piece and source.
+// A hit is only a possibility. Blockers and king safety are resolved below.
+const CAPTURE_MASKS = new Int32Array(13 * 64 * 2);
+for (const side of [1, -1]) {
+  for (let from = 0; from < 64; from += 1) {
+    for (let type = 1; type <= 6; type += 1) {
+      const at = ((side * type + 6) * 64 + from) * 2;
+      if (type === 1 || type === 2 || type === 6) {
+        // Reverse the attacking side to get pawn destinations from the source.
+        const targets = type === 1 ? PAWN_ATTACKERS[side === 1 ? 1 : 0][from]
+          : type === 2 ? KNIGHT_TARGETS[from] : KING_TARGETS[from];
+        for (const to of targets) CAPTURE_MASKS[at + (to >> 5)] |= 1 << (to & 31);
+      } else {
+        for (let word = 0; word < 2; word += 1) {
+          const line = from * 4 + word;
+          CAPTURE_MASKS[at + word] = (type === 4 ? 0 : LINE_UNIONS[line])
+            | (type === 3 ? 0 : LINE_UNIONS[line + 2]);
+        }
+      }
+    }
+  }
+}
 /** Whether two squares are neighbours (a king's step apart). */
 const isAdjacent = (a: number, b: number): boolean => {
   const rankGap = (a >> 3) - (b >> 3);
@@ -860,6 +882,7 @@ export class SearchPosition {
     try {
       const king = this.beginGeneration(out, tacticalOnly ? TACTICAL_MOVES : ALL_MOVES);
       if (this.genCheckers > 1) this.generateFrom(king, 6);
+      else if (tacticalOnly) this.generateTacticals(king, firstOnly);
       else {
         const base = this.side === 1 ? 0 : 2;
         scan: for (let word = 0; word < 2; word += 1) {
@@ -883,6 +906,61 @@ export class SearchPosition {
       this.genOut = EMPTY_MOVES;
       this.genTarget = NO_SQUARE;
     }
+  }
+
+  /** Skip pieces without enemy targets while preserving source and direction order. */
+  private generateTacticals(king: number, firstOnly: boolean): void {
+    const base = this.side === 1 ? 0 : 2;
+    const enemy = this.side === 1 ? 2 : 0;
+    const targetsLow = this.bits[enemy];
+    const targetsHigh = this.bits[enemy + 1];
+    const prePromotionRank = this.side === 1 ? 1 : 6;
+    const occupiedLow = this.bits[0] | this.bits[2];
+    const occupiedHigh = this.bits[1] | this.bits[3];
+    for (let word = 0; word < 2; word += 1) {
+      let pieces = this.bits[base + word];
+      while (pieces) {
+        const bit = pieces & -pieces;
+        pieces ^= bit;
+        const from = (word << 5) | (31 - Math.clz32(bit));
+        if (firstOnly && from === king) continue;
+        const piece = this.board[from];
+        const type = Math.abs(piece);
+        const mask = ((piece + 6) * 64 + from) * 2;
+        const low = CAPTURE_MASKS[mask] & targetsLow;
+        const high = CAPTURE_MASKS[mask + 1] & targetsHigh;
+        // Promotions and en passant may land on empty squares.
+        if (!(low | high) && !(type === 1 && ((from >> 3) === prePromotionRank || this.epSquare !== NO_SQUARE))) continue;
+        if (type === 2) {
+          // KNIGHT_TARGETS is in ascending square order.
+          for (let targets = low; targets; targets &= targets - 1) {
+            const to = 31 - Math.clz32(targets & -targets);
+            if (this.board[to] !== -this.side * 6) this.addCandidate(from, to, 0, 0);
+          }
+          for (let targets = high; targets; targets &= targets - 1) {
+            const to = 63 - Math.clz32(targets & -targets);
+            if (this.board[to] !== -this.side * 6) this.addCandidate(from, to, 0, 0);
+          }
+        } else if (type === 1 || type === 6) {
+          this.generateFrom(from, type);
+        } else {
+          const last = type === 3 ? FIRST_ORTHOGONAL_DIRECTION : 8;
+          for (let direction = type === 4 ? FIRST_ORTHOGONAL_DIRECTION : 0; direction < last; direction += 1) {
+            const ray = (from * 8 + direction) * 2;
+            if (!(RAY_MASKS[ray] & low) && !(RAY_MASKS[ray + 1] & high)) continue;
+            const lo = RAY_MASKS[ray] & occupiedLow;
+            const hi = RAY_MASKS[ray + 1] & occupiedHigh;
+            // A ray containing a target must have a nearest blocker.
+            const to = RAY_ASCENDING[direction]
+              ? (lo ? 31 - Math.clz32(lo & -lo) : 63 - Math.clz32(hi & -hi))
+              : (hi ? 63 - Math.clz32(hi) : 31 - Math.clz32(lo));
+            if (hasSquare(low, high, to) && this.board[to] !== -this.side * 6) this.addCandidate(from, to, 0, 0);
+          }
+        }
+        if (firstOnly && this.genCount) return;
+      }
+    }
+    if (firstOnly && !this.genCount) this.generateFrom(king, 6);
   }
 
   /**
@@ -982,8 +1060,7 @@ export class SearchPosition {
    * the h-file; a knight's or king's target table, then kingside and
    * queenside castling; a slider's directions in boardGeometry order, nearest
    * square first. In check, rays and targets that cannot reach an evasion
-   * square are skipped; tactical generation finds a slider's capture from
-   * the bitboards without walking its empty squares.
+   * square are skipped. Tactical sliders and knights use generateTacticals.
    */
   private generateFrom(from: number, type: number): void {
     const board = this.board;
@@ -1047,27 +1124,12 @@ export class SearchPosition {
       return;
     }
 
-    const bits = this.bits;
-    const occupiedLow = bits[0] | bits[2];
-    const occupiedHigh = bits[1] | bits[3];
     const rays = RAYS[from];
     const last = type === 3 ? FIRST_ORTHOGONAL_DIRECTION : 8;
     for (let direction = type === 4 ? FIRST_ORTHOGONAL_DIRECTION : 0; direction < last; direction += 1) {
       const mask = (from * 8 + direction) * 2;
       if (checkers === 1 && (RAY_MASKS[mask] & this.genEvasionLow) === 0 && (RAY_MASKS[mask + 1] & this.genEvasionHigh) === 0) continue;
       if (this.genTarget !== NO_SQUARE && DIRECTION_BETWEEN[from * 64 + this.genTarget] !== direction) continue;
-      if (mode === TACTICAL_MOVES) {
-        // The nearest piece on the ray: the lowest set bit on an ascending ray, the highest otherwise.
-        const low = RAY_MASKS[mask] & occupiedLow;
-        const high = RAY_MASKS[mask + 1] & occupiedHigh;
-        let to: number;
-        if (RAY_ASCENDING[direction]) to = low !== 0 ? 31 - Math.clz32(low & -low) : high !== 0 ? 63 - Math.clz32(high & -high) : NO_SQUARE;
-        else to = high !== 0 ? 63 - Math.clz32(high) : low !== 0 ? 31 - Math.clz32(low) : NO_SQUARE;
-        if (to === NO_SQUARE) continue;
-        const target = board[to];
-        if ((target > 0 ? 1 : -1) !== side && target !== -side * 6) this.addCandidate(from, to, 0, 0);
-        continue;
-      }
       const ray = rays[direction];
       for (let i = 0; i < ray.length; i += 1) {
         const to = ray[i];

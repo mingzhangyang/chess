@@ -190,3 +190,12 @@ test('a picker reset mid-way starts over and does not leak earlier moves', () =>
   picker.reset(p, history, 0, 0, 0, 0);
   assert.deepEqual(drain(picker), expectedOrder(p, { tt: 0, killer1: 0, killer2: 0, counter: 0, history }));
 });
+
+test('tactical generation rejects short buffers and restores generator state', () => {
+  for (const fen of ['4k3/8/1p3p2/8/3Q4/8/8/4K3 w - - 0 1', '4k3/8/2p1p3/8/3N4/8/8/4K3 w - - 0 1']) {
+    const p = new SearchPosition(fen);
+    assert.throws(() => p.generateMoveCodes(new Int32Array(1), true), /move buffer too small/);
+    const count = p.generateMoveCodes(buffer, true);
+    assert.deepEqual([...buffer.subarray(0, count)], referenceMoveCodes(fen, true));
+  }
+});

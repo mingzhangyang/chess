@@ -1,0 +1,991 @@
+{
+  "harnessRevision": "phase13-1-reset-both",
+  "sourceSha": null,
+  "date": "2026-12-20T03:44:32.814Z",
+  "chromium": "156.0.8078.79",
+  "timeLimitMs": 1000,
+  "samples": 3,
+  "throttleMode": "renderer-signal-duty-cycle",
+  "note": "A desktop container approximation of slower devices, not a phone measurement.",
+  "coldFirstRequests": [
+    {
+      "rate": 1,
+      "cold": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg5",
+          "elapsedMs": 1040,
+          "visits": 30064,
+          "visitsPerSecond": 28912,
+          "completedDepth": 4,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 1004,
+          "visits": 306290,
+          "visitsPerSecond": 305033,
+          "completedDepth": 7,
+          "partialDepth": 8,
+          "telemetry": []
+        }
+      ]
+    },
+    {
+      "rate": 4,
+      "cold": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 1142,
+          "visits": 1565,
+          "visitsPerSecond": 1370,
+          "completedDepth": 2,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1131,
+          "visits": 5874,
+          "visitsPerSecond": 5196,
+          "completedDepth": 3,
+          "partialDepth": 4,
+          "telemetry": []
+        }
+      ]
+    },
+    {
+      "rate": 6,
+      "cold": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 1219,
+          "visits": 1328,
+          "visitsPerSecond": 1090,
+          "completedDepth": 2,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1221,
+          "visits": 2985,
+          "visitsPerSecond": 2444,
+          "completedDepth": 3,
+          "partialDepth": 0,
+          "telemetry": []
+        }
+      ]
+    }
+  ],
+  "cdpWorkerThrottle": "Operation is only supported for pages, not workers",
+  "worker": [
+    {
+      "rate": 1,
+      "achievedSlowdown": 1,
+      "calibrationMs": 431,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg5",
+          "elapsedMs": 986,
+          "visits": 35124,
+          "visitsPerSecond": 35636,
+          "completedDepth": 4,
+          "partialDepth": 5,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 988,
+          "visits": 552331,
+          "visitsPerSecond": 559306,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 987,
+          "visits": 485710,
+          "visitsPerSecond": 491973,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 991,
+          "visits": 22248,
+          "visitsPerSecond": 22454,
+          "completedDepth": 3,
+          "partialDepth": 4,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 992,
+          "visits": 23057,
+          "visitsPerSecond": 23232,
+          "completedDepth": 3,
+          "partialDepth": 4,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 998,
+          "visits": 349482,
+          "visitsPerSecond": 350286,
+          "completedDepth": 8,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1000,
+          "visits": 31604,
+          "visitsPerSecond": 31606,
+          "completedDepth": 8,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 999,
+          "visits": 376920,
+          "visitsPerSecond": 377486,
+          "completedDepth": 11,
+          "partialDepth": 12,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1002,
+          "visits": 351566,
+          "visitsPerSecond": 350891,
+          "completedDepth": 11,
+          "partialDepth": 12,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1006,
+          "visits": 23640,
+          "visitsPerSecond": 23502,
+          "completedDepth": 7,
+          "partialDepth": 8,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1024,
+          "visits": 23065,
+          "visitsPerSecond": 22531,
+          "completedDepth": 7,
+          "partialDepth": 8,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1009,
+          "visits": 239845,
+          "visitsPerSecond": 237813,
+          "completedDepth": 11,
+          "partialDepth": 0,
+          "telemetry": []
+        }
+      ],
+      "heapAfterRuns": {
+        "usedSize": 11928196,
+        "totalSize": 28573696,
+        "embedderHeapUsedSize": 773712,
+        "backingStorageSize": 42712528
+      }
+    },
+    {
+      "rate": 4,
+      "achievedSlowdown": 6.44,
+      "calibrationMs": 2776,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 990,
+          "visits": 6347,
+          "visitsPerSecond": 6412,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Bg2",
+          "elapsedMs": 1130,
+          "visits": 53267,
+          "visitsPerSecond": 47142,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Bg2",
+          "elapsedMs": 1173,
+          "visits": 69276,
+          "visitsPerSecond": 59037,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 1105,
+          "visits": 2697,
+          "visitsPerSecond": 2440,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 1046,
+          "visits": 3062,
+          "visitsPerSecond": 2926,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Bg2",
+          "elapsedMs": 1159,
+          "visits": 66895,
+          "visitsPerSecond": 57725,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "Kd2",
+          "elapsedMs": 1124,
+          "visits": 4979,
+          "visitsPerSecond": 4429,
+          "completedDepth": 4,
+          "partialDepth": 5,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1236,
+          "visits": 62662,
+          "visitsPerSecond": 50679,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1128,
+          "visits": 92865,
+          "visitsPerSecond": 82294,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "h4",
+          "elapsedMs": 1181,
+          "visits": 6162,
+          "visitsPerSecond": 5219,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "Kd2",
+          "elapsedMs": 1168,
+          "visits": 4021,
+          "visitsPerSecond": 3441,
+          "completedDepth": 4,
+          "partialDepth": 5,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1226,
+          "visits": 67059,
+          "visitsPerSecond": 54693,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        }
+      ],
+      "heapAfterRuns": {
+        "usedSize": 11306460,
+        "totalSize": 29097984,
+        "embedderHeapUsedSize": 773712,
+        "backingStorageSize": 43752320
+      }
+    },
+    {
+      "rate": 6,
+      "achievedSlowdown": 6.09,
+      "calibrationMs": 2622,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1160,
+          "visits": 3954,
+          "visitsPerSecond": 3408,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1072,
+          "visits": 83819,
+          "visitsPerSecond": 78197,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1146,
+          "visits": 78637,
+          "visitsPerSecond": 68640,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1137,
+          "visits": 3961,
+          "visitsPerSecond": 3483,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1101,
+          "visits": 4671,
+          "visitsPerSecond": 4242,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1114,
+          "visits": 99848,
+          "visitsPerSecond": 89608,
+          "completedDepth": 6,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1115,
+          "visits": 7277,
+          "visitsPerSecond": 6528,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1016,
+          "visits": 105830,
+          "visitsPerSecond": 104171,
+          "completedDepth": 10,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1109,
+          "visits": 84630,
+          "visitsPerSecond": 76293,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1113,
+          "visits": 7294,
+          "visitsPerSecond": 6555,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "h4",
+          "elapsedMs": 1104,
+          "visits": 6264,
+          "visitsPerSecond": 5674,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1106,
+          "visits": 96114,
+          "visitsPerSecond": 86924,
+          "completedDepth": 10,
+          "partialDepth": 0,
+          "telemetry": []
+        }
+      ],
+      "heapAfterRuns": {
+        "usedSize": 11827024,
+        "totalSize": 29097984,
+        "embedderHeapUsedSize": 773712,
+        "backingStorageSize": 43752320
+      }
+    }
+  ],
+  "memory": [
+    {
+      "backend": "ts",
+      "idle": {
+        "usedSize": 849468,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 148216,
+        "backingStorageSize": 12752149
+      },
+      "afterSearches": {
+        "usedSize": 7790452,
+        "totalSize": 14417920,
+        "embedderHeapUsedSize": 639264,
+        "backingStorageSize": 12752149
+      },
+      "afterGc": {
+        "usedSize": 1344704,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 21184,
+        "backingStorageSize": 12752149
+      }
+    },
+    {
+      "backend": "kernel",
+      "idle": {
+        "usedSize": 849416,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 148216,
+        "backingStorageSize": 12752149
+      },
+      "afterSearches": {
+        "usedSize": 2593908,
+        "totalSize": 9961472,
+        "embedderHeapUsedSize": 506832,
+        "backingStorageSize": 30778040
+      },
+      "afterGc": {
+        "usedSize": 1480112,
+        "totalSize": 2359296,
+        "embedderHeapUsedSize": 24736,
+        "backingStorageSize": 29574496
+      }
+    }
+  ],
+  "mainThreadCdp": [
+    {
+      "rate": 1,
+      "achievedSlowdown": 1,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg5",
+          "elapsedMs": 986,
+          "visits": 36257,
+          "visitsPerSecond": 36760,
+          "completedDepth": 4,
+          "partialDepth": 5,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 987,
+          "visits": 601972,
+          "visitsPerSecond": 610188,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 990,
+          "visits": 592128,
+          "visitsPerSecond": 598254,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg5",
+          "elapsedMs": 986,
+          "visits": 40193,
+          "visitsPerSecond": 40760,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Rg5",
+          "elapsedMs": 986,
+          "visits": 42696,
+          "visitsPerSecond": 43317,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Rg4",
+          "elapsedMs": 989,
+          "visits": 606826,
+          "visitsPerSecond": 613687,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 992,
+          "visits": 48401,
+          "visitsPerSecond": 48785,
+          "completedDepth": 9,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 992,
+          "visits": 637435,
+          "visitsPerSecond": 642271,
+          "completedDepth": 12,
+          "partialDepth": 13,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 990,
+          "visits": 650817,
+          "visitsPerSecond": 657527,
+          "completedDepth": 12,
+          "partialDepth": 13,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 992,
+          "visits": 43336,
+          "visitsPerSecond": 43680,
+          "completedDepth": 8,
+          "partialDepth": 9,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 990,
+          "visits": 25044,
+          "visitsPerSecond": 25300,
+          "completedDepth": 7,
+          "partialDepth": 8,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 999,
+          "visits": 516190,
+          "visitsPerSecond": 516914,
+          "completedDepth": 12,
+          "partialDepth": 13,
+          "telemetry": []
+        }
+      ]
+    },
+    {
+      "rate": 4,
+      "achievedSlowdown": 5.22,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1036,
+          "visits": 5028,
+          "visitsPerSecond": 4854,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1038,
+          "visits": 120374,
+          "visitsPerSecond": 115954,
+          "completedDepth": 6,
+          "partialDepth": 7,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1033,
+          "visits": 113435,
+          "visitsPerSecond": 109836,
+          "completedDepth": 6,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1031,
+          "visits": 6275,
+          "visitsPerSecond": 6086,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1033,
+          "visits": 6324,
+          "visitsPerSecond": 6122,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1047,
+          "visits": 118539,
+          "visitsPerSecond": 113253,
+          "completedDepth": 6,
+          "partialDepth": 7,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1077,
+          "visits": 7287,
+          "visitsPerSecond": 6765,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1085,
+          "visits": 115964,
+          "visitsPerSecond": 106862,
+          "completedDepth": 10,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1102,
+          "visits": 108561,
+          "visitsPerSecond": 98550,
+          "completedDepth": 10,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1064,
+          "visits": 9091,
+          "visitsPerSecond": 8543,
+          "completedDepth": 6,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1065,
+          "visits": 8009,
+          "visitsPerSecond": 7523,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1049,
+          "visits": 116213,
+          "visitsPerSecond": 110819,
+          "completedDepth": 10,
+          "partialDepth": 0,
+          "telemetry": []
+        }
+      ]
+    },
+    {
+      "rate": 6,
+      "achievedSlowdown": 7.61,
+      "samples": [
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1050,
+          "visits": 5366,
+          "visitsPerSecond": 5112,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1071,
+          "visits": 73796,
+          "visitsPerSecond": 68889,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1066,
+          "visits": 75888,
+          "visitsPerSecond": 71200,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1049,
+          "visits": 3877,
+          "visitsPerSecond": 3696,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 40,
+          "move": "Ke1",
+          "elapsedMs": 1053,
+          "visits": 4370,
+          "visitsPerSecond": 4150,
+          "completedDepth": 2,
+          "partialDepth": 3,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 40,
+          "move": "Kc1",
+          "elapsedMs": 1074,
+          "visits": 75845,
+          "visitsPerSecond": 70636,
+          "completedDepth": 5,
+          "partialDepth": 6,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "h4",
+          "elapsedMs": 1104,
+          "visits": 5791,
+          "visitsPerSecond": 5243,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1132,
+          "visits": 60449,
+          "visitsPerSecond": 53381,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1134,
+          "visits": 65127,
+          "visitsPerSecond": 57409,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "h4",
+          "elapsedMs": 1186,
+          "visits": 6112,
+          "visitsPerSecond": 5153,
+          "completedDepth": 5,
+          "partialDepth": 0,
+          "telemetry": []
+        },
+        {
+          "backend": "ts",
+          "ply": 80,
+          "move": "h4",
+          "elapsedMs": 1113,
+          "visits": 5401,
+          "visitsPerSecond": 4853,
+          "completedDepth": 4,
+          "partialDepth": 5,
+          "telemetry": []
+        },
+        {
+          "backend": "kernel",
+          "ply": 80,
+          "move": "b5",
+          "elapsedMs": 1106,
+          "visits": 74844,
+          "visitsPerSecond": 67685,
+          "completedDepth": 9,
+          "partialDepth": 10,
+          "telemetry": []
+        }
+      ]
+    }
+  ]
+}

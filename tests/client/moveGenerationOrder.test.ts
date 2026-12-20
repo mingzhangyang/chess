@@ -121,3 +121,22 @@ test('the in-check answer stays correct across null moves, undo and checkpoint r
   quiet.restore(0);
   assert.equal(quiet.isInCheck(), false);
 });
+
+test('tactical filtering preserves cross-word captures, edge files and empty destinations', () => {
+  for (const fen of [
+    '4k3/8/8/1p4p1/P6P/8/8/4K3 w - - 0 1',
+    '4k3/8/8/p6p/1P4P1/8/8/4K3 b - - 0 1',
+    '4k3/8/8/Pp6/8/8/8/4K3 w - b6 0 1',
+    '4k3/8/8/8/6Pp/8/8/4K3 b - g3 0 1',
+    '4k3/P6P/8/8/8/8/8/4K3 w - - 0 1',
+    '4k3/8/8/8/8/8/p6p/4K3 b - - 0 1',
+    '4k3/8/1p3p2/2P1P3/3Q4/8/8/4K3 w - - 0 1',
+  ]) {
+    const position = new SearchPosition(fen);
+    checkPosition(position, 'tactical boundary');
+    const count = position.generateMoveCodes(buffer, true, true);
+    const moves = referenceMoveCodes(fen, true);
+    assert.equal(count > 0, moves.length > 0);
+    assert.deepEqual([...buffer.subarray(0, count)], moves.slice(0, count));
+  }
+});
