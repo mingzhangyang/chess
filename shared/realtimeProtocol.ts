@@ -18,6 +18,7 @@ export interface ChatMessage {
 
 export interface JoinRoomPayload {
   userName: string;
+  supportsResetApproval?: boolean;
 }
 
 export interface MoveRequestPayload {
@@ -36,7 +37,7 @@ export interface MoveRejectedPayload {
   code: MoveRejectCode;
 }
 
-export type RoomActionType = 'undo' | 'swap';
+export type RoomActionType = 'undo' | 'swap' | 'reset';
 
 export interface ActionResponsePayload {
   requestId: string;
@@ -135,6 +136,7 @@ export type WorkerErrorCode =
   | 'spectator-cannot-reset'
   | 'spectator-cannot-request-action'
   | 'action-requires-opponent'
+  | 'reset-update-required'
   | 'action-request-pending'
   | 'invalid-action-response'
   | 'action-response-without-request'
@@ -158,6 +160,7 @@ export interface ClientEventMap {
   'chess-move': MoveRequestPayload;
   'reset-game': undefined;
   'request-undo': undefined;
+  'request-reset': undefined;
   'request-swap': undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
@@ -224,6 +227,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chess-move',
   'reset-game',
   'request-undo',
+  'request-reset',
   'request-swap',
   'action-response',
   'offer',

@@ -21,7 +21,7 @@ class MockSocketEndpoint {
   }
 
   serializeAttachment(value: unknown): void {
-    this.attachment = value;
+    this.attachment = structuredClone(value);
   }
 
   deserializeAttachment(): unknown {
@@ -38,7 +38,7 @@ class MockDurableObjectStorage {
   }
 
   async put<T = unknown>(key: string, value: T): Promise<void> {
-    this.values.set(key, value);
+    this.values.set(key, structuredClone(value));
   }
 
   async delete(key: string): Promise<boolean> {
@@ -101,9 +101,8 @@ function findLastMessage(messages: string[], type: string): WireEnvelope | undef
 }
 
 async function flushAsyncWork(): Promise<void> {
-  for (let i = 0; i < 8; i += 1) {
-    await Promise.resolve();
-  }
+  // Drain the command queue and all nested mock storage promises.
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 let sessionCounter = 0;
@@ -112,6 +111,7 @@ async function createJoinedSession(
   room: RoomDurableObject,
   state: MockDurableObjectState,
   userName: string,
+  supportsResetApproval = true,
 ): Promise<{ client: MockSocketEndpoint; server: MockSocketEndpoint; connectedId: string; roomFen: string }> {
   const { client, server } = createSocketPair();
   const session = {
@@ -141,7 +141,7 @@ async function createJoinedSession(
     server as unknown as WebSocket,
     JSON.stringify({
       type: 'join-room',
-      payload: { userName },
+      payload: { userName, supportsResetApproval },
     }),
   );
   await flushAsyncWork();
@@ -504,4 +504,116 @@ test('rejects further moves after a threefold repetition draw', async () => {
   assert.ok(rejected);
   assert.deepEqual(rejected.payload, { requestId: 'after-draw', code: 'game-over', fen: drawnFen });
   assert.equal(findLastMessage(black.client.incoming.slice(blackBaseline), 'chess-move'), undefined);
+
+  room.webSocketMessage(white.server as unknown as WebSocket, JSON.stringify({ type: 'request-reset' }));
+  await flushAsyncWork();
+  assert.ok(findLastMessage(black.client.incoming, 'reset-game'));
+  assert.equal(findLastMessage(black.client.incoming, 'action-requested'), undefined);
+});
+
+async function setupMatch(supportsResetApproval = true) {
+  const state = new MockDurableObjectState();
+  const restore = async () => {
+    const room = new RoomDurableObject(state as unknown as DurableObjectState, {} as any);
+    await state.waitForReady();
+    return room;
+  };
+  let room = await restore();
+  const white = await createJoinedSession(room, state, 'White');
+  const black = await createJoinedSession(room, state, 'Black', supportsResetApproval);
+  const send = async (player: typeof white, type: string, payload?: unknown) => {
+    room.webSocketMessage(player.server as unknown as WebSocket, JSON.stringify({ type, payload }));
+    await flushAsyncWork();
+  };
+  const request = () => findLastMessage(black.client.incoming, 'action-requested')?.payload as {
+    requestId: string; action: string;
+  };
+  return { white, black, state, room, send, request, restore: async () => { room = await restore(); } };
+}
+
+test('swap survives hibernation and the new white can move', async () => {
+  const { white, black, send, request, restore } = await setupMatch();
+  await send(white, 'request-swap');
+  await send(black, 'action-response', { requestId: request().requestId, accept: true });
+  await restore();
+  const game = new Chess();
+  game.move('e4');
+  await send(black, 'chess-move', { requestId: 'first', fen: game.fen() });
+  assert.ok(findLastMessage(black.client.incoming, 'move-accepted'));
+  assert.equal((white.server.deserializeAttachment() as { color: string }).color, 'b');
+});
+
+test('a later move invalidates pending undo even across hibernation', async () => {
+  const { white, black, send, request, restore, state } = await setupMatch();
+  const game = new Chess();
+  game.move('e4');
+  await send(white, 'chess-move', { requestId: 'first', fen: game.fen() });
+  await send(white, 'request-undo');
+  const { requestId } = request();
+  await restore();
+  game.move('e5');
+  await send(black, 'chess-move', { requestId: 'second', fen: game.fen() });
+  await send(black, 'action-response', { requestId, accept: true });
+  assert.deepEqual(findLastMessage(white.client.incoming, 'action-resolved')?.payload,
+    { requestId, action: 'undo', accepted: false });
+  const stored = await state.storage.get<{ fen: string; revision: number }>('room-state');
+  assert.equal(stored?.fen, game.fen());
+  assert.equal(stored.revision, 2);
+  assert.equal(state.storage.alarmAt, null);
+});
+
+test('pending connections do not outrank joined spectators', async () => {
+  const { room, state, white } = await setupMatch();
+  const { server } = createSocketPair();
+  const pending = { id: 'pending', name: 'Anonymous', joined: false, role: 'spectator', color: null };
+  (room as any).sessions.add(server, pending);
+  const spectator = await createJoinedSession(room, state, 'C');
+  room.webSocketClose(white.server as unknown as WebSocket);
+  assert.equal(pending.color, null);
+  assert.ok(findLastMessage(spectator.client.incoming, 'seat-updated'));
+});
+
+test('both reset events require approval in active matches and exclude spectators', async () => {
+  const { room, state, white, black, send, request, restore } = await setupMatch();
+  const spectator = await createJoinedSession(room, state, 'C');
+  const game = new Chess();
+  game.move('e4');
+  await send(white, 'chess-move', { requestId: 'first', fen: game.fen() });
+  await send(white, 'reset-game');
+  assert.equal(findLastMessage(white.client.incoming, 'reset-game'), undefined);
+  assert.equal(request().action, 'reset');
+  assert.equal(findLastMessage(spectator.client.incoming, 'action-requested'), undefined);
+  await send(black, 'action-response', { requestId: request().requestId, accept: false });
+  assert.equal(findLastMessage(white.client.incoming, 'reset-game'), undefined);
+  await send(white, 'request-reset');
+  const { requestId } = request();
+  await restore();
+  await send(white, 'action-response', { requestId, accept: true });
+  assert.equal(findLastMessage(white.client.incoming, 'reset-game'), undefined);
+  await send(black, 'action-response', { requestId, accept: true });
+  assert.ok(findLastMessage(white.client.incoming, 'reset-game'));
+  assert.deepEqual(await state.storage.get('room-state'), {
+    fen: white.roomFen, fenHistory: [white.roomFen], revision: 2,
+  });
+});
+
+test('a legacy opponent cannot mistake a reset request for a color swap', async () => {
+  const { white, black, send } = await setupMatch(false);
+  await send(white, 'request-reset');
+  assert.equal(findLastMessage(black.client.incoming, 'action-requested'), undefined);
+  assert.equal(findLastMessage(black.client.incoming, 'reset-game'), undefined);
+  assert.deepEqual(findLastMessage(white.client.incoming, 'error')?.payload, { code: 'reset-update-required' });
+});
+
+test('restored approvals cannot change a different revision', async () => {
+  const { white, black, send, request, state, restore } = await setupMatch();
+  await send(white, 'request-reset');
+  const game = new Chess();
+  game.move('e4');
+  await state.storage.put('room-state', { fen: game.fen(), revision: 1 });
+  await restore();
+  await send(black, 'action-response', { requestId: request().requestId, accept: true });
+  assert.equal(findLastMessage(white.client.incoming, 'reset-game'), undefined);
+  assert.equal(state.storage.alarmAt, null);
+  assert.equal(await state.storage.get('pending-room-action'), undefined);
 });

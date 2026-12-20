@@ -160,7 +160,7 @@ export function useGameRoomRealtime({
         pendingMoveRef.current = null;
         setConnectionBanner(recovered ? t('game.reconnected') : null);
         telemetry.info('socket-connected', { recovered });
-        activeSocket.emit('join-room', { userName });
+        activeSocket.emit('join-room', { userName, supportsResetApproval: true });
       },
       onConnected: ({ id }) => {
         clientIdRef.current = id;
@@ -318,7 +318,11 @@ export function useGameRoomRealtime({
       },
       onActionRequested: (payload) => {
         if (payload.requesterId === clientIdRef.current) {
-          setConnectionBanner(payload.action === 'undo' ? t('game.awaitingUndoApproval') : t('game.awaitingSwapApproval'));
+          setConnectionBanner(t({
+            undo: 'game.awaitingUndoApproval',
+            swap: 'game.awaitingSwapApproval',
+            reset: 'game.awaitingResetApproval',
+          }[payload.action]));
           return;
         }
 
@@ -339,7 +343,11 @@ export function useGameRoomRealtime({
           setConnectionBanner(null);
           return;
         }
-        setConnectionBanner(payload.action === 'undo' ? t('game.undoRequestRejected') : t('game.swapRequestRejected'));
+        setConnectionBanner(t({
+          undo: 'game.undoRequestRejected',
+          swap: 'game.swapRequestRejected',
+          reset: 'game.resetRequestRejected',
+        }[payload.action]));
       },
       onOffer: async (payload) => {
         try {
@@ -364,7 +372,9 @@ export function useGameRoomRealtime({
       },
       onError: (payload) => {
         telemetry.warn('realtime-error', { code: payload.code });
-        setConnectionBanner(t('game.serverError', { code: payload.code }));
+        setConnectionBanner(payload.code === 'reset-update-required'
+          ? t('game.resetUpdateRequired')
+          : t('game.serverError', { code: payload.code }));
       },
     },
   });

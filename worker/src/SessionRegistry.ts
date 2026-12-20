@@ -6,6 +6,7 @@ export interface Session {
   role: 'player' | 'spectator';
   color: PlayerColor | null;
   joined?: boolean;
+  supportsResetApproval?: boolean;
 }
 
 export class SessionRegistry {
@@ -101,7 +102,7 @@ export class SessionRegistry {
 
   promoteSpectatorToPlayer(color: PlayerColor): { ws: WebSocket; session: Session } | null {
     for (const [ws, session] of this.sessions) {
-      if (session.role === 'spectator') {
+      if (session.joined && session.role === 'spectator') {
         session.role = 'player';
         session.color = color;
         return { ws, session };
@@ -149,6 +150,11 @@ export class SessionRegistry {
 
     whitePlayer.color = 'b';
     blackPlayer.color = 'w';
+    for (const [ws, session] of this.sessions) {
+      if (session === whitePlayer || session === blackPlayer) {
+        ws.serializeAttachment(session);
+      }
+    }
     return true;
   }
 }

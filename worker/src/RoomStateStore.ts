@@ -15,11 +15,16 @@ type MoveApplyResult =
 
 export class RoomStateStore {
   private readonly state: DurableObjectState;
+  private revision = 0;
   private fen = newGameFen();
   private fenHistory: string[] = [this.fen];
 
   constructor(state: DurableObjectState) {
     this.state = state;
+  }
+
+  getRevision(): number {
+    return this.revision;
   }
 
   getFen(): string {
@@ -36,6 +41,8 @@ export class RoomStateStore {
       return;
     }
 
+    const revision = persisted.revision ?? 0;
+    this.revision = Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
     const persistedHistory = Array.isArray(persisted.fenHistory) ? persisted.fenHistory : [];
     const normalizedHistory: string[] = [];
     for (const entry of persistedHistory) {
@@ -128,9 +135,10 @@ export class RoomStateStore {
   }
 
   private async persist(): Promise<void> {
+    this.revision += 1;
     await this.state.storage.put(
       ROOM_STORAGE_KEY,
-      { fen: this.fen, fenHistory: this.fenHistory } satisfies StoredRoomState,
+      { fen: this.fen, fenHistory: this.fenHistory, revision: this.revision } satisfies StoredRoomState,
     );
   }
 }

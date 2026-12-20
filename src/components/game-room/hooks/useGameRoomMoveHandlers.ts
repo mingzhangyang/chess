@@ -30,13 +30,11 @@ interface UseGameRoomMoveHandlersParams {
   clearInvalidMoveHighlight: () => void;
   pendingMoveRef: React.MutableRefObject<PendingMove | null>;
   moveRequestCounterRef: React.MutableRefObject<number>;
-  resetFeedbackTimerRef: React.MutableRefObject<number | null>;
   setGame: React.Dispatch<React.SetStateAction<Chess>>;
   setLastMove: React.Dispatch<React.SetStateAction<LastMove | null>>;
   setMoveFrom: React.Dispatch<React.SetStateAction<string | null>>;
   pendingPromotion: PendingPromotion | null;
   setPendingPromotion: React.Dispatch<React.SetStateAction<PendingPromotion | null>>;
-  setResetPulse: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 interface UseGameRoomMoveHandlersResult {
@@ -44,7 +42,6 @@ interface UseGameRoomMoveHandlersResult {
   onDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => boolean;
   onPromotionSelect: (promotion: PromotionPiece) => void;
   onPromotionCancel: () => void;
-  resetGame: () => void;
 }
 
 export function useGameRoomMoveHandlers({
@@ -58,13 +55,11 @@ export function useGameRoomMoveHandlers({
   clearInvalidMoveHighlight,
   pendingMoveRef,
   moveRequestCounterRef,
-  resetFeedbackTimerRef,
   setGame,
   setLastMove,
   setMoveFrom,
   pendingPromotion,
   setPendingPromotion,
-  setResetPulse,
 }: UseGameRoomMoveHandlersParams): UseGameRoomMoveHandlersResult {
   const commitMove = useCallback((sourceSquare: string, targetSquare: string, promotion: PromotionPiece = 'q') => {
     if (isGameFinished) return false;
@@ -191,25 +186,10 @@ export function useGameRoomMoveHandlers({
     setMoveFrom(null);
   }, [setMoveFrom, setPendingPromotion]);
 
-  const resetGame = useCallback(() => {
-    setResetPulse(true);
-    if (resetFeedbackTimerRef.current) {
-      window.clearTimeout(resetFeedbackTimerRef.current);
-    }
-    resetFeedbackTimerRef.current = window.setTimeout(() => setResetPulse(false), 260);
-    if (socket) {
-      socket.emit('reset-game');
-    }
-    setPendingPromotion(null);
-    setMoveFrom(null);
-    clearInvalidMoveHighlight();
-  }, [clearInvalidMoveHighlight, resetFeedbackTimerRef, setMoveFrom, setPendingPromotion, setResetPulse, socket]);
-
   return {
     onSquareClick,
     onDrop,
     onPromotionSelect,
     onPromotionCancel,
-    resetGame,
   };
 }
