@@ -213,7 +213,7 @@ export const pickMoveFromTopBand = <M = AiMove>(
   random: () => number = Math.random,
 ): M => {
   scoredMoves.sort((a, b) => b.score - a.score);
-  if (difficulty === 'expert') {
+  if (difficulty === 'expert' || difficulty === 'wcd') {
     return scoredMoves[0].move;
   }
 
