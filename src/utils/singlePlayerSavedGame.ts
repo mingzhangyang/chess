@@ -5,7 +5,7 @@ import { isGameOver } from './gameResult';
 
 export const SINGLE_PLAYER_SAVED_GAME_KEY = 'single-player-saved-game';
 const SAVED_GAME_VERSION = 1;
-const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert', 'wcd'];
+const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd'];
 
 export interface SavedSinglePlayerGame {
   version: typeof SAVED_GAME_VERSION;

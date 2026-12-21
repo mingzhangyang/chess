@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import {
   STOCKFISH_INIT_TIMEOUT_MS,
   STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS,
+  isStockfishSkillAdjustable,
   resolveStockfishDefaultMoveTimeMs,
   resolveStockfishMaxMoveTimeMs,
 } from '../utils/aiWorkerPolicy';
@@ -80,8 +81,8 @@ const resolveSkillLevel = (difficulty: string): number => {
 };
 
 const resolveEffectiveSkillLevel = (difficulty: string, override?: number): number => {
-  // WCD is always full strength; only its think time is adjustable.
-  if (difficulty !== 'wcd' && Number.isFinite(override)) {
+  // Grand Master and WCD are always full strength; only their think time is adjustable.
+  if (isStockfishSkillAdjustable(difficulty) && Number.isFinite(override)) {
     return clamp(Math.round(override as number), 0, 20);
   }
   return resolveSkillLevel(difficulty);
