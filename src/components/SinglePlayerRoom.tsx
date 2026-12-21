@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, Square, type Move } from 'chess.js';
 import { LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
+import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
 import { prepareSinglePlayerMove, type PreparedSinglePlayerMove } from '../utils/prepareSinglePlayerMove';
 import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
@@ -99,6 +100,7 @@ export default function SinglePlayerRoom({
     : { position: startPosition ?? undefined, startFen: startPosition?.fen }));
   const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(startFen);
   const [game, setGame] = useState(() => restoredGame?.game ?? new Chess(startFen));
+  const [opponentName] = useState(() => pickOpponentName());
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(restoredGame?.lastMove ?? null);
@@ -450,8 +452,8 @@ export default function SinglePlayerRoom({
     if (gameResult?.outcome === 'draw') return t('single.draw');
     if (game.isCheck()) return t('single.check');
     if (gameResult) return t('single.gameOver');
-    return game.turn() === playerColor ? t('single.yourTurn') : t('single.computerThinking');
-  }, [aiComputeError, game, gameResult, playerColor, t]);
+    return game.turn() === playerColor ? t('single.yourTurn') : t('single.opponentThinking', { name: opponentName });
+  }, [aiComputeError, game, gameResult, opponentName, playerColor, t]);
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
   const boardOptions = useMemo(() => ({
@@ -730,6 +732,8 @@ export default function SinglePlayerRoom({
           <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
             <div className="py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
               {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
+              <span aria-hidden="true"> · </span>
+              {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentName}</strong>
             </div>
             <div className="flex w-full gap-2">
               <button
