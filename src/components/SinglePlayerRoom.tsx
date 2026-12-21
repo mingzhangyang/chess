@@ -32,17 +32,16 @@ import { getFamousPosition, type FamousPosition } from '../data/famousPositions'
 import { getFenMoveCounter } from '../utils/gameStartFen';
 import {
   isStockfishDifficulty,
+  isStockfishSkillAdjustable,
   resolveStockfishDefaultMoveTimeMs,
   resolveStockfishMaxMoveTimeMs,
+  resolveStockfishMoveTimeStorageKey,
 } from '../utils/aiWorkerPolicy';
 
 const OPENING_VARIETY_STORAGE_KEY = 'single-player-opening-variety';
 const ANTI_SHUFFLE_STORAGE_KEY = 'single-player-anti-shuffle';
 const AI_STYLE_STORAGE_KEY = 'single-player-ai-style';
 const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-stockfish-skill';
-const STOCKFISH_MOVETIME_STORAGE_KEY = 'single-player-stockfish-movetime';
-// WCD keeps its own think time so tuning Expert never shortens World Champion play.
-const STOCKFISH_WCD_MOVETIME_STORAGE_KEY = 'single-player-stockfish-movetime-wcd';
 
 const clampNumber = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -127,9 +126,10 @@ export default function SinglePlayerRoom({
   const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
     readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20),
   );
-  const isWcd = difficulty === 'wcd';
+  // Each Stockfish level keeps its own think time, so tuning Expert never shortens a stronger level.
+  const skillAdjustable = isStockfishSkillAdjustable(difficulty);
   const maxMoveTimeMs = resolveStockfishMaxMoveTimeMs(difficulty);
-  const moveTimeStorageKey = isWcd ? STOCKFISH_WCD_MOVETIME_STORAGE_KEY : STOCKFISH_MOVETIME_STORAGE_KEY;
+  const moveTimeStorageKey = resolveStockfishMoveTimeStorageKey(difficulty);
   const [stockfishMoveTimeSlider, setStockfishMoveTimeSlider] = useState(() =>
     readStoredSliderValue(moveTimeStorageKey, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs),
   );
@@ -254,8 +254,8 @@ export default function SinglePlayerRoom({
   }, [antiShuffleStrength, openingVariety, aiStyle]);
 
   const stockfishSkillLevel = useMemo(
-    () => (isWcd ? 20 : clampNumber(stockfishSkillSlider, 0, 20)),
-    [isWcd, stockfishSkillSlider],
+    () => (skillAdjustable ? clampNumber(stockfishSkillSlider, 0, 20) : 20),
+    [skillAdjustable, stockfishSkillSlider],
   );
   const stockfishMoveTimeMs = useMemo(
     () => clampNumber(stockfishMoveTimeSlider, 200, maxMoveTimeMs),
@@ -638,7 +638,7 @@ export default function SinglePlayerRoom({
             ) : (
               <div className="surface-panel w-full rounded-lg px-3 py-3">
                 <div className="space-y-3">
-                  {!isWcd && (
+                  {skillAdjustable && (
                     <div>
                       <div className="mb-1 flex items-center justify-between text-xs">
                         <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
@@ -675,7 +675,7 @@ export default function SinglePlayerRoom({
                       className="h-11 w-full cursor-pointer accent-[var(--accent)]"
                     />
                   </div>
-                  <p className="text-xs text-[var(--text-muted)]">{t(isWcd ? 'single.stockfishWcdNote' : 'single.stockfishExpertNote')}</p>
+                  <p className="text-xs text-[var(--text-muted)]">{t(`single.stockfishNote.${difficulty}`)}</p>
                 </div>
               </div>
             )}

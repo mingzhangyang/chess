@@ -2,9 +2,8 @@ import { resolveSearchTimeLimit, type AiTuning } from '../utils/chessAI';
 import { MAX_REPETITION_HISTORY_LENGTH } from '../utils/chess-ai/chessAIRepetition';
 import { TT_BYTES } from '../utils/chess-ai/chessAITranspositionTable';
 import {
+  STOCKFISH_LEVELS,
   resolveStockfishMaxMoveTimeMs,
-  STOCKFISH_WCD_MAX_MOVE_TIME_MS,
-  STOCKFISH_WCD_MOVE_TIME_MS,
 } from '../utils/aiWorkerPolicy';
 import type { AiEngineBackend, EngineAdapter } from './engineAdapter';
 import { StockfishWasmAdapter } from './stockfishWasmAdapter';
@@ -63,7 +62,9 @@ const MAX_AI_TUNING_KEYS = 64;
 const MAX_AI_TUNING_STRING_LENGTH = 32;
 const UCI_MOVE_PATTERN = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
-const AI_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert', 'wcd']);
+// The longest think time any level may request; each level's own cap applies later.
+const MAX_AI_TIME_LIMIT_MS = Math.max(...Object.values(STOCKFISH_LEVELS).map((level) => level.maxMoveTimeMs));
+const AI_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd']);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -127,7 +128,7 @@ export const isAiComputeRequest = (payload: unknown): payload is AiComputeReques
   if (payload.historyTruncated !== undefined && typeof payload.historyTruncated !== 'boolean') return false;
   if (payload.historyTruncated === true && payload.historyStartFen === undefined) return false;
   if (!isValidTuning(payload.tuning)) return false;
-  if (payload.timeLimitMs !== undefined && !isBoundedFiniteNumber(payload.timeLimitMs, 0, STOCKFISH_WCD_MAX_MOVE_TIME_MS)) return false;
+  if (payload.timeLimitMs !== undefined && !isBoundedFiniteNumber(payload.timeLimitMs, 0, MAX_AI_TIME_LIMIT_MS)) return false;
   if (payload.stockfishSkillLevel !== undefined && !isBoundedFiniteNumber(payload.stockfishSkillLevel, 0, 20)) {
     return false;
   }
@@ -156,7 +157,8 @@ const FALLBACK_TIME_LIMITS_MS: Record<string, number> = {
   medium: 600,
   hard: 1600,
   expert: 3200,
-  wcd: STOCKFISH_WCD_MOVE_TIME_MS,
+  grandmaster: STOCKFISH_LEVELS.grandmaster.defaultMoveTimeMs,
+  wcd: STOCKFISH_LEVELS.wcd.defaultMoveTimeMs,
 };
 
 export const resolveAiFallbackTimeLimit = (

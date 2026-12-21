@@ -8,6 +8,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Single-player mode with difficulty levels
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Expert difficulty defaults to `stockfish.wasm` in Web Workers (automatic fallback to built-in TS engine)
+- Grand Master is Expert's `stockfish.wasm` at full strength (skill 20) with a longer think time: 8 s by default, adjustable up to 30 s
 - World Champion Difficulty (WCD) is Expert's `stockfish.wasm` at full strength (skill 20) with a longer think time: 15 s by default, adjustable up to 60 s (Expert tops out at 20 s)
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)
@@ -124,7 +125,7 @@ For privacy-related requests, contact:
 
 ## AI Backend Notes
 
-- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to `stockfish.wasm` for `expert` and `wcd`.
+- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to `stockfish.wasm` for `expert`, `grandmaster` and `wcd` (see `STOCKFISH_LEVELS` in `src/utils/aiWorkerPolicy.ts`).
 - When a `stockfish.wasm` init/search attempt fails, the worker automatically falls back to the TypeScript engine.
 - Worker telemetry events may include backend, timeout, and fallback diagnostics; they are technical signals and do not include chat/audio/video payloads.
 

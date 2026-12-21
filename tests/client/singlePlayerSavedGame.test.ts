@@ -107,7 +107,7 @@ test('malformed or unknown saved entries are ignored', () => {
     null,
     { ...valid, version: 3 },
     { ...valid, version: 0 },
-    { ...valid, difficulty: 'grandmaster' },
+    { ...valid, difficulty: 'legend' },
     { ...valid, playerColor: 'red' },
     { ...valid, moves: 'e4 e5' },
     { ...valid, moves: [] },
