@@ -3,6 +3,10 @@ import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { ChessboardOptions, SquareHandlerArgs } from 'react-chessboard';
 import { useI18n } from '../i18n/I18nContext';
+import { useBoardAppearance } from '../hooks/useBoardAppearance';
+import { modernPieces } from './ModernPieces';
+
+const notation = { fontSize: 'clamp(9px, 1.6cqw, 15px)', fontWeight: 700, lineHeight: 1, pointerEvents: 'none' } as const;
 
 interface AccessibleChessboardProps {
   options: ChessboardOptions;
@@ -19,6 +23,7 @@ const PIECE_NAMES = {
 
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
+  const { palette, pieces } = useBoardAppearance();
 
   const [activeSquare, setActiveSquare] = React.useState(options.boardOrientation === 'black' ? 'e7' : 'e2');
   const region = React.useRef<HTMLDivElement>(null);
@@ -81,11 +86,16 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
 
   const accessibleOptions = useMemo(() => ({
     ...options,
+    pieces: pieces === 'modern' ? modernPieces : options.pieces,
+    darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
+    lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
+    alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
+    numericNotationStyle: { ...notation, top: 2, left: 2 },
     squareRenderer,
-  }), [options, squareRenderer]);
+  }), [options, pieces, squareRenderer]);
 
   return (
-    <div ref={region} role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full">
+    <div ref={region} data-board-theme={palette} role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full [container-type:inline-size]">
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}
       </p>

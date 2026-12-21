@@ -59,7 +59,8 @@ test('desktop and mobile share the thinking cue without a fake completion bar or
   const room = read('src/components/SinglePlayerRoom.tsx');
   const mobile = read('src/components/MobileTurnStatus.tsx');
   const hook = read('src/hooks/useSinglePlayerAi.ts');
-  assert.match(room, /<AiThinkingActivity className="ml-auto"/);
+  assert.match(room, /thinking=\{showAiThinking\}/);
+  assert.match(read('src/components/BoardStage.tsx'), /<AiThinkingActivity/);
   assert.match(mobile, /<AiThinkingActivity className="ml-auto"/);
   assert.doesNotMatch(room, /ai-thinking-board|AiThinkingProgress|aiThinkBudgetMs/);
   assert.doesNotMatch(hook, /activeThinkBudgetMs/);

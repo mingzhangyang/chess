@@ -4,6 +4,7 @@ import { AiThinkingActivity } from './AiThinkingIndicator';
 
 interface MobileTurnStatusProps {
   status: string;
+  announceOnly?: boolean;
   color: 'w' | 'b';
   alert?: boolean;
   thinking?: boolean;
@@ -13,6 +14,7 @@ interface MobileTurnStatusProps {
 // A compact, always-visible turn indicator for mobile, independent of drawers.
 export const MobileTurnStatus = React.memo(function MobileTurnStatus({
   status,
+  announceOnly = false,
   color,
   alert = false,
   thinking = false,
@@ -24,7 +26,7 @@ export const MobileTurnStatus = React.memo(function MobileTurnStatus({
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className={`relative mx-2 mt-1 flex min-h-10 overflow-hidden shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 md:hidden ${alert
+      className={announceOnly ? 'sr-only md:hidden' : `relative mx-2 mt-1 flex min-h-10 overflow-hidden shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 md:hidden ${alert
         ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)]'
         : 'border-[var(--panel-border)] bg-[var(--panel-strong)]/90'}`}
     >

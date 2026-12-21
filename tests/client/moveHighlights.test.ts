@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Chess } from 'chess.js';
 import {
   buildMoveOptionSquares,
+  boardMotionOptions,
   buildCurrentSquareStyles,
   findCheckedKingSquare,
 } from '../../src/utils/moveHighlights';
@@ -17,31 +18,34 @@ test('buildMoveOptionSquares distinguishes source square and quiet destinations'
   assert.match(String(squares.e2.backgroundImage), /var\(--board-selected-bg\)/);
   assert.deepEqual(Object.keys(squares.e2), ['backgroundImage']);
   assert.match(String(squares.e3.backgroundImage), /var\(--board-legal-bg\)/);
+  assert.match(String(squares.e3.backgroundImage), /^radial-gradient\(circle.*--board-legal-bg.*transparent/);
   assert.deepEqual(Object.keys(squares.e3), ['backgroundImage']);
   assert.match(String(squares.e4.backgroundImage), /var\(--board-legal-bg\)/);
   assert.deepEqual(Object.keys(squares.e4), ['backgroundImage']);
 });
 
-test('capture targets use only a stronger tile tint, including en passant', () => {
+test('capture targets use hollow rings, including en passant', () => {
   const capture = new Chess('4k3/8/8/8/3p4/4P3/8/4K3 w - - 0 1');
   const captureStyles = buildMoveOptionSquares(capture, 'e3');
   assert.match(String(captureStyles.d4.backgroundImage), /var\(--board-capture-bg\)/);
+  assert.match(String(captureStyles.d4.backgroundImage), /^radial-gradient\(circle.*transparent.*--board-capture-bg.*transparent/);
   assert.deepEqual(Object.keys(captureStyles.d4), ['backgroundImage']);
 
   const enPassant = new Chess('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1');
   const enPassantStyles = buildMoveOptionSquares(enPassant, 'e5');
+  assert.deepEqual(enPassantStyles.d6, captureStyles.d4);
   assert.match(String(enPassantStyles.d6.backgroundImage), /var\(--board-capture-bg\)/);
   assert.deepEqual(Object.keys(enPassantStyles.d6), ['backgroundImage']);
 });
 
-test('capture tint supersedes a previous-move highlight without extra shape markers', () => {
+test('capture rings remain visible over a previous-move highlight', () => {
   const capture = new Chess('4k3/8/8/8/3p4/4P3/8/4K3 w - - 0 1');
   const styles = buildCurrentSquareStyles({
     optionSquares: buildMoveOptionSquares(capture, 'e3'),
     lastMove: { from: 'd5', to: 'd4' },
   });
   assert.match(String(styles.d4.backgroundImage), /var\(--board-capture-bg\)/);
-  assert.doesNotMatch(String(styles.d4.backgroundImage), /var\(--board-last-move-bg\)/);
+  assert.match(String(styles.d4.backgroundImage), /var\(--board-last-move-bg\)/);
   assert.deepEqual(Object.keys(styles.d4), ['backgroundImage']);
 });
 
@@ -90,7 +94,7 @@ test('only the checked side king is highlighted, for both colors', () => {
   assert.deepEqual(Object.keys(styles.e1), ['backgroundImage']);
 });
 
-test('only flat square tints are used, with predictable highlight priority', () => {
+test('check and invalid feedback preserve underlying selection and last move cues', () => {
   const selected = new Chess();
   const optionSquares = buildMoveOptionSquares(selected, 'e2');
   const highlighted = buildCurrentSquareStyles({
@@ -108,15 +112,17 @@ test('only flat square tints are used, with predictable highlight priority', () 
     invalidMoveSquare: 'e2',
   });
   assert.match(String(invalid.e2.backgroundImage), /var\(--board-invalid-bg\)/);
+  assert.match(String(highlighted.e2.backgroundImage), /^radial-gradient.*--board-check-bg.*--board-selected-bg/);
+  assert.match(String(invalid.e2.backgroundImage), /--board-invalid-bg.*--board-check-bg/);
+  assert.match(String(highlighted.e4.backgroundImage), /--board-legal-bg.*--board-last-move-bg/);
   for (const styles of [highlighted, invalid]) {
     for (const style of Object.values(styles)) {
       assert.deepEqual(Object.keys(style), ['backgroundImage']);
-      assert.match(String(style.backgroundImage), /^linear-gradient\(/);
     }
   }
 });
 
-test('light and dark board themes define only flat square tint tokens', () => {
+test('light and dark board themes define shared square highlight tokens', () => {
   const css = readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
   for (const token of [
     '--board-selected-bg', '--board-legal-bg', '--board-capture-bg',
@@ -188,4 +194,15 @@ test('capture targets stand out more than quiet moves on every square in both th
       );
     }
   }
+});
+
+test('move animation respects reduced motion while the drag ghost stays visible', () => {
+  const normal = boardMotionOptions(false);
+  assert.equal(normal.showAnimations, true);
+  assert.equal(normal.animationDurationInMs, 175);
+  assert.ok(normal.draggingPieceGhostStyle.opacity > 0 && normal.draggingPieceGhostStyle.opacity < 1);
+  const reduced = boardMotionOptions(true);
+  assert.equal(reduced.showAnimations, false);
+  assert.equal(reduced.animationDurationInMs, 0);
+  assert.deepEqual(reduced.draggingPieceGhostStyle, normal.draggingPieceGhostStyle);
 });

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./boardAppearance.css";
 @custom-variant dark (&:is(.dark *));
 
 :root {
@@ -380,3 +381,20 @@ body {
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (min-width: 768px) {
   .portrait-app-content .landscape-scroll-board { flex: 1 1 0%; min-width: 0; }
 }
+
+/* Keep player rows aligned to the measured square even on wide screens. */
+.board-stage {
+  --player-height: clamp(2rem, 5.5dvh, 3rem);
+  padding-block: var(--player-height);
+  min-width: 0;
+}
+.board-player {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.2rem, 1vw, 0.5rem);
+  height: var(--player-height);
+  overflow: hidden;
+}
+.dark .board-player svg { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 0.6px #fff); }

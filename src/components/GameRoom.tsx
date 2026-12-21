@@ -1,3 +1,5 @@
+import { BoardAppearanceSettings } from './BoardAppearanceSettings';
+import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2 } from 'lucide-react';
@@ -291,6 +293,16 @@ export default function GameRoom({
   }, [clientId, users, t]);
 
   const statusAlert = game.isCheck() || game.isCheckmate();
+  const players = useMemo(() => ({
+    names: {
+      w: users.find(user => user.color === 'w')?.name || t('common.white'),
+      b: users.find(user => user.color === 'b')?.name || t('common.black'),
+    },
+    captures: capturesFromFens(fenHistory),
+    inCheck: statusAlert,
+    finished: isGameFinished,
+  }), [users, t, fenHistory, statusAlert, isGameFinished]);
+
   const colorLabel = myColor === 'w' ? t('common.white') : myColor === 'b' ? t('common.black') : t('common.spectator');
 
   return (
@@ -358,8 +370,8 @@ export default function GameRoom({
         />
       )}
 
-      <div className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
-        <div className="md:order-2 md:min-h-0 md:flex-1">
+      <div className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
+        <div className="md:order-2 md:shrink-0">
           <MediaPanel
             remoteStream={remoteStream}
             remoteVideoRef={remoteVideoRef}
@@ -442,9 +454,10 @@ export default function GameRoom({
                 </button>
               </div>
             </div>
+            <div className="w-full"><BoardAppearanceSettings /></div>
           </header>
 
-          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block">
+          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block md:shrink-0">
             <MoveHistory
               moves={replayedHistory.moves}
               firstMoveNumber={replayedHistory.firstMoveNumber}
@@ -553,6 +566,7 @@ export default function GameRoom({
       )}
 
       <MobileTurnStatus
+        announceOnly={!!myColor && !isGameFinished}
         status={gameStatus}
         color={game.turn()}
         alert={statusAlert}
@@ -567,8 +581,9 @@ export default function GameRoom({
       />
 
       <BoardPanel
+        players={players}
         fen={game.fen()}
-        isBlackOrientation={myColor === 'b'}
+        playerColor={myColor}
         currentSquareStyles={currentSquareStyles}
         onDrop={onDrop}
         onSquareClick={onSquareClick}

@@ -199,9 +199,11 @@ export function useGameRoomRealtime({
         setMyColor(myColor);
         const syncedGame = loadFen(fen);
         if (syncedGame) {
-          setLastMove(deriveLastMoveFromFen(gameRef.current, fen));
-          setGame(syncedGame);
           const syncedHistory = fenHistory?.at(-1) === fen ? fenHistory : [fen];
+          const previousFen = syncedHistory.at(-2);
+          const before = previousFen ? loadFen(previousFen) : null;
+          setLastMove(before ? deriveLastMoveFromFen(before, fen) : null);
+          setGame(syncedGame);
           fenHistoryRef.current = syncedHistory;
           setFenHistory(syncedHistory);
         } else {

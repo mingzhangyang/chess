@@ -159,7 +159,7 @@ test('game-room desktop sidebar stacks header, media, and footer sections', () =
   const source = readFileSync(gameRoomPath, 'utf8');
   assert.match(source, /md:contents/);
   assert.match(source, /<header className="[^"]*md:order-1[^"]*"/);
-  assert.match(source, /<div className="md:order-2 md:min-h-0 md:flex-1">[\s\S]*?<MediaPanel/);
+  assert.match(source, /<div className="md:order-2 md:shrink-0">[\s\S]*?<MediaPanel/);
   assert.match(source, /<div className="md:order-4 md:shrink-0">[\s\S]*?t\('game\.playingAsLabel'\)/);
 });
 
@@ -255,7 +255,7 @@ test('move history is visible in both desktop sidebars and mobile layouts', () =
   const single = readFileSync(singlePlayerPath, 'utf8');
   const multi = readFileSync(gameRoomPath, 'utf8');
   const history = readFileSync(path.resolve(process.cwd(), 'src/components/MoveHistory.tsx'), 'utf8');
-  assert.match(single, /const moveHistory = useMemo\(\(\) => game\.history\(\), \[game\]\)/);
+  assert.match(single, /const moves = game\.history\(\{ verbose: true \}\);[\s\S]*?moveHistory: moves\.map\(move => move\.san\)/);
   // Both layouts number moves from the game's start FEN, so a custom start counts correctly.
   assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
   assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);

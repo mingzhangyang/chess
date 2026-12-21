@@ -7,11 +7,13 @@ import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
 import { prepareSinglePlayerMove, type PreparedSinglePlayerMove } from '../utils/prepareSinglePlayerMove';
 import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
-import { useMaxSquareSize } from '../utils/useMaxSquareSize';
+import { useBoardFeedback } from '../hooks/useBoardFeedback';
+import { BoardStage } from './BoardStage';
+import { BoardAppearanceSettings } from './BoardAppearanceSettings';
+import { capturesFromMoves } from '../utils/boardPlayers';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
 import { DARK_SQUARE_STYLE, LIGHT_SQUARE_STYLE } from '../utils/boardStyles';
 import { MobileTurnStatus } from './MobileTurnStatus';
-import { AiThinkingActivity } from './AiThinkingIndicator';
 import { resolveHardCandidateCap } from '../utils/chess-ai/chessAITuning';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory } from './MoveHistory';
@@ -428,7 +430,10 @@ export default function SinglePlayerRoom({
 
   // Before the reply arrives only the player's move needs to be undone.
   const undoCount = game.turn() === playerColor ? 2 : 1;
-  const moveHistory = useMemo(() => game.history(), [game]);
+  const { moves, moveHistory, captures } = useMemo(() => {
+    const moves = game.history({ verbose: true });
+    return { moveHistory: moves.map(move => move.san), captures: capturesFromMoves(moves), moves };
+  }, [game]);
   const canUndo = moveHistory.length >= undoCount;
 
   const undoMove = useCallback(() => {
@@ -440,12 +445,13 @@ export default function SinglePlayerRoom({
     gameCopy.undo();
     if (undoCount === 2) gameCopy.undo();
 
-    applyGameState(gameCopy, null);
+    const previous = moves.at(-undoCount - 1);
+    applyGameState(gameCopy, previous ? { from: previous.from, to: previous.to } : null);
     setMoveFrom(null);
     setPendingPromotion(null);
     clearInvalidMoveHighlight();
     setShowControls(false);
-  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, setShowControls]);
+  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, moves, setShowControls]);
 
   // The application's draw rules (gameResult.ts) also catch repetitions that
   // chess.js alone misses, so they decide when the game is over.
@@ -467,7 +473,12 @@ export default function SinglePlayerRoom({
   }, [aiComputeError, game, gameResult, opponentName, playerColor, t]);
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
+  const feedback = useBoardFeedback(
+    game.turn() === playerColor && !isGameFinished && !isThinking && !pendingPromotion ? playerColor : null,
+    onSquareClick,
+  );
   const boardOptions = useMemo(() => ({
+    ...feedback,
     position: game.fen(),
     onPieceDrop: onDrop,
     onSquareClick: onSquareClick,
@@ -475,9 +486,7 @@ export default function SinglePlayerRoom({
     darkSquareStyle: DARK_SQUARE_STYLE,
     lightSquareStyle: LIGHT_SQUARE_STYLE,
     squareStyles: currentSquareStyles,
-  }), [currentSquareStyles, game, onDrop, onSquareClick, playerColor]);
-  const boardViewportRef = useRef<HTMLDivElement>(null);
-  const boardSize = useMaxSquareSize(boardViewportRef);
+  }), [feedback, currentSquareStyles, game, onDrop, onSquareClick, playerColor]);
 
   const swapColors = useCallback(() => {
     cancelComputerMove();
@@ -691,6 +700,7 @@ export default function SinglePlayerRoom({
                 </div>
               </div>
             )}
+            <BoardAppearanceSettings />
             <div className="grid w-full grid-cols-2 gap-2">
               <button
                 type="button"
@@ -725,7 +735,6 @@ export default function SinglePlayerRoom({
             <span className={`font-medium${showAiThinking ? ' min-w-0 flex-1 truncate' : ''}`}>
               {gameStatus}
             </span>
-            {showAiThinking && <AiThinkingActivity className="ml-auto" />}
           </div>
           {aiComputeError && (
             <div role="alert" className="flex w-full items-center justify-between gap-3 rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm">
@@ -791,11 +800,11 @@ export default function SinglePlayerRoom({
       </div>
 
       <MobileTurnStatus
+        announceOnly={!aiComputeError && !isGameFinished}
         status={gameStatus}
         color={game.turn()}
         alert={statusAlert}
         gameOver={isGameFinished}
-        thinking={showAiThinking}
       />
 
       {position && (
@@ -806,17 +815,18 @@ export default function SinglePlayerRoom({
 
       <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
 
-      <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
-        <div ref={boardViewportRef} className="flex h-full w-full min-h-0 min-w-0 items-center justify-center">
-        <div
-          className="chess-board-frame max-h-full max-w-full overflow-hidden rounded-2xl p-1.5 sm:p-2"
-          style={boardSize > 0 ? { width: `${boardSize}px`, height: `${boardSize}px` } : undefined}
+      <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
+        <BoardStage
+          fen={game.fen()}
+          bottom={playerColor}
+          names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+          captures={captures}
+          inCheck={statusAlert}
+          finished={isGameFinished}
+          thinking={showAiThinking}
         >
-          <div className="h-full w-full overflow-hidden rounded-lg">
-            <AccessibleChessboard options={boardOptions} />
-          </div>
-        </div>
-        </div>
+          <AccessibleChessboard options={boardOptions} />
+        </BoardStage>
       </div>
 
       {resetRequested && <RoomActionDialog action="localReset" onRespond={respondToReset} />}
