@@ -111,7 +111,7 @@ test('tells pthread workers where the classic Stockfish script lives', async () 
   adapter.dispose();
 });
 
-test('expert mode plays at full strength by default', async () => {
+test('Expert keeps skill 15', async () => {
   // This Stockfish build only accepts UCI_Elo in 1350..2850 and ignores
   // out-of-range values. Mapping skill 20 to UCI_Elo 3200 under
   // UCI_LimitStrength therefore left the engine at its 1350 floor.
@@ -124,7 +124,7 @@ test('expert mode plays at full strength by default', async () => {
   await adapter.computeBestMove({ fen: 'start', difficulty: 'expert', timeLimitMs: 100 });
 
   assert.ok(engine.commands.includes('setoption name UCI_LimitStrength value false'));
-  assert.ok(engine.commands.includes('setoption name Skill Level value 20'));
+  assert.ok(engine.commands.includes('setoption name Skill Level value 15'));
   assert.ok(!engine.commands.includes('setoption name UCI_LimitStrength value true'));
   assert.ok(!engine.commands.some((command) => command.startsWith('setoption name UCI_Elo')));
   adapter.dispose();
@@ -145,16 +145,16 @@ test('wcd mode plays at full strength and thinks longer by default', async () =>
   adapter.dispose();
 });
 
-test('wcd may think up to 60 seconds while expert stays capped at 20', async () => {
+test('WCD and Expert ignore time overrides', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
     createFactory: async () => async () => engine,
     initTimeoutMs: 200,
   });
   await adapter.computeBestMove({ fen: 'start', difficulty: 'wcd', timeLimitMs: 90_000 });
-  assert.ok(engine.commands.includes('go movetime 60000'));
+  assert.ok(engine.commands.includes('go movetime 15000'));
   await adapter.computeBestMove({ fen: 'start', difficulty: 'expert', timeLimitMs: 90_000 });
-  assert.ok(engine.commands.includes('go movetime 20000'));
+  assert.ok(engine.commands.includes('go movetime 3200'));
   adapter.dispose();
 });
 
@@ -207,7 +207,7 @@ test('respects explicit stockfish skill override', async () => {
 
   const bestMove = await adapter.computeBestMove({
     fen: 'start',
-    difficulty: 'expert',
+    difficulty: 'custom',
     stockfishSkillLevel: 7,
     timeLimitMs: 500,
   });
@@ -250,7 +250,7 @@ test('throws timeout when engine does not return bestmove', async () => {
 
 test('recreates Stockfish after a search timeout before the next request', async () => {
   const slowEngine = new FakeStockfishEngine();
-  slowEngine.bestMoveDelayMs = 50;
+  slowEngine.bestMoveDelayMs = 350;
   const recoveredEngine = new FakeStockfishEngine();
   let factoryCalls = 0;
   const adapter = new StockfishWasmAdapter({
@@ -265,16 +265,16 @@ test('recreates Stockfish after a search timeout before the next request', async
   await assert.rejects(
     adapter.computeBestMove({
       fen: 'start',
-      difficulty: 'expert',
-      timeLimitMs: 10,
+      difficulty: 'custom',
+      timeLimitMs: 200,
     }),
-    /stockfish-wasm-timeout:go movetime 50/,
+    /stockfish-wasm-timeout:go movetime 200/,
   );
 
   assert.equal(await adapter.computeBestMove({
     fen: 'start',
-    difficulty: 'expert',
-    timeLimitMs: 10,
+    difficulty: 'custom',
+    timeLimitMs: 200,
   }), 'e4');
   assert.equal(factoryCalls, 2);
   assert.equal(slowEngine.terminateCalls, 1);

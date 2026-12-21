@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { TRANSLATIONS as translations } from '../../src/i18n/translations';
-import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishMoveTimeStorageKey } from '../../src/utils/aiWorkerPolicy';
+import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishSkill } from '../../src/utils/aiWorkerPolicy';
 
 const read = (file: string): string => readFileSync(path.resolve(process.cwd(), file), 'utf8');
 
-test('only expert, Grand Master and WCD route to Stockfish', () => {
+test('expert, Grand Master, WCD and Custom route to Stockfish', () => {
   assert.equal(isStockfishDifficulty('expert'), true);
   assert.equal(isStockfishDifficulty('grandmaster'), true);
   assert.equal(isStockfishDifficulty('wcd'), true);
@@ -22,14 +22,12 @@ test('every language labels the WCD difficulty', () => {
   }
 });
 
-test('the lobby offers WCD last', () => {
+test('the lobby offers WCD after Grand Master', () => {
   const lobby = read('src/components/Lobby.tsx');
   assert.match(lobby, /<option value="grandmaster">[^\n]*\n\s*<option value="wcd">\{t\('difficulty\.wcd'\)\}<\/option>/);
 });
 
-test('WCD pins full strength and keeps its own think-time setting', () => {
-  const room = read('src/components/SinglePlayerRoom.tsx');
-  assert.match(room, /skillAdjustable \? clampNumber\(stockfishSkillSlider, 0, 20\) : 20/);
-  assert.equal(resolveStockfishMoveTimeStorageKey('wcd'), 'single-player-stockfish-movetime-wcd');
+test('WCD pins full strength even after changing Custom', () => {
+  assert.equal(resolveStockfishSkill('wcd', 0), 20);
   assert.equal(isStockfishSkillAdjustable('wcd'), false);
 });

@@ -11,7 +11,7 @@ export const SINGLE_PLAYER_SAVED_GAME_KEY = 'single-player-saved-game';
  */
 const SAVED_GAME_VERSION = 2;
 const READABLE_VERSIONS = [1, SAVED_GAME_VERSION];
-const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd'];
+const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd', 'custom'];
 // Longest legal FEN is well under 100 characters; the AI protocol caps it at 128.
 const MAX_START_FEN_LENGTH = 128;
 

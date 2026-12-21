@@ -26,6 +26,7 @@ test('mobile quick action bar renders three accessible, touch-sized controls', (
   assert.match(html, /aria-label="Undo move"[^>]*disabled=""/);
   assert.match(html, /aria-label="Chat"/);
   assert.match(html, /aria-label="Menu"/);
+  assert.match(html, /mobile-quick-actions/);
   assert.match(html, /min-h-12/);
   assert.match(html, /safe-area-inset-bottom/);
 });
@@ -86,11 +87,11 @@ test('quick action bar fits the existing board clearance without increasing boar
 test('difficulty help, save status and board instructions are localized', () => {
   for (const locale of ['en', 'zh', 'fr', 'es', 'ja'] as const) {
     for (const key of ['single.savedLocally', 'game.boardInstructions',
-      ...['easy', 'medium', 'hard', 'expert', 'full', 'time'].map(level => 'lobby.difficultyHelp.' + level)]) {
+      ...['easy', 'medium', 'hard', 'preset', 'custom'].map(level => 'lobby.difficultyHelp.' + level)]) {
       const text = translate(locale, key, { seconds: 15 });
       assert.notEqual(text, key);
       if (locale !== 'en') assert.notEqual(text, translate('en', key, { seconds: 15 }));
-      if (key.endsWith('.time')) assert.match(text, /15/);
+      if (key.endsWith('.preset')) assert.match(text, /15/);
     }
   }
 });

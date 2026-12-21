@@ -40,8 +40,8 @@ test('single-player terminates redundant AI workers after accepting a move', () 
 test('single-player sends stockfish expert options separately from ts tuning', () => {
   const source = readFileSync(singlePlayerPath, 'utf8');
   assert.match(source, /const aiTuning = useMemo<Partial<AiTuning>>\(\(\) => \{/);
-  assert.match(source, /const stockfishSkillLevel = useMemo\(\s*\(\) => /);
-  assert.match(source, /const stockfishMoveTimeMs = useMemo\(\s*\(\) => /);
+  assert.match(source, /const stockfishSkillLevel = resolveStockfishSkill\(difficulty,/);
+  assert.match(source, /const stockfishMoveTimeMs = resolveAiSearchTimeMs\('stockfish-wasm', difficulty,/);
   const hook = readFileSync(aiHookPath, 'utf8');
   assert.match(hook, /const payload: AiComputeRequest = \{[\s\S]*?tuning: aiBackend === 'ts' \? aiTuning : undefined,/);
   assert.match(hook, /stockfishSkillLevel: aiBackend === 'stockfish-wasm' \? stockfishSkillLevel : undefined,/);

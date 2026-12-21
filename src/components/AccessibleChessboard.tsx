@@ -86,6 +86,15 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
 
   const accessibleOptions = useMemo(() => ({
     ...options,
+    // Offset only the preview. The highlighted square under the finger remains the drop target.
+    allowDragOffBoard: true,
+    dragActivationDistance: 5,
+    draggingPieceStyle: {
+      ...options.draggingPieceStyle,
+      translate: '0 var(--drag-lift, 0px)',
+      pointerEvents: 'none',
+    } as React.CSSProperties,
+    dropSquareStyle: { boxShadow: 'inset 0 0 0 3px var(--accent), inset 0 0 0 4px var(--accent-contrast)' },
     pieces: pieces === 'modern' ? modernPieces : options.pieces,
     darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
     lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
@@ -95,7 +104,19 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
   }), [options, pieces, squareRenderer]);
 
   return (
-    <div ref={region} data-board-theme={palette} role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full [container-type:inline-size]">
+    <div
+      ref={region}
+      onPointerDownCapture={event => {
+        if (event.isPrimary) {
+          event.currentTarget.style.setProperty('--drag-lift', event.pointerType === 'touch' ? 'max(-36px, -70%)' : '0px');
+        }
+      }}
+      data-board-theme={palette}
+      role="region"
+      aria-label={t('game.boardLabel')}
+      aria-describedby="chessboard-instructions"
+      className="h-full w-full [container-type:inline-size]"
+    >
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}
       </p>

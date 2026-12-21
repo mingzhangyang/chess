@@ -1,4 +1,4 @@
-import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
+import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishSkill, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
 import React, { useState } from 'react';
 import { ChevronDown, History, Play, User, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
@@ -254,6 +254,7 @@ export default function Lobby({
                   <option value="expert">{t('difficulty.expert')}</option>
                   <option value="grandmaster">{t('difficulty.grandmaster')}</option>
                   <option value="wcd">{t('difficulty.wcd')}</option>
+                  <option value="custom">{t('difficulty.custom')}</option>
                 </select>
                 <ChevronDown
                   aria-hidden="true"
@@ -261,10 +262,11 @@ export default function Lobby({
                 />
               </div>
               <p id="difficulty-help" className="mt-2 text-sm text-[var(--text-muted)]">
-                {isStockfishDifficulty(difficulty)
-                  ? <>{t(isStockfishSkillAdjustable(difficulty) ? 'lobby.difficultyHelp.expert' : 'lobby.difficultyHelp.full')} · {t('lobby.difficultyHelp.time', {
+                {isStockfishDifficulty(difficulty) && !isStockfishSkillAdjustable(difficulty)
+                  ? t('lobby.difficultyHelp.preset', {
+                      skill: resolveStockfishSkill(difficulty),
                       seconds: (resolveStockfishDefaultMoveTimeMs(difficulty) / 1000).toLocaleString(language),
-                    })}</>
+                    })
                   : t(`lobby.difficultyHelp.${difficulty}`)}
               </p>
             </div>

@@ -1,3 +1,4 @@
+import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
 import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square, type Move } from 'chess.js';
@@ -6,6 +7,7 @@ import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
 import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
 import { prepareSinglePlayerMove, type PreparedSinglePlayerMove } from '../utils/prepareSinglePlayerMove';
+import { vibrateOnMove } from '../utils/moveHaptics';
 import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { BoardStage } from './BoardStage';
@@ -39,13 +41,15 @@ import {
   isStockfishSkillAdjustable,
   resolveStockfishDefaultMoveTimeMs,
   resolveStockfishMaxMoveTimeMs,
-  resolveStockfishMoveTimeStorageKey,
+  resolveStockfishSkill,
+  resolveAiSearchTimeMs,
 } from '../utils/aiWorkerPolicy';
 
 const OPENING_VARIETY_STORAGE_KEY = 'single-player-opening-variety';
 const ANTI_SHUFFLE_STORAGE_KEY = 'single-player-anti-shuffle';
 const AI_STYLE_STORAGE_KEY = 'single-player-ai-style';
-const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-stockfish-skill';
+const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-custom-skill';
+const CUSTOM_TIME_KEY = 'single-player-custom-movetime';
 
 const clampNumber = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -130,15 +134,14 @@ export default function SinglePlayerRoom({
       return 'balanced';
     }
   });
-  const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
-    readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20),
-  );
-  // Each Stockfish level keeps its own think time, so tuning Expert never shortens a stronger level.
-  const skillAdjustable = isStockfishSkillAdjustable(difficulty);
+  const custom = isStockfishSkillAdjustable(difficulty);
   const maxMoveTimeMs = resolveStockfishMaxMoveTimeMs(difficulty);
-  const moveTimeStorageKey = resolveStockfishMoveTimeStorageKey(difficulty);
+  const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
+    custom ? readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20) : 20,
+  );
   const [stockfishMoveTimeSlider, setStockfishMoveTimeSlider] = useState(() =>
-    readStoredSliderValue(moveTimeStorageKey, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs),
+    custom ? readStoredSliderValue(CUSTOM_TIME_KEY, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs)
+      : resolveStockfishDefaultMoveTimeMs(difficulty),
   );
   const [isResultModalOpen, setIsResultModalOpen] = useState(false);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
@@ -146,6 +149,7 @@ export default function SinglePlayerRoom({
   const resetFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
   const aiBackend: 'ts' | 'stockfish-wasm' = isStockfishDifficulty(difficulty) ? 'stockfish-wasm' : 'ts';
 
@@ -193,20 +197,14 @@ export default function SinglePlayerRoom({
   }, [aiStyle]);
 
   useEffect(() => {
+    if (!custom) return;
     try {
       window.localStorage.setItem(STOCKFISH_SKILL_STORAGE_KEY, String(stockfishSkillSlider));
+      window.localStorage.setItem(CUSTOM_TIME_KEY, String(stockfishMoveTimeSlider));
     } catch {
-      // Ignore persistence failures in privacy modes.
+      // The current game still works when persistence is blocked.
     }
-  }, [stockfishSkillSlider]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(moveTimeStorageKey, String(stockfishMoveTimeSlider));
-    } catch {
-      // Ignore persistence failures in privacy modes.
-    }
-  }, [moveTimeStorageKey, stockfishMoveTimeSlider]);
+  }, [custom, stockfishSkillSlider, stockfishMoveTimeSlider]);
 
   useEffect(() => {
     if (controlsPanelRef.current) {
@@ -261,14 +259,8 @@ export default function SinglePlayerRoom({
     };
   }, [antiShuffleStrength, openingVariety, aiStyle]);
 
-  const stockfishSkillLevel = useMemo(
-    () => (skillAdjustable ? clampNumber(stockfishSkillSlider, 0, 20) : 20),
-    [skillAdjustable, stockfishSkillSlider],
-  );
-  const stockfishMoveTimeMs = useMemo(
-    () => clampNumber(stockfishMoveTimeSlider, 200, maxMoveTimeMs),
-    [maxMoveTimeMs, stockfishMoveTimeSlider],
-  );
+  const stockfishSkillLevel = resolveStockfishSkill(difficulty, stockfishSkillSlider);
+  const stockfishMoveTimeMs = resolveAiSearchTimeMs('stockfish-wasm', difficulty, stockfishMoveTimeSlider);
   const moveTimeSeconds = formatThinkTimeSeconds(stockfishMoveTimeMs);
   const openingVarietyLevel = t('single.settingLevel.' + getSettingLevel(openingVariety, 100));
   const antiShuffleLevel = t('single.settingLevel.' + getSettingLevel(antiShuffleStrength, 120));
@@ -318,6 +310,7 @@ export default function SinglePlayerRoom({
       setMoveFrom(null);
       setPendingPromotion(null);
       playMoveSound(getMoveSoundKind(prepared.game, prepared.move));
+      vibrateOnMove();
       return true;
     } catch {
       triggerInvalidMove(targetSquare);
@@ -369,7 +362,10 @@ export default function SinglePlayerRoom({
   }, [commitPlayerMove, game, isThinking, moveFrom, pendingPromotion, playerColor, triggerInvalidMove]);
 
   const onDrop = useCallback(({ sourceSquare, targetSquare }: { sourceSquare: string, targetSquare: string | null }) => {
-    if (!targetSquare) return false;
+    if (!targetSquare) {
+      setMoveFrom(null);
+      return false;
+    }
     if (game.turn() !== playerColor) return false;
     if (isThinking || pendingPromotion) return false;
 
@@ -504,8 +500,10 @@ export default function SinglePlayerRoom({
   }, []);
 
   return (
-    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
-      {!showControls && (
+    <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
+      {focused ? (
+        <FocusActions onExit={() => setFocused(false)} />
+      ) : !showControls && (
         <MobileQuickActionBar
           actions={[
             {
@@ -535,7 +533,7 @@ export default function SinglePlayerRoom({
         />
       )}
 
-      {showControls && (
+      {!focused && showControls && (
         <button
           type="button"
           onClick={() => setShowControls(false)}
@@ -545,6 +543,7 @@ export default function SinglePlayerRoom({
       )}
 
       <div
+        data-focus-hide
         ref={controlsPanelRef}
         aria-hidden={!showControls && !isDesktopLayout}
         className={`surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
@@ -566,6 +565,7 @@ export default function SinglePlayerRoom({
               <X className="w-5 h-5" />
             </button>
           </div>
+          <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
 
           <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
             {position && (
@@ -659,44 +659,52 @@ export default function SinglePlayerRoom({
             ) : (
               <div className="surface-panel w-full rounded-lg px-3 py-3">
                 <div className="space-y-3">
-                  {skillAdjustable && (
-                    <div>
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
-                        <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                  {custom ? (
+                    <>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
+                          <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                        </div>
+                        <input
+                          id="stockfish-skill"
+                          type="range"
+                          min={0}
+                          max={20}
+                          step={1}
+                          value={stockfishSkillLevel}
+                          onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
+                          aria-label={t('single.stockfishSkillAria')}
+                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                        />
                       </div>
-                      <input
-                        id="stockfish-skill"
-                        type="range"
-                        min={0}
-                        max={20}
-                        step={1}
-                        value={stockfishSkillLevel}
-                        onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
-                        aria-label={t('single.stockfishSkillAria')}
-                        className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                      />
-                    </div>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
+                          <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
+                        </div>
+                        <input
+                          id="stockfish-movetime"
+                          type="range"
+                          min={200}
+                          max={maxMoveTimeMs}
+                          step={100}
+                          value={stockfishMoveTimeMs}
+                          onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
+                          aria-label={t('single.stockfishMoveTimeAria')}
+                          aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
+                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm font-medium tabular-nums">
+                      {t('lobby.difficultyHelp.preset', {
+                        skill: stockfishSkillLevel,
+                        seconds: (stockfishMoveTimeMs / 1000).toLocaleString(language),
+                      })}
+                    </p>
                   )}
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
-                      <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
-                    </div>
-                    <input
-                      id="stockfish-movetime"
-                      type="range"
-                      min={200}
-                      max={maxMoveTimeMs}
-                      step={100}
-                      value={stockfishMoveTimeMs}
-                      onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
-                      aria-label={t('single.stockfishMoveTimeAria')}
-                      aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
-                      className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)]">{t(`single.stockfishNote.${difficulty}`)}</p>
                 </div>
               </div>
             )}
@@ -807,13 +815,13 @@ export default function SinglePlayerRoom({
         gameOver={isGameFinished}
       />
 
-      {position && (
+      {!focused && position && (
         <p className="mx-2 mt-1 shrink-0 rounded-lg bg-[var(--panel-strong)]/70 px-3 py-1.5 text-xs leading-snug md:hidden">
           <strong className="font-semibold">{position.name[language]}</strong> — {position.goal[language]}
         </p>
       )}
 
-      <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
+      {!focused && <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />}
 
       <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
         <BoardStage

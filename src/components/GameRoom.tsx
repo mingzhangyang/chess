@@ -1,3 +1,4 @@
+import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
 import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -92,6 +93,7 @@ export default function GameRoom({
   const copyFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
   const pendingMoveRef = useRef<{ requestId: string; optimisticFen: string; lastMove: LastMove } | null>(null);
   const moveRequestCounterRef = useRef(0);
@@ -306,7 +308,7 @@ export default function GameRoom({
   const colorLabel = myColor === 'w' ? t('common.white') : myColor === 'b' ? t('common.black') : t('common.spectator');
 
   return (
-    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
+    <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
       {connectionBanner && (
         <div role="status" aria-live="polite" className="pointer-events-none fixed left-4 top-4 z-50">
           <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-amber-700 dark:text-amber-300">
@@ -322,7 +324,12 @@ export default function GameRoom({
         </div>
       )}
 
-      {!isAnyMobileDrawerOpen && (
+      {focused ? (
+        <FocusActions
+          onExit={() => setFocused(false)}
+          call={isMediaEnabled ? { isMicOn, isVideoOn, toggleMic, toggleVideo } : undefined}
+        />
+      ) : !isAnyMobileDrawerOpen && (
         <MobileQuickActionBar
           actions={[
             {
@@ -358,7 +365,7 @@ export default function GameRoom({
         />
       )}
 
-      {isAnyMobileDrawerOpen && (
+      {!focused && isAnyMobileDrawerOpen && (
         <button
           type="button"
           onClick={() => {
@@ -370,7 +377,7 @@ export default function GameRoom({
         />
       )}
 
-      <div className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
+      <div data-focus-hide className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
         <div className="md:order-2 md:shrink-0">
           <MediaPanel
             remoteStream={remoteStream}
@@ -412,6 +419,7 @@ export default function GameRoom({
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
 
             <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
               <div className="surface-panel flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm">
@@ -541,6 +549,7 @@ export default function GameRoom({
 
       <button
         type="button"
+        data-focus-hide
         onClick={() => setShowDesktopChat((prev) => !prev)}
         className="surface-panel-strong button-neutral fixed bottom-6 right-6 z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
         title={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
@@ -550,7 +559,7 @@ export default function GameRoom({
         <MessageCircle className="w-6 h-6" />
       </button>
 
-      {showDesktopChat && (
+      {!focused && showDesktopChat && (
         <div className="surface-panel-strong hidden h-full w-[min(23rem,30vw)] shrink-0 flex-col overflow-hidden border-l border-[var(--panel-border)] md:flex">
           <ChatPanel
             messages={messages}
@@ -573,12 +582,14 @@ export default function GameRoom({
         gameOver={isGameFinished}
       />
 
-      <MoveHistory
-        moves={replayedHistory.moves}
-        firstMoveNumber={replayedHistory.firstMoveNumber}
-        startsWithBlack={replayedHistory.startsWithBlack}
-        compact
-      />
+      {!focused && (
+        <MoveHistory
+          moves={replayedHistory.moves}
+          firstMoveNumber={replayedHistory.firstMoveNumber}
+          startsWithBlack={replayedHistory.startsWithBlack}
+          compact
+        />
+      )}
 
       <BoardPanel
         players={players}

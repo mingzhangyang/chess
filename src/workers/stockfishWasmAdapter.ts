@@ -2,9 +2,10 @@ import { Chess } from 'chess.js';
 import {
   STOCKFISH_INIT_TIMEOUT_MS,
   STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS,
-  isStockfishSkillAdjustable,
+  isStockfishDifficulty,
+  resolveStockfishSkill,
+  resolveAiSearchTimeMs,
   resolveStockfishDefaultMoveTimeMs,
-  resolveStockfishMaxMoveTimeMs,
 } from '../utils/aiWorkerPolicy';
 import type { EngineAdapter, EngineAdapterComputeInput, EngineAdapterInitInput } from './engineAdapter';
 
@@ -73,19 +74,11 @@ const withTimeout = async <T>(
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
-const resolveSkillLevel = (difficulty: string): number => {
+const resolveEffectiveSkillLevel = (difficulty: string, override?: number): number => {
   if (difficulty === 'easy') return 3;
   if (difficulty === 'medium') return 8;
   if (difficulty === 'hard') return 15;
-  return 20; // expert and unknown
-};
-
-const resolveEffectiveSkillLevel = (difficulty: string, override?: number): number => {
-  // Grand Master and WCD are always full strength; only their think time is adjustable.
-  if (isStockfishSkillAdjustable(difficulty) && Number.isFinite(override)) {
-    return clamp(Math.round(override as number), 0, 20);
-  }
-  return resolveSkillLevel(difficulty);
+  return resolveStockfishSkill(difficulty, override);
 };
 
 const resolveDefaultMoveTimeMs = (difficulty: string): number => {
@@ -284,9 +277,9 @@ export class StockfishWasmAdapter implements EngineAdapter {
         // them across moves (or games) is safe.
         this.send(position.command);
 
-        const moveTimeMs = input.timeLimitMs && input.timeLimitMs > 0
-          ? clamp(Math.floor(input.timeLimitMs), 50, resolveStockfishMaxMoveTimeMs(input.difficulty))
-          : resolveDefaultMoveTimeMs(input.difficulty);
+        const moveTimeMs = isStockfishDifficulty(input.difficulty)
+          ? resolveAiSearchTimeMs('stockfish-wasm', input.difficulty, input.timeLimitMs)
+          : clamp(Math.floor(input.timeLimitMs || resolveDefaultMoveTimeMs(input.difficulty)), 50, 20_000);
         const bestMoveLine = await this.sendAndWait(
           `go movetime ${moveTimeMs}`,
           (line) => line.startsWith('bestmove '),

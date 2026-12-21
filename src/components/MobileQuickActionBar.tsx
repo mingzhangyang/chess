@@ -16,13 +16,13 @@ interface MobileQuickActionBarProps {
   actions: readonly [MobileQuickAction, MobileQuickAction, MobileQuickAction];
 }
 
-/** The board already reserves 4.5rem plus the bottom safe area for this bar. */
+/** The board reserves space below in portrait and on the right in landscape. */
 export function MobileQuickActionBar({ actions }: MobileQuickActionBarProps) {
   const { t } = useI18n();
   return (
     <nav
       aria-label={t('common.mobileActions')}
-      className="surface-panel-strong fixed inset-x-0 bottom-0 z-20 border-t border-[var(--panel-border)] shadow-lg md:hidden"
+      className="mobile-quick-actions surface-panel-strong fixed inset-x-0 bottom-0 z-20 border-t border-[var(--panel-border)] shadow-lg md:hidden"
     >
       <div className="mx-auto grid w-full max-w-lg grid-cols-3 gap-2 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
         {actions.map(({ key, icon: Icon, label, ariaLabel, onClick, disabled, buttonRef }) => {

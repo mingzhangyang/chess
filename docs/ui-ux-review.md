@@ -5,7 +5,8 @@ Revised from PR #38. The lobby and single-player controls are the primary scope.
 ## Entering a game
 
 - Remove the “Live Matchmaking” badge. Online players create or join rooms by ID. The computer tab does not use a matchmaking queue.
-- Explain each difficulty beside the selector in all five languages. Easy through Hard describe practice goals. Expert allows strength adjustment. Grand Master and WCD use full Stockfish strength. Read default budgets from `aiWorkerPolicy.ts` (currently 3.2, 8 and 15 seconds respectively). Actual time varies with settings and engine availability.
+- Explain each difficulty beside the selector in all five languages. Easy through Hard describe practice goals. Expert, Grand Master and WCD use fixed Stockfish skill levels (15, 18 and 20) and search budgets (3.2, 8 and 15 seconds per move). Custom alone exposes sliders. Stored settings from earlier versions cannot override a preset.
+- On touch screens, lift the preview above the finger and keep the destination under it. Dropping outside cancels the drag. Vibration is opt-in. In focus mode keep the exit control and active call controls available.
 - Start with the mobile drawer closed. A close animation on first render can briefly expose the panel even with a closed initial state. Move focus to Close only after opening the drawer and back to Menu after dismissal. Allow long opponent names to wrap.
 
 ## Playing and navigating
@@ -25,4 +26,4 @@ Revised from PR #38. The lobby and single-player controls are the primary scope.
 1. At 320 px, enter a game with CoffeeAndCastling. Check initial focus, drawer bounds, long names and the save note.
 2. Check one board Tab stop before and after moves, both orientations, keyboard selection and pointer dragging.
 3. Undo before the first reply, play again, cancel a reset with Escape and confirm a second reset. Verify no stale reply lands.
-4. Check the six difficulty descriptions, selected styles in both themes and each locale. Verify promotion labels on a touch device and board announcements with a screen reader.
+4. Check all seven difficulty descriptions, selected styles in both themes and each locale. Verify promotion labels on a touch device and board announcements with a screen reader.

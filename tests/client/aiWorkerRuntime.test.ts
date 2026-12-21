@@ -321,7 +321,7 @@ test('returns a validation error when the TypeScript adapter rejects history', a
   assert.equal(response?.error, 'invalid AI move history');
 });
 
-test('passes stockfish expert overrides to selected adapter', async () => {
+test('passes stockfish custom overrides to selected adapter', async () => {
   let received: unknown;
 
   const response = await handleAiComputeRequest(
@@ -329,7 +329,7 @@ test('passes stockfish expert overrides to selected adapter', async () => {
       type: 'compute-best-move',
       requestId: 14,
       fen: 'start',
-      difficulty: 'expert',
+      difficulty: 'custom',
       backend: 'stockfish-wasm',
       stockfishSkillLevel: 12,
       timeLimitMs: 1900,
@@ -350,7 +350,7 @@ test('passes stockfish expert overrides to selected adapter', async () => {
   assert.equal(response?.bestMove, 'e2e4');
   assert.deepEqual(received, {
     fen: 'start',
-    difficulty: 'expert',
+    difficulty: 'custom',
     tuning: undefined,
     timeLimitMs: 1900,
     stockfishSkillLevel: 12,
@@ -437,12 +437,12 @@ test('reserves a bounded emergency budget when Stockfish has already timed out',
   assert.equal(resolveAiFallbackTimeLimit('wcd', undefined, 100), 14900);
 });
 
-test('deducts elapsed Stockfish time before capping the remaining WCD budget for TS', () => {
-  assert.equal(resolveAiFallbackTimeLimit('wcd', 60_000, 25_000), 20_000);
-  assert.equal(resolveAiFallbackTimeLimit('wcd', 45_000, 32_000), 13_000);
-  assert.equal(resolveAiFallbackTimeLimit('wcd', 90_000, 55_000), 5_000);
-  assert.equal(resolveAiFallbackTimeLimit('wcd', 60_000, 60_000), EMERGENCY_TS_FALLBACK_TIME_MS);
-  assert.equal(resolveAiFallbackTimeLimit('expert', 60_000, 15_000), 5_000);
+test('deducts elapsed Stockfish time before capping the remaining Custom budget for TS', () => {
+  assert.equal(resolveAiFallbackTimeLimit('custom', 60_000, 25_000), 20_000);
+  assert.equal(resolveAiFallbackTimeLimit('custom', 45_000, 32_000), 13_000);
+  assert.equal(resolveAiFallbackTimeLimit('custom', 90_000, 55_000), 5_000);
+  assert.equal(resolveAiFallbackTimeLimit('custom', 60_000, 60_000), EMERGENCY_TS_FALLBACK_TIME_MS);
+  assert.equal(resolveAiFallbackTimeLimit('expert', 60_000, 15_000), EMERGENCY_TS_FALLBACK_TIME_MS);
 });
 
 test('falls back to ts adapter when stockfish init fails', async () => {
@@ -496,9 +496,9 @@ test('late Stockfish failure still computes a fallback move after its deadline',
       type: 'compute-best-move',
       requestId: 51,
       fen: 'start',
-      difficulty: 'expert',
+      difficulty: 'custom',
       backend: 'stockfish-wasm',
-      timeLimitMs: 1,
+      timeLimitMs: 200,
     },
     {
       resolveBackend: () => 'stockfish-wasm',
@@ -506,7 +506,7 @@ test('late Stockfish failure still computes a fallback move after its deadline',
         ? {
           init: () => {},
           computeBestMove: async () => {
-            await new Promise((resolve) => setTimeout(resolve, 15));
+            await new Promise((resolve) => setTimeout(resolve, 220));
             throw new Error('stockfish-wasm-timeout');
           },
           dispose: () => {},

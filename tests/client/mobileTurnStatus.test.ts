@@ -53,7 +53,10 @@ test('room layouts pass game-over state to the mobile turn status', () => {
 
 test('short touch-landscape rule targets class names used by both board wrappers', () => {
   const css = readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
-  assert.match(css, /\.portrait-app-content \.landscape-scroll-board \{ height: 100dvh; min-height: 20rem; flex: none; \}/);
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 500px\) and \(pointer: coarse\)/);
+  assert.match(css, /\.landscape-scroll-board\s*\{[^}]*inset-block: 0;[^}]*inset-inline: var\(--landscape-info\) var\(--landscape-actions\);/);
+  assert.match(css, /--landscape-actions: calc\([^;]*env\(safe-area-inset-right\)\)/);
+  assert.match(css, /\.mobile-quick-actions, \.focus-actions\) > div\s*\{[^}]*flex-direction: column/);
   for (const file of ['src/components/SinglePlayerRoom.tsx', 'src/components/game-room/BoardPanel.tsx']) {
     const source = readFileSync(path.resolve(process.cwd(), file), 'utf8');
     assert.match(source, /className="landscape-scroll-board enter-fade/);
