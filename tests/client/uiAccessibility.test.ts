@@ -256,8 +256,9 @@ test('move history is visible in both desktop sidebars and mobile layouts', () =
   const multi = readFileSync(gameRoomPath, 'utf8');
   const history = readFileSync(path.resolve(process.cwd(), 'src/components/MoveHistory.tsx'), 'utf8');
   assert.match(single, /const moveHistory = useMemo\(\(\) => game\.history\(\), \[game\]\)/);
-  assert.match(single, /<MoveHistory moves=\{moveHistory\} \/>/);
-  assert.match(single, /<MoveHistory moves=\{moveHistory\} compact \/>/);
+  // Both layouts number moves from the game's start FEN, so a custom start counts correctly.
+  assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
+  assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);
   assert.match(multi, /replayFenHistory\(fenHistory, fenReplayCache\.current\)/);
   assert.match(multi, /moves=\{replayedHistory\.moves\}/);
   assert.match(multi, /startsWithBlack=\{replayedHistory\.startsWithBlack\}/);

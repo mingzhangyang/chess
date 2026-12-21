@@ -1,6 +1,7 @@
 import { Chess, Move } from 'chess.js';
 import { SearchPosition } from './searchPosition';
 import type { SearchGame } from './chessAIBoardOps';
+import { getGameStartFen } from '../gameStartFen';
 
 export type RepetitionContext = {
   hash: number;
@@ -69,9 +70,13 @@ export const getAiHistoryWindow = (
   const limit = Number.isFinite(maxLength)
     ? Math.max(1, Math.floor(maxLength))
     : MAX_REPETITION_HISTORY_LENGTH;
+  // A game loaded from a FEN must name it: the worker replays the history
+  // from the standard position unless told otherwise.
+  const gameStartFen = getGameStartFen(game);
   if (history.length <= limit) {
     return {
       history: history.map(toUci),
+      ...(gameStartFen === undefined ? {} : { historyStartFen: gameStartFen }),
       historyTruncated: false,
     };
   }

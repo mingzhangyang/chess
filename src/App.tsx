@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import Lobby from './components/Lobby';
+import Lobby, { type SinglePlayerStart } from './components/Lobby';
 import { isMoveSoundEnabled, setMoveSoundEnabled } from './utils/moveSound';
 import { getBrowserStorage, readSavedSinglePlayerGame, type SavedSinglePlayerGame } from './utils/singlePlayerSavedGame';
 import { useI18n } from './i18n/I18nContext';
@@ -29,6 +29,8 @@ export default function App() {
   const [singlePlayerMode, setSinglePlayerMode] = useState<{
     difficulty: string;
     savedGame: SavedSinglePlayerGame | null;
+    /** A famous position chosen in the lobby; absent for a standard or resumed game. */
+    start?: SinglePlayerStart;
   } | null>(null);
   // Re-read whenever the lobby is shown: the room saves after every move.
   const [savedSinglePlayerGame, setSavedSinglePlayerGame] = useState(() => readSavedSinglePlayerGame(getBrowserStorage()));
@@ -261,7 +263,7 @@ export default function App() {
         {!roomData && !singlePlayerMode ? (
           <Lobby
             onJoinMultiplayer={(roomId, userName) => setRoomData({ roomId, userName })}
-            onJoinSinglePlayer={(difficulty) => setSinglePlayerMode({ difficulty, savedGame: null })}
+            onJoinSinglePlayer={(difficulty, start) => setSinglePlayerMode({ difficulty, savedGame: null, start })}
             savedGame={savedSinglePlayerGame}
             onResumeSinglePlayer={(savedGame) => setSinglePlayerMode({ difficulty: savedGame.difficulty, savedGame })}
             onLanguageChange={handleLanguageChange}
@@ -284,6 +286,8 @@ export default function App() {
             <SinglePlayerRoom
               difficulty={singlePlayerMode.difficulty}
               savedGame={singlePlayerMode.savedGame}
+              position={singlePlayerMode.start?.position}
+              initialPlayerColor={singlePlayerMode.start?.playerColor}
               onLeave={leaveSinglePlayer}
               isDark={isDark}
               isSoundEnabled={isSoundEnabled}

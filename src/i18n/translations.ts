@@ -57,6 +57,19 @@ const en = {
     close: 'Close',
     cancel: 'Cancel',
   },
+  famous: {
+    title: 'Famous positions & endgames',
+    standardGame: 'Standard game',
+    category: {
+      endgame: 'Basic endgames',
+      tactic: 'Tactics',
+      game: 'Famous games',
+    },
+    playAs: 'Play as',
+    goalLabel: 'Goal',
+    sourceLabel: 'Source',
+    resumeDetail: '{position} · {difficulty} · move {moveNumber}',
+  },
   difficulty: {
     easy: 'Easy',
     medium: 'Medium',
@@ -275,6 +288,19 @@ const zh = {
     close: '关闭',
     cancel: '取消',
   },
+  famous: {
+    title: '名局与残局练习',
+    standardGame: '标准对局（完整棋盘）',
+    category: {
+      endgame: '基础残局',
+      tactic: '战术与杀法',
+      game: '名局关键局面',
+    },
+    playAs: '执子',
+    goalLabel: '目标',
+    sourceLabel: '出处',
+    resumeDetail: '{position} · {difficulty} · 第 {moveNumber} 回合',
+  },
   difficulty: {
     easy: '简单',
     medium: '中等',
@@ -491,6 +517,19 @@ const fr = {
     hideControls: 'Masquer les contrôles',
     close: 'Fermer',
     cancel: 'Annuler',
+  },
+  famous: {
+    title: 'Positions célèbres et finales',
+    standardGame: 'Partie standard',
+    category: {
+      endgame: 'Finales de base',
+      tactic: 'Tactique',
+      game: 'Parties célèbres',
+    },
+    playAs: 'Jouer les',
+    goalLabel: 'Objectif',
+    sourceLabel: 'Source',
+    resumeDetail: '{position} · {difficulty} · coup {moveNumber}',
   },
   difficulty: {
     easy: 'Facile',
@@ -710,6 +749,19 @@ const es = {
     close: 'Cerrar',
     cancel: 'Cancelar',
   },
+  famous: {
+    title: 'Posiciones famosas y finales',
+    standardGame: 'Partida estándar',
+    category: {
+      endgame: 'Finales básicos',
+      tactic: 'Táctica',
+      game: 'Partidas famosas',
+    },
+    playAs: 'Jugar con',
+    goalLabel: 'Objetivo',
+    sourceLabel: 'Fuente',
+    resumeDetail: '{position} · {difficulty} · jugada {moveNumber}',
+  },
   difficulty: {
     easy: 'Fácil',
     medium: 'Medio',
@@ -927,6 +979,19 @@ const ja = {
     hideControls: 'コントロールを非表示',
     close: '閉じる',
     cancel: 'キャンセル',
+  },
+  famous: {
+    title: '名局・終盤の練習',
+    standardGame: '通常の対局',
+    category: {
+      endgame: '基本の終盤',
+      tactic: '戦術',
+      game: '名局の局面',
+    },
+    playAs: '手番',
+    goalLabel: '目標',
+    sourceLabel: '出典',
+    resumeDetail: '{position}・{difficulty}・{moveNumber}手目',
   },
   difficulty: {
     easy: '易しい',

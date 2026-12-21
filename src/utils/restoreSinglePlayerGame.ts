@@ -9,10 +9,11 @@ export interface RestoredSinglePlayerGame {
   playerColor: 'w' | 'b';
 }
 
-/** Replays a saved game; null if any move is illegal or the game is over. */
+/** Replays a saved game; null if the start FEN or any move is illegal, or the game is over. */
 export function restoreSavedSinglePlayerGame(saved: SavedSinglePlayerGame): RestoredSinglePlayerGame | null {
-  const game = new Chess();
+  let game: Chess;
   try {
+    game = new Chess(saved.startFen);
     for (const move of saved.moves) {
       game.move(move);
     }
