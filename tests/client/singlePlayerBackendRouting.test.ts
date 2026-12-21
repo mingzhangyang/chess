@@ -101,7 +101,7 @@ test('single-player handles a worker pool that fails before the AI turn', () => 
   assert.match(source, /if \(workersRef\.current\.length === 0 && !isGameOver\(gameRef\.current\)\) \{\s*setAiComputeError\(true\);/s);
   assert.match(source, /onAiMove\(nextGame, move\);\s*setAiComputeError\(false\);/s);
   const ui = readFileSync(singlePlayerPath, 'utf8');
-  assert.match(ui, /applyGameState\(prepared\.game, \{ from: prepared\.move\.from, to: prepared\.move\.to \}\);\s*clearAiError\(\);/s);
+  assert.match(ui, /applyGameState\(prepared\.game, prepared\.move\);\s*clearAiError\(\);/s);
 });
 
 test('single-player reads AI style from storage defensively', () => {

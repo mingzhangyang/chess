@@ -1,3 +1,5 @@
+import { BoardViewContext } from './BoardTools';
+import { useBoardMarks } from '../hooks/useBoardMarks';
 import { adjacentSquare } from '../utils/boardNavigation';
 import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
@@ -25,7 +27,14 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
   const { t } = useI18n();
   const { palette, pieces } = useBoardAppearance();
 
-  const [activeSquare, setActiveSquare] = React.useState(options.boardOrientation === 'black' ? 'e7' : 'e2');
+  const view = React.useContext(BoardViewContext);
+  const bottom = view?.bottom ?? (options.boardOrientation === 'black' ? 'b' : 'w');
+  const orientation = bottom === 'w' ? 'white' : 'black';
+  const drawing = !!view?.drawing;
+  const locked = drawing || !!view?.reviewing;
+  const { arrows, circles, handlers, selectMark } = useBoardMarks(bottom, drawing, options.position, view?.cleared ?? 0);
+
+  const [activeSquare, setActiveSquare] = React.useState(orientation === 'black' ? 'e7' : 'e2');
   const region = React.useRef<HTMLDivElement>(null);
 
   // react-chessboard mounts a focusable drag handle inside each occupied
@@ -54,7 +63,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       : t('game.boardSquare', { square });
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-      const target = adjacentSquare(square, event.key, options.boardOrientation);
+      const target = adjacentSquare(square, event.key, orientation);
       if (target) {
         event.preventDefault();
         region.current?.querySelector<HTMLElement>(`[data-board-cell="${target}"]`)?.focus();
@@ -64,7 +73,8 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         return;
       }
       event.preventDefault();
-      options.onSquareClick?.({ piece, square });
+      if (drawing) selectMark(square);
+      else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
     return (
@@ -80,12 +90,20 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         style={options.squareStyles?.[square]}
       >
         {children}
+        {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
       </div>
     );
-  }, [activeSquare, options.boardOrientation, options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, orientation, drawing, locked, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo(() => ({
     ...options,
+    boardOrientation: orientation,
+    allowDrawingArrows: false,
+    arrows,
+    allowDragging: locked ? false : options.allowDragging,
+    onSquareClick: locked ? undefined : options.onSquareClick,
+    onPieceClick: locked ? undefined : options.onPieceClick,
+    onPieceDrop: locked ? undefined : options.onPieceDrop,
     // Offset only the preview. The highlighted square under the finger remains the drop target.
     allowDragOffBoard: true,
     dragActivationDistance: 5,
@@ -101,12 +119,15 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
     numericNotationStyle: { ...notation, top: 2, left: 2 },
     squareRenderer,
-  }), [options, pieces, squareRenderer]);
+  }), [options, pieces, squareRenderer, orientation, locked, arrows]);
 
   return (
     <div
       ref={region}
+      {...handlers}
+      onContextMenu={event => event.preventDefault()}
       onPointerDownCapture={event => {
+        handlers.onPointerDownCapture(event);
         if (event.isPrimary) {
           event.currentTarget.style.setProperty('--drag-lift', event.pointerType === 'touch' ? 'max(-36px, -70%)' : '0px');
         }

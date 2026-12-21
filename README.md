@@ -15,6 +15,14 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Localized SEO entry pages and localized privacy pages
 - Cloudflare Worker routing for app pages and realtime endpoints
 
+## Playing and reviewing games
+
+- Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.
+- Replay shows the position before the last move and steps forward automatically. Review is read-only. The opponent can still move while you review.
+- During the opponent’s turn, select a piece and its destination to queue one premove. Cancel with the premove button or Escape. The move plays only if it is legal after the reply.
+- Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
+- Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
+
 ## Tech Stack
 
 - Frontend: React 19 + Vite + Tailwind CSS 4

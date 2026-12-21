@@ -49,6 +49,8 @@ test('an in-progress game round-trips with its history, color and difficulty', (
   assert.ok(restored);
   assert.equal(restored.game.fen(), game.fen());
   assert.deepEqual(restored.game.history(), game.history());
+  assert.deepEqual(restored.moves.map(move => move.san), game.history());
+  assert.equal(restored.moves.at(-1)?.after, game.fen());
   assert.deepEqual(restored.lastMove, { from: 'f1', to: 'b5' });
   assert.equal(restored.playerColor, 'b');
 });

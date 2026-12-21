@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
 import type { ChatMessage, RoomActionType, RoomUser } from '../../../../shared/realtimeProtocol';
@@ -60,6 +60,7 @@ interface UseGameRoomRealtimeParams {
 }
 
 interface UseGameRoomRealtimeResult {
+  premoveEpoch: number;
   socket: RealtimeClient | null;
   remoteStream: MediaStream | null;
   isMediaEnabled: boolean;
@@ -115,6 +116,9 @@ export function useGameRoomRealtime({
   setResetPulse,
   setPendingRoomAction,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
+  // Resync can restore the very same FEN. Invalidate local intentions even then.
+  const [premoveEpoch, setPremoveEpoch] = useState(0);
+  const invalidatePremove = () => setPremoveEpoch(value => value + 1);
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
   const {
     remoteStream,
@@ -183,6 +187,7 @@ export function useGameRoomRealtime({
         telemetry.error('socket-unavailable', { attempts });
       },
       onDisconnect: ({ reason }) => {
+        invalidatePremove();
         if (reason === 'manual') {
           socketRef.current = null;
         }
@@ -195,6 +200,7 @@ export function useGameRoomRealtime({
         }
       },
       onRoomState: ({ users: roomUsers, fen, fenHistory, myColor }) => {
+        invalidatePremove();
         setUsers(roomUsers);
         setMyColor(myColor);
         const syncedGame = loadFen(fen);
@@ -225,6 +231,7 @@ export function useGameRoomRealtime({
         }
       },
       onSeatUpdated: ({ myColor }) => {
+        invalidatePremove();
         setMyColor(myColor);
       },
       onUserJoined: (user) => {
@@ -260,6 +267,7 @@ export function useGameRoomRealtime({
         }
       },
       onMoveRejected: ({ requestId, code, fen }) => {
+        invalidatePremove();
         const pendingMove = pendingMoveRef.current;
         if (!pendingMove || pendingMove.requestId !== requestId) {
           return;
@@ -304,6 +312,7 @@ export function useGameRoomRealtime({
         setFenHistory(nextHistory);
       },
       onResetGame: () => {
+        invalidatePremove();
         pendingMoveRef.current = null;
         const initialGame = new Chess();
         fenHistoryRef.current = [initialGame.fen()];
@@ -319,6 +328,7 @@ export function useGameRoomRealtime({
         resetFeedbackTimerRef.current = window.setTimeout(() => setResetPulse(false), 260);
       },
       onActionRequested: (payload) => {
+        invalidatePremove();
         if (payload.requesterId === clientIdRef.current) {
           setConnectionBanner(t({
             undo: 'game.awaitingUndoApproval',
@@ -402,6 +412,7 @@ export function useGameRoomRealtime({
   }, [setPendingRoomAction, socketRef]);
 
   return {
+    premoveEpoch,
     socket,
     remoteStream,
     isMediaEnabled,

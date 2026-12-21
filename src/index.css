@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./boardAppearance.css";
 @import "./boardFocus.css";
+@import "./boardTools.css";
 @custom-variant dark (&:is(.dark *));
 
 :root {

@@ -243,7 +243,7 @@ test('single and multiplayer display accessible turn status outside mobile contr
     assert.match(source, /<MobileTurnStatus/);
     assert.match(source, /status=\{gameStatus\}/);
   }
-  assert.match(singleSource, /const showAiThinking = isThinking && !aiComputeError && !isGameFinished;/);
+  assert.match(singleSource, /const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review\.active;/);
   assert.match(singleSource, /thinking=\{showAiThinking\}/);
   assert.match(statusSource, /role="status"/);
   assert.match(statusSource, /aria-live="polite"/);
@@ -255,17 +255,17 @@ test('move history is visible in both desktop sidebars and mobile layouts', () =
   const single = readFileSync(singlePlayerPath, 'utf8');
   const multi = readFileSync(gameRoomPath, 'utf8');
   const history = readFileSync(path.resolve(process.cwd(), 'src/components/MoveHistory.tsx'), 'utf8');
-  assert.match(single, /const moves = game\.history\(\{ verbose: true \}\);[\s\S]*?moveHistory: moves\.map\(move => move\.san\)/);
+  assert.match(single, /const \[moves, setMoves\] = useState<Move\[\]>[\s\S]*?moveHistory: moves\.map\(move => move\.san\)/);
   // Both layouts number moves from the game's start FEN, so a custom start counts correctly.
-  assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
-  assert.match(single, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);
+  assert.match(single, /<MoveHistory review=\{review\} moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
+  assert.match(single, /<MoveHistory review=\{review\} moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);
   assert.match(multi, /replayFenHistory\(fenHistory, fenReplayCache\.current\)/);
   assert.match(multi, /moves=\{replayedHistory\.moves\}/);
   assert.match(multi, /startsWithBlack=\{replayedHistory\.startsWithBlack\}/);
   assert.match(multi, /md:order-3 md:block/);
   assert.match(multi, /min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3/);
   assert.match(multi, /md:order-4 md:shrink-0/);
-  assert.match(history, /tabIndex=\{0\}/);
+  assert.match(history, /tabIndex=\{review\.index === ply \? 0 : -1\}/);
   assert.match(history, /new ResizeObserver/);
   assert.match(history, /\[compact, moves\]/);
   assert.match(history, /scrollLeft = container\.scrollWidth/);

@@ -88,6 +88,6 @@ test('the room shows the position name, goal and source, and numbers moves from 
   assert.match(room, /position\.goal\[language\]/);
   assert.match(room, /position\.source/);
   assert.match(room, /t\('famous\.goalLabel'\)/);
-  assert.match(room, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
-  assert.match(room, /<MoveHistory moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);
+  assert.match(room, /<MoveHistory review=\{review\} moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} \/>/);
+  assert.match(room, /<MoveHistory review=\{review\} moves=\{moveHistory\} firstMoveNumber=\{firstMoveNumber\} startsWithBlack=\{startsWithBlack\} compact \/>/);
 });

@@ -1,3 +1,5 @@
+import { PremoveContext } from './PremoveButton';
+import { usePremove } from '../hooks/usePremove';
 import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
 import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,6 +13,7 @@ import { vibrateOnMove } from '../utils/moveHaptics';
 import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { BoardStage } from './BoardStage';
+import { PgnExport } from './PgnExport';
 import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromMoves } from '../utils/boardPlayers';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
@@ -18,8 +21,8 @@ import { DARK_SQUARE_STYLE, LIGHT_SQUARE_STYLE } from '../utils/boardStyles';
 import { MobileTurnStatus } from './MobileTurnStatus';
 import { resolveHardCandidateCap } from '../utils/chess-ai/chessAITuning';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
-import { MoveHistory } from './MoveHistory';
-import type { LastMove } from '../utils/moveHighlights';
+import { MoveHistory, ReviewControls } from './MoveHistory';
+import { useGameReview } from '../hooks/useGameReview';
 import type { AiTuning, AiStyle } from '../utils/chessAI';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -110,7 +113,7 @@ export default function SinglePlayerRoom({
   const [opponentName] = useState(() => pickOpponentName());
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
-  const [lastMove, setLastMove] = useState<LastMove | null>(restoredGame?.lastMove ?? null);
+  const [moves, setMoves] = useState<Move[]>(() => restoredGame?.moves ?? []);
   const [saved, setSaved] = useState(!!restoredGame);
   const [resetRequested, setResetRequested] = useState(false);
   const playerColorRef = useRef(playerColor);
@@ -225,9 +228,14 @@ export default function SinglePlayerRoom({
     setSaved(persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id));
   }, [difficulty, position]);
 
-  const applyGameState = useCallback((nextGame: Chess, nextLastMove: LastMove | null) => {
+  const applyGameState = useCallback((nextGame: Chess, change: Move | { undo: number } | null) => {
     setGame(nextGame);
-    setLastMove(nextLastMove);
+    // Reuse the move returned by chess.js, including its before/after FEN.
+    setMoves(previous => {
+      if (!change) return [];
+      if ('undo' in change) return previous.slice(0, -change.undo);
+      return [...previous, change];
+    });
     persistGame(nextGame, playerColorRef.current);
 
     if (isGameOver(nextGame)) {
@@ -236,7 +244,7 @@ export default function SinglePlayerRoom({
   }, [persistGame]);
 
   const onAiMove = useCallback((nextGame: Chess, move: Move) => {
-    applyGameState(nextGame, { from: move.from, to: move.to });
+    applyGameState(nextGame, move);
     playMoveSound(getMoveSoundKind(nextGame, move));
   }, [applyGameState]);
 
@@ -282,12 +290,22 @@ export default function SinglePlayerRoom({
     onAiMove,
   });
 
-  const statusAlert = game.isCheck() || game.isCheckmate();
+  const { moveHistory, captures, positions } = useMemo(() => ({
+    moveHistory: moves.map(move => move.san),
+    captures: capturesFromMoves(moves),
+    positions: [...moves.map(move => move.before), game.fen()],
+  }), [game, moves]);
+  const review = useGameReview(positions);
+  const displayedFen = review.frame?.fen ?? game.fen();
+  const statusAlert = review.frame?.inCheck ?? game.isCheck();
+  useEffect(() => {
+    if (review.active) setMoveFrom(null);
+  }, [review.active]);
 
   const { triggerInvalidMove, clearInvalidMoveHighlight, currentSquareStyles } = useMoveHighlights({
     game,
     moveFrom,
-    lastMove: lastMove ?? undefined,
+    lastMove: moves.at(-1),
   });
 
   const commitPlayerMove = useCallback((
@@ -305,7 +323,7 @@ export default function SinglePlayerRoom({
         return false;
       }
 
-      applyGameState(prepared.game, { from: prepared.move.from, to: prepared.move.to });
+      applyGameState(prepared.game, prepared.move);
       clearAiError();
       setMoveFrom(null);
       setPendingPromotion(null);
@@ -399,7 +417,9 @@ export default function SinglePlayerRoom({
     setMoveFrom(null);
   }, []);
 
+  const [premoveEpoch, setPremoveEpoch] = useState(0);
   const resetGame = useCallback(() => {
+    setPremoveEpoch(epoch => epoch + 1);
     cancelComputerMove();
     setResetPulse(true);
     if (resetFeedbackTimerRef.current) {
@@ -426,11 +446,7 @@ export default function SinglePlayerRoom({
 
   // Before the reply arrives only the player's move needs to be undone.
   const undoCount = game.turn() === playerColor ? 2 : 1;
-  const { moves, moveHistory, captures } = useMemo(() => {
-    const moves = game.history({ verbose: true });
-    return { moveHistory: moves.map(move => move.san), captures: capturesFromMoves(moves), moves };
-  }, [game]);
-  const canUndo = moveHistory.length >= undoCount;
+  const canUndo = !review.active && moveHistory.length >= undoCount;
 
   const undoMove = useCallback(() => {
     if (!canUndo) return;
@@ -441,21 +457,21 @@ export default function SinglePlayerRoom({
     gameCopy.undo();
     if (undoCount === 2) gameCopy.undo();
 
-    const previous = moves.at(-undoCount - 1);
-    applyGameState(gameCopy, previous ? { from: previous.from, to: previous.to } : null);
+    applyGameState(gameCopy, { undo: undoCount });
     setMoveFrom(null);
     setPendingPromotion(null);
     clearInvalidMoveHighlight();
     setShowControls(false);
-  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, moves, setShowControls]);
+  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, setShowControls]);
 
   // The application's draw rules (gameResult.ts) also catch repetitions that
   // chess.js alone misses, so they decide when the game is over.
   const gameResult = useMemo(() => describeGameResult(game, playerColor), [game, playerColor]);
   const isGameFinished = gameResult !== null;
-  const showAiThinking = isThinking && !aiComputeError && !isGameFinished;
+  const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
 
   const gameStatus = useMemo(() => {
+    if (review.label) return review.label;
     if (aiComputeError) return t('single.computerUnavailable');
     if (game.isCheckmate()) {
       const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
@@ -466,23 +482,36 @@ export default function SinglePlayerRoom({
     if (game.isCheck()) return t('single.check');
     if (gameResult) return t('single.gameOver');
     return game.turn() === playerColor ? t('single.yourTurn') : t('single.opponentThinking', { name: opponentName });
-  }, [aiComputeError, game, gameResult, opponentName, playerColor, t]);
+  }, [aiComputeError, game, gameResult, opponentName, playerColor, review.label, t]);
+  const premove = usePremove({
+    game,
+    color: playerColor,
+    previousFen: moves.at(-1)?.before,
+    epoch: premoveEpoch,
+    thinking: isThinking,
+    blocked: isGameFinished || !!pendingPromotion || resetRequested || review.active || !!aiComputeError,
+    styles: currentSquareStyles,
+    onSquareClick,
+    onDrop,
+  });
+
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
   const feedback = useBoardFeedback(
-    game.turn() === playerColor && !isGameFinished && !isThinking && !pendingPromotion ? playerColor : null,
-    onSquareClick,
+    !review.active && premove.canDrag ? playerColor : null,
+    premove.onSquareClick,
   );
   const boardOptions = useMemo(() => ({
     ...feedback,
-    position: game.fen(),
-    onPieceDrop: onDrop,
-    onSquareClick: onSquareClick,
+    position: displayedFen,
+    allowDragging: !review.active && premove.canDrag,
+    onPieceDrop: review.active ? undefined : premove.onDrop,
+    onSquareClick: review.active ? undefined : premove.onSquareClick,
     boardOrientation: playerColor === 'w' ? 'white' : 'black',
     darkSquareStyle: DARK_SQUARE_STYLE,
     lightSquareStyle: LIGHT_SQUARE_STYLE,
-    squareStyles: currentSquareStyles,
-  }), [feedback, currentSquareStyles, game, onDrop, onSquareClick, playerColor]);
+    squareStyles: review.frame?.squareStyles ?? premove.styles,
+  }), [feedback, displayedFen, review, premove, playerColor]);
 
   const swapColors = useCallback(() => {
     cancelComputerMove();
@@ -500,6 +529,7 @@ export default function SinglePlayerRoom({
   }, []);
 
   return (
+    <PremoveContext.Provider value={premove.indicator}>
     <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
       {focused ? (
         <FocusActions onExit={() => setFocused(false)} />
@@ -520,6 +550,7 @@ export default function SinglePlayerRoom({
               label: t('game.reset'),
               ariaLabel: t('single.resetGame'),
               onClick: confirmResetGame,
+              disabled: review.active,
             },
             {
               key: 'menu',
@@ -709,6 +740,13 @@ export default function SinglePlayerRoom({
               </div>
             )}
             <BoardAppearanceSettings />
+            <PgnExport
+              names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+              startFen={startFen}
+              endFen={game.fen()}
+              moves={moveHistory}
+              result={gameResult}
+            />
             <div className="grid w-full grid-cols-2 gap-2">
               <button
                 type="button"
@@ -735,11 +773,11 @@ export default function SinglePlayerRoom({
         </header>
 
         <div className="hidden px-4 pb-2 md:block">
-          <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
+          <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
         </div>
         <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
           <div role="status" aria-live="polite" className={`relative flex min-h-10 w-full items-center justify-center gap-3 overflow-hidden rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
-            <div className={`h-3 w-3 rounded-full ${game.turn() === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
+            <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
             <span className={`font-medium${showAiThinking ? ' min-w-0 flex-1 truncate' : ''}`}>
               {gameStatus}
             </span>
@@ -766,6 +804,7 @@ export default function SinglePlayerRoom({
               <button
                 type="button"
                 onClick={swapColors}
+                disabled={review.active}
                 className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
                 title={t('single.swapColors')}
                 aria-label={t('single.swapColors')}
@@ -788,6 +827,7 @@ export default function SinglePlayerRoom({
             <button
               type="button"
               onClick={confirmResetGame}
+              disabled={review.active}
               className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 ${resetPulse ? 'reset-feedback' : ''}`}
               aria-label={t('single.resetGame')}
             >
@@ -810,7 +850,7 @@ export default function SinglePlayerRoom({
       <MobileTurnStatus
         announceOnly={!aiComputeError && !isGameFinished}
         status={gameStatus}
-        color={game.turn()}
+        color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
         gameOver={isGameFinished}
       />
@@ -821,16 +861,18 @@ export default function SinglePlayerRoom({
         </p>
       )}
 
-      {!focused && <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />}
+      {!focused && <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />}
 
       <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
         <BoardStage
-          fen={game.fen()}
+          reviewLabel={review.label}
+          reviewControls={review.end > 0 ? <ReviewControls review={review} /> : null}
+          fen={displayedFen}
           bottom={playerColor}
           names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
-          captures={captures}
+          captures={review.frame?.captures ?? captures}
           inCheck={statusAlert}
-          finished={isGameFinished}
+          finished={isGameFinished && !review.active}
           thinking={showAiThinking}
         >
           <AccessibleChessboard options={boardOptions} />
@@ -854,5 +896,6 @@ export default function SinglePlayerRoom({
         onCancel={cancelPromotion}
       />
     </div>
+    </PremoveContext.Provider>
   );
 }

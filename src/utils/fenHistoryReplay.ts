@@ -33,7 +33,7 @@ function startsWith(values: readonly string[], prefix: readonly string[]): boole
 
 const headerFrom = getFenMoveCounter;
 
-function changedMove(beforeFen: string, afterFen: string): { from: string; to: string; promotion?: string } | null {
+export function changedMove(beforeFen: string, afterFen: string): { from: string; to: string; promotion?: string } | null {
   const expand = (fen: string): string[] | null => {
     const ranks = fen.split(' ')[0].split('/');
     if (ranks.length !== 8) return null;

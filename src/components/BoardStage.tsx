@@ -1,4 +1,6 @@
-import React, { useRef } from 'react';
+import { PremoveButton } from './PremoveButton';
+import { BoardTools, BoardViewContext } from './BoardTools';
+import React, { useRef, useState } from 'react';
 import type { Color, PieceSymbol } from 'chess.js';
 import { BoardPiece } from './BoardPiece';
 import { useI18n } from '../i18n/I18nContext';
@@ -12,6 +14,8 @@ export interface BoardPlayers {
   inCheck: boolean;
   finished: boolean;
   thinking?: boolean;
+  reviewLabel?: string;
+  reviewControls?: React.ReactNode;
 }
 
 interface BoardStageProps extends BoardPlayers {
@@ -46,10 +50,21 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
   );
 }
 
-export function BoardStage({ fen, bottom, names, captures, inCheck, finished, thinking, children }: BoardStageProps) {
+export function BoardStage({
+  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, children, reviewLabel, reviewControls,
+}: BoardStageProps) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [flipped, setFlipped] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [cleared, setCleared] = useState(0);
+  const bottom = flipped ? (playerSide === 'w' ? 'b' : 'w') : playerSide;
+  const view = React.useMemo(() => ({
+    bottom, drawing, cleared, reviewing: !!reviewLabel,
+  }), [bottom, drawing, cleared, reviewLabel]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxSquareSize(viewport);
+  const size = useMaxSquareSize(viewport, expanded ? Infinity : undefined);
   const balance = materialBalance(fen);
   const turn = fen.split(' ')[1];
 
@@ -69,6 +84,7 @@ export function BoardStage({ fen, bottom, names, captures, inCheck, finished, th
             <span className="sr-only">{t('game.materialLead')}</span>+{ahead}
           </span>
         )}
+        {!reviewLabel && <PremoveButton color={color} />}
         {active && (
           <span className={`relative ml-auto inline-flex shrink-0 items-center gap-1 overflow-hidden rounded-full px-2 py-1 text-xs font-semibold ${check
             ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -84,12 +100,24 @@ export function BoardStage({ fen, bottom, names, captures, inCheck, finished, th
   }
 
   return (
-    <div className="board-stage h-full w-full">
+    <div ref={stage} className="board-stage h-full w-full" data-expanded={expanded || undefined}
+      data-drawing={drawing || undefined}>
+      {(reviewLabel || reviewControls) && (
+        <div className="board-review-strip">
+          {reviewLabel && <strong role="status">{reviewLabel}</strong>}
+          <div>{reviewControls}</div>
+        </div>
+      )}
       <div ref={viewport} className="flex h-full w-full items-center justify-center">
         <div className="relative" style={{ width: size, height: size }}>
           {player(bottom === 'w' ? 'b' : 'w')}
+          <BoardTools stage={stage} flipped={flipped} flip={() => setFlipped(value => !value)}
+            drawing={drawing} setDrawing={setDrawing} expanded={expanded} setExpanded={setExpanded}
+            clear={() => setCleared(value => value + 1)} />
           <div className="chess-board-frame h-full w-full overflow-hidden rounded-xl p-[3px]">
-            <div className="h-full w-full overflow-hidden rounded-lg">{children}</div>
+            <div className="h-full w-full overflow-hidden rounded-lg">
+              <BoardViewContext.Provider value={view}>{children}</BoardViewContext.Provider>
+            </div>
           </div>
           {player(bottom)}
         </div>
