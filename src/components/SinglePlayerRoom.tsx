@@ -30,12 +30,19 @@ import { restoreSavedSinglePlayerGame } from '../utils/restoreSinglePlayerGame';
 import { formatThinkTimeSeconds, getSettingLevel } from '../utils/aiSettingsDisplay';
 import { getFamousPosition, type FamousPosition } from '../data/famousPositions';
 import { getFenMoveCounter } from '../utils/gameStartFen';
+import {
+  isStockfishDifficulty,
+  resolveStockfishDefaultMoveTimeMs,
+  resolveStockfishMaxMoveTimeMs,
+} from '../utils/aiWorkerPolicy';
 
 const OPENING_VARIETY_STORAGE_KEY = 'single-player-opening-variety';
 const ANTI_SHUFFLE_STORAGE_KEY = 'single-player-anti-shuffle';
 const AI_STYLE_STORAGE_KEY = 'single-player-ai-style';
 const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-stockfish-skill';
 const STOCKFISH_MOVETIME_STORAGE_KEY = 'single-player-stockfish-movetime';
+// WCD keeps its own think time so tuning Expert never shortens World Champion play.
+const STOCKFISH_WCD_MOVETIME_STORAGE_KEY = 'single-player-stockfish-movetime-wcd';
 
 const clampNumber = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -120,8 +127,11 @@ export default function SinglePlayerRoom({
   const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
     readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20),
   );
+  const isWcd = difficulty === 'wcd';
+  const maxMoveTimeMs = resolveStockfishMaxMoveTimeMs(difficulty);
+  const moveTimeStorageKey = isWcd ? STOCKFISH_WCD_MOVETIME_STORAGE_KEY : STOCKFISH_MOVETIME_STORAGE_KEY;
   const [stockfishMoveTimeSlider, setStockfishMoveTimeSlider] = useState(() =>
-    readStoredSliderValue(STOCKFISH_MOVETIME_STORAGE_KEY, 3200, 200, 20000),
+    readStoredSliderValue(moveTimeStorageKey, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs),
   );
   const [isResultModalOpen, setIsResultModalOpen] = useState(false);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
@@ -130,7 +140,7 @@ export default function SinglePlayerRoom({
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const aiBackend: 'ts' | 'stockfish-wasm' = difficulty === 'expert' ? 'stockfish-wasm' : 'ts';
+  const aiBackend: 'ts' | 'stockfish-wasm' = isStockfishDifficulty(difficulty) ? 'stockfish-wasm' : 'ts';
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 768px)');
@@ -185,11 +195,11 @@ export default function SinglePlayerRoom({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STOCKFISH_MOVETIME_STORAGE_KEY, String(stockfishMoveTimeSlider));
+      window.localStorage.setItem(moveTimeStorageKey, String(stockfishMoveTimeSlider));
     } catch {
       // Ignore persistence failures in privacy modes.
     }
-  }, [stockfishMoveTimeSlider]);
+  }, [moveTimeStorageKey, stockfishMoveTimeSlider]);
 
   useEffect(() => {
     if (controlsPanelRef.current) {
@@ -243,10 +253,13 @@ export default function SinglePlayerRoom({
     };
   }, [antiShuffleStrength, openingVariety, aiStyle]);
 
-  const stockfishSkillLevel = useMemo(() => clampNumber(stockfishSkillSlider, 0, 20), [stockfishSkillSlider]);
+  const stockfishSkillLevel = useMemo(
+    () => (isWcd ? 20 : clampNumber(stockfishSkillSlider, 0, 20)),
+    [isWcd, stockfishSkillSlider],
+  );
   const stockfishMoveTimeMs = useMemo(
-    () => clampNumber(stockfishMoveTimeSlider, 200, 20000),
-    [stockfishMoveTimeSlider],
+    () => clampNumber(stockfishMoveTimeSlider, 200, maxMoveTimeMs),
+    [maxMoveTimeMs, stockfishMoveTimeSlider],
   );
   const moveTimeSeconds = formatThinkTimeSeconds(stockfishMoveTimeMs);
   const openingVarietyLevel = t('single.settingLevel.' + getSettingLevel(openingVariety, 100));
@@ -625,23 +638,25 @@ export default function SinglePlayerRoom({
             ) : (
               <div className="surface-panel w-full rounded-lg px-3 py-3">
                 <div className="space-y-3">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
-                      <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                  {!isWcd && (
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
+                        <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                      </div>
+                      <input
+                        id="stockfish-skill"
+                        type="range"
+                        min={0}
+                        max={20}
+                        step={1}
+                        value={stockfishSkillLevel}
+                        onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
+                        aria-label={t('single.stockfishSkillAria')}
+                        className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                      />
                     </div>
-                    <input
-                      id="stockfish-skill"
-                      type="range"
-                      min={0}
-                      max={20}
-                      step={1}
-                      value={stockfishSkillLevel}
-                      onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
-                      aria-label={t('single.stockfishSkillAria')}
-                      className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
+                  )}
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
@@ -651,7 +666,7 @@ export default function SinglePlayerRoom({
                       id="stockfish-movetime"
                       type="range"
                       min={200}
-                      max={20000}
+                      max={maxMoveTimeMs}
                       step={100}
                       value={stockfishMoveTimeMs}
                       onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
@@ -660,7 +675,7 @@ export default function SinglePlayerRoom({
                       className="h-11 w-full cursor-pointer accent-[var(--accent)]"
                     />
                   </div>
-                  <p className="text-xs text-[var(--text-muted)]">{t('single.stockfishExpertNote')}</p>
+                  <p className="text-xs text-[var(--text-muted)]">{t(isWcd ? 'single.stockfishWcdNote' : 'single.stockfishExpertNote')}</p>
                 </div>
               </div>
             )}

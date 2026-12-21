@@ -1,5 +1,20 @@
 export type AiWorkerBackend = 'ts' | 'stockfish-wasm';
 
+/** Difficulties played by Stockfish at full strength: Expert and World Champion (WCD). */
+export const isStockfishDifficulty = (difficulty: string): boolean =>
+  difficulty === 'expert' || difficulty === 'wcd';
+
+/** Default Stockfish think time; WCD thinks longer, which is what makes it stronger than Expert. */
+export const STOCKFISH_DEFAULT_MOVE_TIME_MS = 3_200;
+export const STOCKFISH_WCD_MOVE_TIME_MS = 15_000;
+/** Longest think time a player may request; WCD may think three times longer than Expert. */
+export const STOCKFISH_MAX_MOVE_TIME_MS = 20_000;
+export const STOCKFISH_WCD_MAX_MOVE_TIME_MS = 60_000;
+export const resolveStockfishMaxMoveTimeMs = (difficulty: string): number =>
+  difficulty === 'wcd' ? STOCKFISH_WCD_MAX_MOVE_TIME_MS : STOCKFISH_MAX_MOVE_TIME_MS;
+export const resolveStockfishDefaultMoveTimeMs = (difficulty: string): number =>
+  difficulty === 'wcd' ? STOCKFISH_WCD_MOVE_TIME_MS : STOCKFISH_DEFAULT_MOVE_TIME_MS;
+
 export function resolveAiWorkerCount(
   backend: AiWorkerBackend,
   difficulty: string,
@@ -42,6 +57,7 @@ export const TS_SEARCH_TIME_MS: Readonly<Record<string, number>> = {
   medium: 3_000,
   hard: 10_000,
   expert: 3_000,
+  wcd: STOCKFISH_WCD_MOVE_TIME_MS,
 };
 
 /**
@@ -61,8 +77,8 @@ export function resolveAiSearchTimeMs(
   return typeof stockfishMoveTimeMs === 'number'
     && Number.isFinite(stockfishMoveTimeMs)
     && stockfishMoveTimeMs > 0
-    ? Math.min(20_000, Math.max(200, Math.floor(stockfishMoveTimeMs)))
-    : 3_200;
+    ? Math.min(resolveStockfishMaxMoveTimeMs(difficulty), Math.max(200, Math.floor(stockfishMoveTimeMs)))
+    : resolveStockfishDefaultMoveTimeMs(difficulty);
 }
 
 export function resolveAiWorkerResponseTimeoutMs(

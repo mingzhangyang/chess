@@ -75,6 +75,7 @@ const en = {
     medium: 'Medium',
     hard: 'Hard',
     expert: 'Expert',
+    wcd: 'World Champion (WCD)',
   },
   app: {
     portraitNotice: {
@@ -218,6 +219,7 @@ const en = {
     stockfishMoveTimeAria: 'Stockfish think time',
     stockfishMoveTimeValue: '{seconds} seconds',
     stockfishExpertNote: 'Expert mode uses the Stockfish WASM engine.',
+    stockfishWcdNote: 'World Champion Difficulty plays at full Stockfish strength and thinks longer. Only the think time can be changed.',
     playingAs: 'Playing as {color}',
     playingAsLabel: 'Playing as',
     swapColors: 'Swap Colors',
@@ -300,6 +302,7 @@ const zh = {
     medium: '中等',
     hard: '困难',
     expert: '专家',
+    wcd: '世界冠军 (WCD)',
   },
   app: {
     portraitNotice: {
@@ -442,6 +445,7 @@ const zh = {
     stockfishMoveTimeAria: 'Stockfish 思考时间',
     stockfishMoveTimeValue: '{seconds} 秒',
     stockfishExpertNote: '专家模式使用 Stockfish WASM 引擎。',
+    stockfishWcdNote: '世界冠军难度以 Stockfish 满强度对弈并思考更久，仅可调整思考时间。',
     playingAs: '当前执子：{color}',
     playingAsLabel: '当前执子：',
     swapColors: '交换颜色',
@@ -524,6 +528,7 @@ const fr = {
     medium: 'Moyen',
     hard: 'Difficile',
     expert: 'Expert',
+    wcd: 'Champion du monde (WCD)',
   },
   app: {
     portraitNotice: {
@@ -667,6 +672,7 @@ const fr = {
     stockfishMoveTimeAria: 'Temps de réflexion Stockfish',
     stockfishMoveTimeValue: '{seconds} secondes',
     stockfishExpertNote: 'Le mode expert utilise le moteur Stockfish WASM.',
+    stockfishWcdNote: 'Le niveau Champion du monde joue à pleine force avec Stockfish et réfléchit plus longtemps. Seul le temps de réflexion est réglable.',
     playingAs: 'Vous jouez : {color}',
     playingAsLabel: 'Vous jouez :',
     swapColors: 'Inverser les couleurs',
@@ -749,6 +755,7 @@ const es = {
     medium: 'Medio',
     hard: 'Difícil',
     expert: 'Experto',
+    wcd: 'Campeón mundial (WCD)',
   },
   app: {
     portraitNotice: {
@@ -892,6 +899,7 @@ const es = {
     stockfishMoveTimeAria: 'Tiempo de reflexión de Stockfish',
     stockfishMoveTimeValue: '{seconds} segundos',
     stockfishExpertNote: 'El modo experto usa el motor Stockfish WASM.',
+    stockfishWcdNote: 'La dificultad Campeón mundial juega a plena fuerza con Stockfish y piensa más tiempo. Solo se puede ajustar el tiempo de reflexión.',
     playingAs: 'Jugando como {color}',
     playingAsLabel: 'Jugando como',
     swapColors: 'Cambiar colores',
@@ -974,6 +982,7 @@ const ja = {
     medium: '普通',
     hard: '難しい',
     expert: 'エキスパート',
+    wcd: '世界王者 (WCD)',
   },
   app: {
     portraitNotice: {
@@ -1117,6 +1126,7 @@ const ja = {
     stockfishMoveTimeAria: 'Stockfish の思考時間',
     stockfishMoveTimeValue: '{seconds} 秒',
     stockfishExpertNote: 'エキスパートモードは Stockfish WASM エンジンを使用します。',
+    stockfishWcdNote: '世界王者難易度は Stockfish を最大の強さで、より長く考えて指します。変更できるのは思考時間のみです。',
     playingAs: '{color}でプレイ中',
     playingAsLabel: 'プレイ中:',
     swapColors: '色を入れ替え',

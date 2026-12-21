@@ -253,6 +253,7 @@ export default function Lobby({
                   <option value="medium">{t('difficulty.medium')}</option>
                   <option value="hard">{t('difficulty.hard')}</option>
                   <option value="expert">{t('difficulty.expert')}</option>
+                  <option value="wcd">{t('difficulty.wcd')}</option>
                 </select>
                 <ChevronDown
                   aria-hidden="true"

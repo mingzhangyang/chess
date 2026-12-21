@@ -1,5 +1,10 @@
 import { Chess } from 'chess.js';
-import { STOCKFISH_INIT_TIMEOUT_MS, STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS } from '../utils/aiWorkerPolicy';
+import {
+  STOCKFISH_INIT_TIMEOUT_MS,
+  STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS,
+  resolveStockfishDefaultMoveTimeMs,
+  resolveStockfishMaxMoveTimeMs,
+} from '../utils/aiWorkerPolicy';
 import type { EngineAdapter, EngineAdapterComputeInput, EngineAdapterInitInput } from './engineAdapter';
 
 interface StockfishEngine {
@@ -75,7 +80,8 @@ const resolveSkillLevel = (difficulty: string): number => {
 };
 
 const resolveEffectiveSkillLevel = (difficulty: string, override?: number): number => {
-  if (Number.isFinite(override)) {
+  // WCD is always full strength; only its think time is adjustable.
+  if (difficulty !== 'wcd' && Number.isFinite(override)) {
     return clamp(Math.round(override as number), 0, 20);
   }
   return resolveSkillLevel(difficulty);
@@ -85,7 +91,7 @@ const resolveDefaultMoveTimeMs = (difficulty: string): number => {
   if (difficulty === 'easy') return 250;
   if (difficulty === 'medium') return 600;
   if (difficulty === 'hard') return 1600;
-  return 3200; // expert and unknown
+  return resolveStockfishDefaultMoveTimeMs(difficulty); // expert, wcd and unknown
 };
 
 const normalizeBestMoveToSan = (fen: string, uciMove: string): string | null => {
@@ -278,7 +284,7 @@ export class StockfishWasmAdapter implements EngineAdapter {
         this.send(position.command);
 
         const moveTimeMs = input.timeLimitMs && input.timeLimitMs > 0
-          ? clamp(Math.floor(input.timeLimitMs), 50, 20000)
+          ? clamp(Math.floor(input.timeLimitMs), 50, resolveStockfishMaxMoveTimeMs(input.difficulty))
           : resolveDefaultMoveTimeMs(input.difficulty);
         const bestMoveLine = await this.sendAndWait(
           `go movetime ${moveTimeMs}`,

@@ -2,7 +2,9 @@
 
 **Closed with Windows Chrome measurements only.** The project owner
 excluded phone testing from Phase 15. Mobile performance remains unmeasured.
-The default engine stays unchanged.
+The measurements initially recommended keeping the independent kernel
+opt-in. The project owner then decided to enable it by default; see
+[Decision](#decision) and [Rollout decision](#rollout-decision).
 
 ## Windows Chrome reference
 
@@ -46,10 +48,24 @@ the soft budget up to three times that budget.
 
 ## Decision
 
-Keep the independent kernel opt-in. On Hard it took 7.8 s longer at ply 40
+Initial recommendation: keep the independent kernel opt-in. On Hard it took 7.8 s longer at ply 40
 and 10.3 s longer at ply 80 than the legacy engine. Both searches finished
 within the 30 s ceiling. The extra wait merits investigation before a
 default change, even though the independent kernel reached greater depth.
 
 All 32 recorded moves were legal in chess.js, with no reported fallback
 or visibility changes. The profiling worker omits rendering and UI handling.
+
+## Rollout decision
+
+The project owner chose to enable the independent kernel by default for
+the TS backend, overriding the recommendation above. Medium and Hard now
+use it; Easy keeps its move selection and Expert still uses Stockfish.
+Search budgets are unchanged.
+
+- Accepted cost: Hard waits about 8 to 10 s longer in the two measured
+  positions (one sample per cell), in exchange for deeper search.
+- Rollback: `?aiKernel=default` selects the legacy search and the browser
+  remembers it; `?aiKernel=independent` switches back. The worker still
+  falls back automatically if the kernel fails.
+- Still unverified: mobile performance and tail latency.
