@@ -1,5 +1,5 @@
 import { Chess, Move } from 'chess.js';
-import { TS_DEPTH_COMPLETION_FACTOR, TS_MIN_DEPTH_GRACE_MS, TS_SEARCH_TIME_MS } from './aiWorkerPolicy';
+import { TS_DEPTH_COMPLETION_FACTOR, TS_MIN_DEPTH_GRACE_MS, TS_SEARCH_TIME_MS, isStockfishDifficulty } from './aiWorkerPolicy';
 import { evaluateBoard, getGamePhase } from './chess-ai/chessAIEvaluation';
 import { commitSearchDiagnostics, resetSearchCounters, searchState } from './chess-ai/chessAISearchDiagnostics';
 import { DEFAULT_AI_TUNING, type AiStyle, type AiTuning } from './chess-ai/chessAITuning';
@@ -213,7 +213,7 @@ export const pickMoveFromTopBand = <M = AiMove>(
   random: () => number = Math.random,
 ): M => {
   scoredMoves.sort((a, b) => b.score - a.score);
-  if (difficulty === 'expert' || difficulty === 'wcd') {
+  if (isStockfishDifficulty(difficulty)) {
     return scoredMoves[0].move;
   }
 

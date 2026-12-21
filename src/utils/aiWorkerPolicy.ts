@@ -1,19 +1,44 @@
 export type AiWorkerBackend = 'ts' | 'stockfish-wasm';
 
-/** Difficulties played by Stockfish at full strength: Expert and World Champion (WCD). */
-export const isStockfishDifficulty = (difficulty: string): boolean =>
-  difficulty === 'expert' || difficulty === 'wcd';
+export interface StockfishLevel {
+  /** Think time per move when the player has not changed it. */
+  defaultMoveTimeMs: number;
+  /** Longest think time the player may request. */
+  maxMoveTimeMs: number;
+  /** False pins Stockfish's skill level at 20 (full strength); only think time changes. */
+  skillAdjustable: boolean;
+}
 
-/** Default Stockfish think time; WCD thinks longer, which is what makes it stronger than Expert. */
-export const STOCKFISH_DEFAULT_MOVE_TIME_MS = 3_200;
-export const STOCKFISH_WCD_MOVE_TIME_MS = 15_000;
-/** Longest think time a player may request; WCD may think three times longer than Expert. */
-export const STOCKFISH_MAX_MOVE_TIME_MS = 20_000;
-export const STOCKFISH_WCD_MAX_MOVE_TIME_MS = 60_000;
+/**
+ * The difficulties played by Stockfish, weakest first. They share one engine
+ * at full strength, so a longer think time is what makes each level stronger.
+ * Add a level here and in the lobby, saved games, worker validation and
+ * translations; no other code compares against a single difficulty.
+ */
+export const STOCKFISH_LEVELS: Readonly<Record<string, StockfishLevel>> = {
+  expert: { defaultMoveTimeMs: 3_200, maxMoveTimeMs: 20_000, skillAdjustable: true },
+  grandmaster: { defaultMoveTimeMs: 8_000, maxMoveTimeMs: 30_000, skillAdjustable: false },
+  wcd: { defaultMoveTimeMs: 15_000, maxMoveTimeMs: 60_000, skillAdjustable: false },
+};
+
+// Own-property lookup: 'constructor' and '__proto__' are not difficulties.
+const getStockfishLevel = (difficulty: string): StockfishLevel | undefined =>
+  Object.prototype.hasOwnProperty.call(STOCKFISH_LEVELS, difficulty) ? STOCKFISH_LEVELS[difficulty] : undefined;
+
+export const isStockfishDifficulty = (difficulty: string): boolean => getStockfishLevel(difficulty) !== undefined;
+export const isStockfishSkillAdjustable = (difficulty: string): boolean =>
+  getStockfishLevel(difficulty)?.skillAdjustable !== false;
+// Other difficulties (Stockfish fallbacks, unknown names) get the Expert budget.
 export const resolveStockfishMaxMoveTimeMs = (difficulty: string): number =>
-  difficulty === 'wcd' ? STOCKFISH_WCD_MAX_MOVE_TIME_MS : STOCKFISH_MAX_MOVE_TIME_MS;
+  (getStockfishLevel(difficulty) ?? STOCKFISH_LEVELS.expert).maxMoveTimeMs;
 export const resolveStockfishDefaultMoveTimeMs = (difficulty: string): number =>
-  difficulty === 'wcd' ? STOCKFISH_WCD_MOVE_TIME_MS : STOCKFISH_DEFAULT_MOVE_TIME_MS;
+  (getStockfishLevel(difficulty) ?? STOCKFISH_LEVELS.expert).defaultMoveTimeMs;
+
+/** localStorage key of a difficulty's think-time setting; Expert keeps the original key. */
+export const resolveStockfishMoveTimeStorageKey = (difficulty: string): string =>
+  difficulty === 'expert' || !isStockfishDifficulty(difficulty)
+    ? 'single-player-stockfish-movetime'
+    : `single-player-stockfish-movetime-${difficulty}`;
 
 export function resolveAiWorkerCount(
   backend: AiWorkerBackend,
@@ -57,7 +82,8 @@ export const TS_SEARCH_TIME_MS: Readonly<Record<string, number>> = {
   medium: 3_000,
   hard: 10_000,
   expert: 3_000,
-  wcd: STOCKFISH_WCD_MOVE_TIME_MS,
+  grandmaster: STOCKFISH_LEVELS.grandmaster.defaultMoveTimeMs,
+  wcd: STOCKFISH_LEVELS.wcd.defaultMoveTimeMs,
 };
 
 /**

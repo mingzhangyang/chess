@@ -105,7 +105,7 @@ test('malformed or unknown saved entries are ignored', () => {
     'not json',
     null,
     { ...valid, version: 2 },
-    { ...valid, difficulty: 'grandmaster' },
+    { ...valid, difficulty: 'legend' },
     { ...valid, playerColor: 'red' },
     { ...valid, moves: 'e4 e5' },
     { ...valid, moves: [] },
