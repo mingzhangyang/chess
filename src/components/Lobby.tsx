@@ -3,11 +3,23 @@ import { ChevronDown, History, Play, User, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
 import { createRoomId, isValidRoomId } from '../utils/roomId';
-import type { SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
+import { getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
+import {
+  FAMOUS_POSITIONS,
+  FAMOUS_POSITION_CATEGORIES,
+  getFamousPosition,
+  type FamousPosition,
+} from '../data/famousPositions';
+
+/** A famous position to practice from, and the side the player takes. */
+export interface SinglePlayerStart {
+  position: FamousPosition;
+  playerColor: 'w' | 'b';
+}
 
 interface LobbyProps {
   onJoinMultiplayer: (roomId: string, userName: string) => void;
-  onJoinSinglePlayer: (difficulty: string) => void;
+  onJoinSinglePlayer: (difficulty: string, start?: SinglePlayerStart) => void;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
@@ -28,6 +40,8 @@ export default function Lobby({
   const [userName, setUserName] = useState('');
   const [roomId, setRoomId] = useState('');
   const [difficulty, setDifficulty] = useState('easy');
+  const [positionId, setPositionId] = useState('');
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleJoinMulti = (e: React.FormEvent) => {
@@ -46,9 +60,19 @@ export default function Lobby({
     onJoinMultiplayer(finalRoomId, normalizedName);
   };
 
+  const selectedPosition = getFamousPosition(positionId);
+  const savedPosition = savedGame ? getFamousPosition(savedGame.positionId) : undefined;
+
+  const handlePositionChange = (id: string) => {
+    setPositionId(id);
+    const position = getFamousPosition(id);
+    // Default to the side the position is set up for; the player may switch.
+    if (position) setPlayerColor(position.playerColor);
+  };
+
   const handleJoinSingle = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinSinglePlayer(difficulty);
+    onJoinSinglePlayer(difficulty, selectedPosition ? { position: selectedPosition, playerColor } : undefined);
   };
 
   return (
@@ -156,6 +180,65 @@ export default function Lobby({
         ) : (
           <form onSubmit={handleJoinSingle} className="enter-fade enter-delay-2 space-y-6">
             <div>
+              <label htmlFor="famous-position" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+                {t('famous.title')}
+              </label>
+              <div className="relative">
+                <select
+                  id="famous-position"
+                  value={positionId}
+                  onChange={(e) => handlePositionChange(e.target.value)}
+                  className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
+                >
+                  <option value="">{t('famous.standardGame')}</option>
+                  {FAMOUS_POSITION_CATEGORIES.map((category) => (
+                    <optgroup key={category} label={t(`famous.category.${category}`)}>
+                      {FAMOUS_POSITIONS.filter((position) => position.category === category).map((position) => (
+                        <option key={position.id} value={position.id}>{position.name[language]}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                />
+              </div>
+              {selectedPosition && (
+                <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">
+                  <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
+                  {selectedPosition.goal[language]}
+                </p>
+              )}
+            </div>
+
+            {selectedPosition && (
+              <div role="group" aria-labelledby="famous-play-as">
+                <span id="famous-play-as" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+                  {t('famous.playAs')}
+                </span>
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--accent-soft)] p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPlayerColor('w')}
+                    aria-pressed={playerColor === 'w'}
+                    className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${playerColor === 'w' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+                  >
+                    {t('common.white')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlayerColor('b')}
+                    aria-pressed={playerColor === 'b'}
+                    className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${playerColor === 'b' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+                  >
+                    {t('common.black')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
               <label htmlFor="difficulty" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
                 {t('lobby.difficulty')}
               </label>
@@ -188,9 +271,10 @@ export default function Lobby({
                 <span className="flex flex-col items-start text-left leading-tight">
                   <span className="font-semibold">{t('lobby.resumeGame')}</span>
                   <span className="text-xs opacity-85">
-                    {t('lobby.resumeGameDetail', {
+                    {t(savedPosition ? 'famous.resumeDetail' : 'lobby.resumeGameDetail', {
                       difficulty: t(`difficulty.${savedGame.difficulty}`),
-                      moveNumber: Math.floor(savedGame.moves.length / 2) + 1,
+                      moveNumber: getSavedGameMoveNumber(savedGame),
+                      position: savedPosition?.name[language] ?? '',
                     })}
                   </span>
                 </span>

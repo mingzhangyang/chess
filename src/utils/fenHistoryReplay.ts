@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { MAX_FEN_HISTORY } from '../../shared/realtimeProtocol';
+import { getFenMoveCounter } from './gameStartFen';
 
 export interface FenReplayCache {
   fens: string[];
@@ -30,14 +31,7 @@ function startsWith(values: readonly string[], prefix: readonly string[]): boole
   return true;
 }
 
-function headerFrom(fen: string | undefined): Pick<ReplayedHistory, 'firstMoveNumber' | 'startsWithBlack'> {
-  const parts = fen?.split(' ') ?? [];
-  const fullmove = Number(parts[5]);
-  return {
-    firstMoveNumber: Number.isInteger(fullmove) && fullmove > 0 ? fullmove : 1,
-    startsWithBlack: parts[1] === 'b',
-  };
-}
+const headerFrom = getFenMoveCounter;
 
 function changedMove(beforeFen: string, afterFen: string): { from: string; to: string; promotion?: string } | null {
   const expand = (fen: string): string[] | null => {

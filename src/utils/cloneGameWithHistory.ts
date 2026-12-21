@@ -1,7 +1,8 @@
 import { Chess } from 'chess.js';
+import { getGameStartFen } from './gameStartFen';
 
 export const cloneGameWithHistory = (sourceGame: Chess): Chess => {
-  const clone = new Chess();
+  const clone = new Chess(getGameStartFen(sourceGame));
   const moves = sourceGame.history();
 
   try {

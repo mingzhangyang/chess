@@ -28,6 +28,8 @@ import {
 } from '../utils/singlePlayerSavedGame';
 import { restoreSavedSinglePlayerGame } from '../utils/restoreSinglePlayerGame';
 import { formatThinkTimeSeconds, getSettingLevel } from '../utils/aiSettingsDisplay';
+import { getFamousPosition, type FamousPosition } from '../data/famousPositions';
+import { getFenMoveCounter } from '../utils/gameStartFen';
 
 const OPENING_VARIETY_STORAGE_KEY = 'single-player-opening-variety';
 const ANTI_SHUFFLE_STORAGE_KEY = 'single-player-anti-shuffle';
@@ -61,6 +63,10 @@ interface SinglePlayerRoomProps {
   difficulty: string;
   /** A previously saved game to continue instead of a fresh board. */
   savedGame?: SavedSinglePlayerGame | null;
+  /** A famous position to start from instead of the standard board. */
+  position?: FamousPosition | null;
+  /** The side to play in a new game; defaults to White. */
+  initialPlayerColor?: 'w' | 'b';
   onLeave: () => void;
   isDark: boolean;
   isSoundEnabled: boolean;
@@ -71,16 +77,23 @@ interface SinglePlayerRoomProps {
 export default function SinglePlayerRoom({
   difficulty,
   savedGame = null,
+  position: startPosition = null,
+  initialPlayerColor,
   onLeave,
   isDark,
   isSoundEnabled,
   onToggleTheme,
   onToggleSound,
 }: SinglePlayerRoomProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [restoredGame] = useState(() => (savedGame ? restoreSavedSinglePlayerGame(savedGame) : null));
-  const [game, setGame] = useState(() => restoredGame?.game ?? new Chess());
-  const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? 'w');
+  // A saved game remembers where it began; a new one begins from the chosen position, if any.
+  const [{ position, startFen }] = useState(() => (restoredGame && savedGame
+    ? { position: getFamousPosition(savedGame.positionId), startFen: savedGame.startFen }
+    : { position: startPosition ?? undefined, startFen: startPosition?.fen }));
+  const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(startFen);
+  const [game, setGame] = useState(() => restoredGame?.game ?? new Chess(startFen));
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(restoredGame?.lastMove ?? null);
   const [canUndo, setCanUndo] = useState(() => (restoredGame?.game.history().length ?? 0) >= 2);
@@ -192,8 +205,8 @@ export default function SinglePlayerRoom({
   }, [isDesktopLayout, showControls]);
 
   const persistGame = useCallback((nextGame: Chess, color: 'w' | 'b') => {
-    persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color);
-  }, [difficulty]);
+    persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id);
+  }, [difficulty, position]);
 
   const applyGameState = useCallback((nextGame: Chess, nextLastMove: LastMove | null) => {
     setGame(nextGame);
@@ -376,12 +389,12 @@ export default function SinglePlayerRoom({
       window.clearTimeout(resetFeedbackTimerRef.current);
     }
     resetFeedbackTimerRef.current = window.setTimeout(() => setResetPulse(false), 260);
-    applyGameState(new Chess(), null);
+    applyGameState(new Chess(startFen), null);
     setMoveFrom(null);
     setPendingPromotion(null);
     clearInvalidMoveHighlight();
     setIsResultModalOpen(false);
-  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight]);
+  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, startFen]);
 
   const confirmResetGame = useCallback(() => {
     // A visible mobile restart action must never silently discard a saved game.
@@ -521,6 +534,18 @@ export default function SinglePlayerRoom({
           </div>
 
           <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
+            {position && (
+              <section aria-label={position.name[language]} className="surface-panel w-full rounded-lg px-3 py-3 text-sm">
+                <h2 className="font-semibold text-[var(--text-primary)]">{position.name[language]}</h2>
+                <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+                  <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
+                  {position.goal[language]}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {t('famous.sourceLabel')}: {position.source}
+                </p>
+              </section>
+            )}
             <div className="surface-panel flex w-full flex-col gap-2 rounded-lg px-3 py-2 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-muted)]">{t('single.difficulty')}</span>
@@ -664,7 +689,9 @@ export default function SinglePlayerRoom({
           </div>
         </header>
 
-        <div className="hidden px-4 pb-2 md:block"><MoveHistory moves={moveHistory} /></div>
+        <div className="hidden px-4 pb-2 md:block">
+          <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
+        </div>
         <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
           <div role="status" aria-live="polite" className={`relative flex min-h-10 w-full items-center justify-center gap-3 overflow-hidden rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
             <div className={`h-3 w-3 rounded-full ${game.turn() === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
@@ -741,7 +768,13 @@ export default function SinglePlayerRoom({
         thinking={showAiThinking}
       />
 
-      <MoveHistory moves={moveHistory} compact />
+      {position && (
+        <p className="mx-2 mt-1 shrink-0 rounded-lg bg-[var(--panel-strong)]/70 px-3 py-1.5 text-xs leading-snug md:hidden">
+          <strong className="font-semibold">{position.name[language]}</strong> — {position.goal[language]}
+        </p>
+      )}
+
+      <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
 
       <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
         <div ref={boardViewportRef} className="flex h-full w-full min-h-0 min-w-0 items-center justify-center">
