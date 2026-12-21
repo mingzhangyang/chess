@@ -1,3 +1,4 @@
+import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
 import React, { useState } from 'react';
 import { ChevronDown, History, Play, User, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
@@ -86,9 +87,6 @@ export default function Lobby({
             height={84}
             className="mx-auto h-20 w-20 rounded-2xl border border-[var(--panel-border)] bg-[var(--panel-strong)] p-2 shadow-lg"
           />
-          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[var(--panel-border)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
-            {t('lobby.liveMatchmaking')}
-          </div>
           <h1 className="title-serif text-4xl font-bold sm:text-5xl">{t('lobby.title')}</h1>
           <p className="mx-auto max-w-md text-sm text-[var(--text-muted)] sm:text-base">
             {t('lobby.subtitle')}
@@ -245,6 +243,7 @@ export default function Lobby({
               <div className="relative">
                 <select
                   id="difficulty"
+                  aria-describedby="difficulty-help"
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value)}
                   className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
@@ -261,6 +260,13 @@ export default function Lobby({
                   className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
                 />
               </div>
+              <p id="difficulty-help" className="mt-2 text-sm text-[var(--text-muted)]">
+                {isStockfishDifficulty(difficulty)
+                  ? <>{t(isStockfishSkillAdjustable(difficulty) ? 'lobby.difficultyHelp.expert' : 'lobby.difficultyHelp.full')} · {t('lobby.difficultyHelp.time', {
+                      seconds: (resolveStockfishDefaultMoveTimeMs(difficulty) / 1000).toLocaleString(language),
+                    })}</>
+                  : t(`lobby.difficultyHelp.${difficulty}`)}
+              </p>
             </div>
 
             {savedGame && onResumeSinglePlayer && (

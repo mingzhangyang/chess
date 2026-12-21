@@ -1,3 +1,4 @@
+import { adjacentSquare } from '../utils/boardNavigation';
 import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { ChessboardOptions, SquareHandlerArgs } from 'react-chessboard';
@@ -19,6 +20,26 @@ const PIECE_NAMES = {
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
 
+  const [activeSquare, setActiveSquare] = React.useState(options.boardOrientation === 'black' ? 'e7' : 'e2');
+  const region = React.useRef<HTMLDivElement>(null);
+
+  // react-chessboard mounts a focusable drag handle inside each occupied
+  // square, including after moves. The square already handles keyboard input.
+  React.useLayoutEffect(() => {
+    const board = region.current;
+    if (!board) return;
+    const hideDragHandles = () => {
+      board.querySelectorAll<HTMLElement>('[data-board-cell] [tabindex="0"]').forEach(handle => {
+        handle.removeAttribute('tabindex');
+        handle.setAttribute('aria-hidden', 'true');
+      });
+    };
+    hideDragHandles();
+    const observer = new MutationObserver(hideDragHandles);
+    observer.observe(board, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
   const squareRenderer = useCallback(({ piece, square, children }: SquareHandlerArgs & { children?: React.ReactNode }) => {
     const pieceType = piece?.pieceType.slice(1).toLowerCase() as keyof typeof PIECE_NAMES | undefined;
     const pieceColor = piece?.pieceType.startsWith('w') ? t('common.white') : t('common.black');
@@ -28,6 +49,12 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       : t('game.boardSquare', { square });
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = adjacentSquare(square, event.key, options.boardOrientation);
+      if (target) {
+        event.preventDefault();
+        region.current?.querySelector<HTMLElement>(`[data-board-cell="${target}"]`)?.focus();
+        return;
+      }
       if (event.key !== 'Enter' && event.key !== ' ') {
         return;
       }
@@ -38,7 +65,9 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     return (
       <div
         role="button"
-        tabIndex={0}
+        data-board-cell={square}
+        tabIndex={square === activeSquare ? 0 : -1}
+        onFocus={() => setActiveSquare(square)}
         aria-label={ariaLabel}
         aria-roledescription={t('game.boardSquareRole')}
         onKeyDown={handleKeyDown}
@@ -48,7 +77,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         {children}
       </div>
     );
-  }, [options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, options.boardOrientation, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo(() => ({
     ...options,
@@ -56,7 +85,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
   }), [options, squareRenderer]);
 
   return (
-    <div role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full">
+    <div ref={region} role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full">
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}
       </p>

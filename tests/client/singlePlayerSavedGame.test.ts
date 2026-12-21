@@ -258,3 +258,14 @@ test('storage failures never break gameplay', () => {
   assert.doesNotThrow(() => persistSinglePlayerGame(throwing, play(['e4']), 'easy', 'w'));
   assert.doesNotThrow(() => persistSinglePlayerGame(null, play(['e4']), 'easy', 'w'));
 });
+
+test('only a successful save of a resumable game warrants a saved message', () => {
+  const game = new Chess();
+  const storage = new MemoryStorage();
+  const save = () => persistSinglePlayerGame(storage, game, 'easy', 'w');
+  assert.equal(save(), false);
+  game.move('e4');
+  assert.equal(save(), true);
+  storage.setItem = () => { throw new Error('quota'); };
+  assert.equal(save(), false);
+});

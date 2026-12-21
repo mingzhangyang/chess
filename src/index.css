@@ -302,7 +302,7 @@ body {
   display: inline-block;
   min-width: 2.7rem;
   color: var(--text-muted);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-align: right;

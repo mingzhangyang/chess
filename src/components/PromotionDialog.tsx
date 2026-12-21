@@ -88,7 +88,7 @@ export function PromotionDialog({ isOpen, color, onSelect, onCancel }: Promotion
               aria-label={t(`game.promotion.${piece}`)}
             >
               <span aria-hidden="true">{PIECE_SYMBOLS[color][piece]}</span>
-              <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              <span className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 {t(`game.promotion.${piece}`)}
               </span>
             </button>

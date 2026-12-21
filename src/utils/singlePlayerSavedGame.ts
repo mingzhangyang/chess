@@ -47,13 +47,13 @@ export function persistSinglePlayerGame(
   playerColor: 'w' | 'b',
   now: number = Date.now(),
   positionId?: string,
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     const moves = game.history();
     if (moves.length === 0 || isGameOver(game)) {
       storage.removeItem(SINGLE_PLAYER_SAVED_GAME_KEY);
-      return;
+      return false;
     }
     const startFen = getGameStartFen(game);
     const saved: SavedSinglePlayerGame = {
@@ -66,8 +66,10 @@ export function persistSinglePlayerGame(
       ...(positionId === undefined ? {} : { positionId }),
     };
     storage.setItem(SINGLE_PLAYER_SAVED_GAME_KEY, JSON.stringify(saved));
+    return true;
   } catch {
     // Saving is a convenience; quota or privacy errors must not break play.
+    return false;
   }
 }
 

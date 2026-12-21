@@ -1,66 +1,28 @@
-# UI/UX Review
+# UI/UX review · lobby and chess rooms
 
-Scope: the lobby and single-player room (`src/components/Lobby.tsx`, `SinglePlayerRoom.tsx`, `AccessibleChessboard.tsx`, dialogs, `src/index.css`).
+Revised from PR #38. The lobby and single-player controls are the primary scope. The board is shared with online play.
 
-Method: static code review plus computed contrast ratios. The browser could not be driven during this review (Chrome DevTools connection failed with `Target closed`), so nothing below was checked on a rendered page. Items that need a visual check are listed separately at the end.
+## Entering a game
 
-## Issues to fix
+- Remove the “Live Matchmaking” badge. Online players create or join rooms by ID. The computer tab does not use a matchmaking queue.
+- Explain each difficulty beside the selector in all five languages. Easy through Hard describe practice goals. Expert allows strength adjustment. Grand Master and WCD use full Stockfish strength. Read default budgets from `aiWorkerPolicy.ts` (currently 3.2, 8 and 15 seconds respectively). Actual time varies with settings and engine availability.
+- Start with the mobile drawer closed. A close animation on first render can briefly expose the panel even with a closed initial state. Move focus to Close only after opening the drawer and back to Menu after dismissal. Allow long opponent names to wrap.
 
-### 1. Selected AI-style button is unreadable in dark mode
-`SinglePlayerRoom.tsx:585` pairs `bg-[var(--accent)]` with `text-white`. In dark mode `--accent` is `#2dd4bf`, so white text has a contrast ratio of **1.86:1** (WCAG AA needs 4.5:1). Light mode is fine (5.47:1).
+## Playing and navigating
 
-Fix: use the existing `button-accent` class, or `text-[var(--accent-contrast)]`.
+- Use the shared accent button for the selected AI style. White on the dark theme’s teal had only 1.86:1 contrast. Use the existing strong panel and soft accent tokens for other styles and advanced settings.
+- Keep one Tab stop across the whole board, including the drag handles injected by react-chessboard. Arrow keys follow the displayed orientation and stop at edges. Enter or Space selects a piece and then its destination. Tab leaves the board. Keep pointer dragging available.
+- While the computer is thinking, Undo cancels the outstanding request and retracts the player’s move. After a reply it retracts both plies. A computer opening alone cannot be undone. This uses the existing cancellation path. Forcing an immediate engine reply would require a separate contract for partial search results.
+- Keep elapsed time and promotion labels at least 0.75rem. Retain reduced motion, safe-area padding and the elapsed-time cue.
 
-### 2. Undefined CSS variables
-`--panel-bg-alt` and `--panel-bg-active` are referenced at `SinglePlayerRoom.tsx:586` and `:594` but defined nowhere (`index.css`, `index.html`). Unselected AI-style buttons and the "Advanced settings" panel therefore get no background, and the hover state does nothing.
+## Reset and exit
 
-Fix: define both variables for light and dark themes, or switch to existing tokens such as `--panel-strong` and `--accent-soft`.
+- Reset with moves in history opens the shared dialog with Cancel focused. Escape preserves the game. Confirm returns to the starting position, including practice positions. An empty history needs no confirmation.
+- Leave remains a single action. Show a local resume note after restoring or successfully writing an ongoing game. Suppress it after a failed write, a reset or game completion. Storage can be unavailable and the lobby has only one save slot.
 
-### 3. The board has 64 tab stops and no arrow-key navigation
-`AccessibleChessboard.tsx` gives every square `role="button"` and `tabIndex={0}`. A keyboard user needs up to 64 Tab presses to cross the board.
+## Regression checks
 
-Fix: roving tabindex (one focusable square, arrow keys move between squares), and update the screen-reader instructions (`game.boardInstructions`) to match. This is a larger change and should be its own PR.
-
-## Improvements
-
-### 4. Reset uses the native `window.confirm`
-`SinglePlayerRoom.tsx:416`. It looks different from the app's own dialogs (result, promotion, `RoomActionDialog`) and behaves poorly in some mobile browsers and installed PWAs. Replace with `RoomActionDialog`.
-
-### 5. "Leave game" has no confirmation
-The button is styled as destructive, but the game is auto-saved and can be resumed from the lobby. Users may not know that. Add a short note such as "Your game is saved" or a confirmation.
-
-### 6. "Live Matchmaking" badge is misleading
-`Lobby.tsx` shows the `lobby.liveMatchmaking` badge on both tabs. Multiplayer is join-by-room-ID; there is no matchmaking, and the badge is irrelevant on the vs-computer tab. Use neutral copy or show it only on the online tab. (Product decision: confirm whether matchmaking is intended.)
-
-### 7. Difficulty levels are not explained
-The lobby dropdown lists Easy through WCD by name only. Add a one-line description (strength, think time) under the select so new players can tell Expert, Grand Master and WCD apart.
-
-### 8. No way to interact while the AI is thinking
-At high difficulty the AI can think for a long time. Undo is disabled meanwhile and there is no "move now" or cancel control. Consider a "play now" button for the Stockfish levels.
-
-### 9. Very small text
-The elapsed-time label is 0.7rem (about 11px) and the promotion dialog's piece names are 10px. Raise both to at least 12px, especially the promotion labels, which are tap targets on touch screens.
-
-## Needs a visual check
-
-These could not be verified without a browser:
-
-- On narrow screens `showControls` starts as `true` and only becomes `false` in a `useEffect` (`SinglePlayerRoom.tsx`, the `matchMedia` effect). The controls drawer may flash open with its pop-in animation on first paint.
-- The same effect focuses the "Menu" button on mount on mobile, which may move focus or scroll unexpectedly.
-- The new opponent label ("Playing as White · Opponent: <name>") with the longest names at narrow widths.
-
-## What already works well
-
-- Dialogs trap focus, restore it on close, and close on Esc.
-- `prefers-reduced-motion` is honored.
-- Touch inputs stay at 16px, avoiding iOS focus zoom.
-- The mobile action bar accounts for safe-area insets.
-- The AI "thinking" cue is understated and does not pretend to be a progress bar.
-- Contrast is otherwise adequate: muted text is 5.67:1 (light) and 6.66:1 (dark) on the panel background, and the light-theme accent button is 5.47:1.
-
-## Suggested order
-
-1. Fix #1 and #2 (small, clear bugs, test-first).
-2. #4, #5, #6, #7, #9 (small polish).
-3. #3 as a separate accessibility PR.
-4. #8 if long think times prove annoying in practice.
+1. At 320 px, enter a game with CoffeeAndCastling. Check initial focus, drawer bounds, long names and the save note.
+2. Check one board Tab stop before and after moves, both orientations, keyboard selection and pointer dragging.
+3. Undo before the first reply, play again, cancel a reset with Escape and confirm a second reset. Verify no stale reply lands.
+4. Check the six difficulty descriptions, selected styles in both themes and each locale. Verify promotion labels on a touch device and board announcements with a screen reader.

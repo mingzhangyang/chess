@@ -1,3 +1,4 @@
+import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square, type Move } from 'chess.js';
 import { LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
@@ -104,9 +105,11 @@ export default function SinglePlayerRoom({
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(restoredGame?.lastMove ?? null);
-  const [canUndo, setCanUndo] = useState(() => (restoredGame?.game.history().length ?? 0) >= 2);
+  const [saved, setSaved] = useState(!!restoredGame);
+  const [resetRequested, setResetRequested] = useState(false);
   const playerColorRef = useRef(playerColor);
-  const [showControls, setShowControls] = useState(true);
+  const [showControls, setShowControls] = useState(false);
+  const drawerOpened = useRef(false);
   const [resetPulse, setResetPulse] = useState(false);
   const [openingVariety, setOpeningVariety] = useState(() =>
     readStoredSliderValue(OPENING_VARIETY_STORAGE_KEY, 70, 0, 100),
@@ -209,21 +212,22 @@ export default function SinglePlayerRoom({
     }
     if (!isDesktopLayout) {
       if (showControls) {
+        drawerOpened.current = true;
         controlsCloseButtonRef.current?.focus();
-      } else {
+      } else if (drawerOpened.current) {
+        drawerOpened.current = false;
         controlsToggleButtonRef.current?.focus();
       }
     }
   }, [isDesktopLayout, showControls]);
 
   const persistGame = useCallback((nextGame: Chess, color: 'w' | 'b') => {
-    persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id);
+    setSaved(persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id));
   }, [difficulty, position]);
 
   const applyGameState = useCallback((nextGame: Chess, nextLastMove: LastMove | null) => {
     setGame(nextGame);
     setLastMove(nextLastMove);
-    setCanUndo(nextGame.history().length >= 2);
     persistGame(nextGame, playerColorRef.current);
 
     if (isGameOver(nextGame)) {
@@ -413,28 +417,35 @@ export default function SinglePlayerRoom({
 
   const confirmResetGame = useCallback(() => {
     // A visible mobile restart action must never silently discard a saved game.
-    if (game.history().length > 0 && !window.confirm(t('single.confirmReset'))) return;
-    resetGame();
-  }, [game, resetGame, t]);
+    if (game.history().length > 0) setResetRequested(true);
+    else resetGame();
+  }, [game, resetGame]);
+
+  const respondToReset = useCallback((accept: boolean) => {
+    setResetRequested(false);
+    if (accept) resetGame();
+  }, [resetGame]);
+
+  // Before the reply arrives only the player's move needs to be undone.
+  const undoCount = game.turn() === playerColor ? 2 : 1;
+  const moveHistory = useMemo(() => game.history(), [game]);
+  const canUndo = moveHistory.length >= undoCount;
 
   const undoMove = useCallback(() => {
-    if (isThinking) return;
+    if (!canUndo) return;
 
     const gameCopy = cloneGameWithHistory(game);
 
-    if (gameCopy.history().length < 2) {
-      return;
-    }
     cancelComputerMove();
     gameCopy.undo();
-    gameCopy.undo();
+    if (undoCount === 2) gameCopy.undo();
 
     applyGameState(gameCopy, null);
     setMoveFrom(null);
     setPendingPromotion(null);
     clearInvalidMoveHighlight();
     setShowControls(false);
-  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, isThinking, setShowControls]);
+  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, setShowControls]);
 
   // The application's draw rules (gameResult.ts) also catch repetitions that
   // chess.js alone misses, so they decide when the game is over.
@@ -465,7 +476,6 @@ export default function SinglePlayerRoom({
     lightSquareStyle: LIGHT_SQUARE_STYLE,
     squareStyles: currentSquareStyles,
   }), [currentSquareStyles, game, onDrop, onSquareClick, playerColor]);
-  const moveHistory = useMemo(() => game.history(), [game]);
   const boardViewportRef = useRef<HTMLDivElement>(null);
   const boardSize = useMaxSquareSize(boardViewportRef);
 
@@ -495,7 +505,7 @@ export default function SinglePlayerRoom({
               label: t('single.undo'),
               ariaLabel: t('single.undoMove'),
               onClick: undoMove,
-              disabled: isThinking || !canUndo,
+              disabled: !canUndo,
             },
             {
               key: 'restart',
@@ -528,7 +538,7 @@ export default function SinglePlayerRoom({
       <div
         ref={controlsPanelRef}
         aria-hidden={!showControls && !isDesktopLayout}
-        className={`surface-panel-strong enter-fade-up fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'mobile-drawer-closed translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
+        className={`surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
       >
         <header className="flex flex-col items-center justify-between gap-3 px-4 py-3 md:items-stretch md:p-5">
           <div className="flex items-center justify-between w-full">
@@ -582,8 +592,8 @@ export default function SinglePlayerRoom({
                           onClick={() => setAiStyle(style)}
                           aria-pressed={aiStyle === style}
                           className={`flex min-h-11 min-w-0 items-center justify-center rounded-md px-2 py-2 text-sm leading-tight font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${aiStyle === style
-                            ? 'bg-[var(--accent)] text-white shadow-sm'
-                            : 'bg-[var(--panel-bg-alt)] text-[var(--text-muted)] hover:bg-[var(--panel-bg-active)]'
+                            ? 'button-accent shadow-sm'
+                            : 'bg-[var(--panel-strong)] text-[var(--text-muted)] hover:bg-[var(--accent-soft)]'
                             }`}
                         >
                           {t(`aiStyle.${style}`)}
@@ -591,7 +601,7 @@ export default function SinglePlayerRoom({
                       ))}
                     </div>
                   </div>
-                  <details className="group rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg-alt)]">
+                  <details className="group rounded-lg border border-[var(--panel-border)] bg-[var(--panel-strong)]">
                     <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] [&::-webkit-details-marker]:hidden">
                       {t('single.advancedSettings')}
                       <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
@@ -730,7 +740,7 @@ export default function SinglePlayerRoom({
             </div>
           )}
           <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
-            <div className="py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
+            <div className="min-w-0 [overflow-wrap:anywhere] py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
               {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
               <span aria-hidden="true"> · </span>
               {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentName}</strong>
@@ -749,7 +759,7 @@ export default function SinglePlayerRoom({
               <button
                 type="button"
                 onClick={undoMove}
-                disabled={isThinking || !canUndo}
+                disabled={!canUndo}
                 className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
                 title={t('single.undoMove')}
                 aria-label={t('single.undoMove')}
@@ -767,6 +777,7 @@ export default function SinglePlayerRoom({
               {t('single.resetGame')}
             </button>
           </div>
+          {saved && <p className="text-center text-xs text-[var(--text-muted)]">{t('single.savedLocally')}</p>}
           <button
             type="button"
             onClick={onLeave}
@@ -808,8 +819,9 @@ export default function SinglePlayerRoom({
         </div>
       </div>
 
+      {resetRequested && <RoomActionDialog action="localReset" onRespond={respondToReset} />}
       <GameResultModal
-        isOpen={isResultModalOpen}
+        isOpen={isResultModalOpen && !resetRequested}
         onClose={closeResultModal}
         onRestart={resetGame}
         title={modalData.title}
