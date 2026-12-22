@@ -26,6 +26,7 @@ test('mobile quick action bar renders three accessible, touch-sized controls', (
   assert.match(html, /aria-label="Undo move"[^>]*disabled=""/);
   assert.match(html, /aria-label="Chat"/);
   assert.match(html, /aria-label="Menu"/);
+  assert.match(html, /mobile-quick-actions/);
   assert.match(html, /min-h-12/);
   assert.match(html, /safe-area-inset-bottom/);
 });
@@ -57,7 +58,8 @@ test('first-stage quick actions keep the AI hint feature out of scope', () => {
   const multi = readFileSync(path.resolve(process.cwd(), 'src/components/GameRoom.tsx'), 'utf8');
   const bar = readFileSync(path.resolve(process.cwd(), 'src/components/MobileQuickActionBar.tsx'), 'utf8');
   assert.match(single, /key: 'restart'[\s\S]*?onClick: confirmResetGame/);
-  assert.match(single, /game\.history\(\)\.length > 0 && !window\.confirm/);
+  assert.match(single, /game.history\(\).length > 0.*setResetRequested/);
+  assert.doesNotMatch(single, /window\.confirm|--panel-bg-alt|--panel-bg-active|isThinking \|\| !canUndo/);
   assert.match(multi, /key: 'undo'[\s\S]*?ariaLabel: t\('game\.requestUndo'\)[\s\S]*?onClick: requestUndo/);
   assert.match(multi, /!isAnyMobileDrawerOpen && \(/);
   assert.doesNotMatch(single + multi + bar, /key: 'hint'/);
@@ -80,4 +82,16 @@ test('quick action bar fits the existing board clearance without increasing boar
   }
   assert.match(bar, /min-h-12/);
   assert.match(bar, /pt-2 pb-\[calc\(0\.5rem\+env\(safe-area-inset-bottom\)\)\]/);
+});
+
+test('difficulty help, save status and board instructions are localized', () => {
+  for (const locale of ['en', 'zh', 'fr', 'es', 'ja'] as const) {
+    for (const key of ['single.savedLocally', 'game.boardInstructions',
+      ...['easy', 'medium', 'hard', 'preset', 'custom'].map(level => 'lobby.difficultyHelp.' + level)]) {
+      const text = translate(locale, key, { seconds: 15 });
+      assert.notEqual(text, key);
+      if (locale !== 'en') assert.notEqual(text, translate('en', key, { seconds: 15 }));
+      if (key.endsWith('.preset')) assert.match(text, /15/);
+    }
+  }
 });

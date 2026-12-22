@@ -54,10 +54,9 @@ test('enable-media prompt is compact enough for the capped mobile preview', () =
 
 test('landscape board sizing stays flexible in the md row layout', () => {
   const css = readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
-  assert.match(
-    css,
-    /@media \(orientation: landscape\) and \(max-height: 500px\) and \(pointer: coarse\) and \(min-width: 768px\) \{\s*\.portrait-app-content \.landscape-scroll-board \{ flex: 1 1 0%; min-width: 0; \}\s*\}/,
-  );
+  assert.match(css, /\.portrait-app-content \.landscape-scroll-board \{[^}]*min-width: 0;/);
+  assert.match(css, /and \(width < 48rem\) \{[\s\S]*?\.portrait-app-content \.landscape-scroll-board \{\s*position: absolute;/);
+  assert.doesNotMatch(css, /\.portrait-app-content > \.h-dvh \{ height: auto;/);
 });
 
 test('every button-* style class used by components is defined in index.css', () => {

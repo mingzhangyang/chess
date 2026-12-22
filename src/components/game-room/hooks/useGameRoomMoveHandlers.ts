@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Chess, Square } from 'chess.js';
 import type React from 'react';
+import { vibrateOnMove } from '../../../utils/moveHaptics';
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { RealtimeClient } from '../../../utils/realtimeClient';
 import type { LastMove } from '../../../utils/moveHighlights';
@@ -95,6 +96,7 @@ export function useGameRoomMoveHandlers({
       };
       playMoveSound(getMoveSoundKind(newGame, move, fenHistory));
       socket.emit('chess-move', { requestId, fen: newGame.fen() } satisfies MoveRequestPayload);
+      vibrateOnMove();
       return true;
     } catch {
       triggerInvalidMove(targetSquare);
@@ -157,7 +159,10 @@ export function useGameRoomMoveHandlers({
   }, [commitMove, game, isGameFinished, isLegalCandidate, moveFrom, myColor, pendingPromotion, setMoveFrom, setPendingPromotion, socket, triggerInvalidMove]);
 
   const onDrop = useCallback(({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
-    if (!targetSquare) return false;
+    if (!targetSquare) {
+      setMoveFrom(null);
+      return false;
+    }
     if (isGameFinished) return false;
     if (!socket || socket.connectionState !== 'connected') return false;
     if (game.turn() !== myColor) return false;

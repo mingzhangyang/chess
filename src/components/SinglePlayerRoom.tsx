@@ -1,3 +1,7 @@
+import { PremoveContext } from './PremoveButton';
+import { usePremove } from '../hooks/usePremove';
+import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
+import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square, type Move } from 'chess.js';
 import { LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
@@ -5,16 +9,20 @@ import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
 import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
 import { prepareSinglePlayerMove, type PreparedSinglePlayerMove } from '../utils/prepareSinglePlayerMove';
+import { vibrateOnMove } from '../utils/moveHaptics';
 import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
-import { useMaxSquareSize } from '../utils/useMaxSquareSize';
+import { useBoardFeedback } from '../hooks/useBoardFeedback';
+import { BoardStage } from './BoardStage';
+import { PgnExport } from './PgnExport';
+import { BoardAppearanceSettings } from './BoardAppearanceSettings';
+import { capturesFromMoves } from '../utils/boardPlayers';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
 import { DARK_SQUARE_STYLE, LIGHT_SQUARE_STYLE } from '../utils/boardStyles';
 import { MobileTurnStatus } from './MobileTurnStatus';
-import { AiThinkingActivity } from './AiThinkingIndicator';
 import { resolveHardCandidateCap } from '../utils/chess-ai/chessAITuning';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
-import { MoveHistory } from './MoveHistory';
-import type { LastMove } from '../utils/moveHighlights';
+import { MoveHistory, ReviewControls } from './MoveHistory';
+import { useGameReview } from '../hooks/useGameReview';
 import type { AiTuning, AiStyle } from '../utils/chessAI';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -36,13 +44,15 @@ import {
   isStockfishSkillAdjustable,
   resolveStockfishDefaultMoveTimeMs,
   resolveStockfishMaxMoveTimeMs,
-  resolveStockfishMoveTimeStorageKey,
+  resolveStockfishSkill,
+  resolveAiSearchTimeMs,
 } from '../utils/aiWorkerPolicy';
 
 const OPENING_VARIETY_STORAGE_KEY = 'single-player-opening-variety';
 const ANTI_SHUFFLE_STORAGE_KEY = 'single-player-anti-shuffle';
 const AI_STYLE_STORAGE_KEY = 'single-player-ai-style';
-const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-stockfish-skill';
+const STOCKFISH_SKILL_STORAGE_KEY = 'single-player-custom-skill';
+const CUSTOM_TIME_KEY = 'single-player-custom-movetime';
 
 const clampNumber = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -103,10 +113,12 @@ export default function SinglePlayerRoom({
   const [opponentName] = useState(() => pickOpponentName());
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
-  const [lastMove, setLastMove] = useState<LastMove | null>(restoredGame?.lastMove ?? null);
-  const [canUndo, setCanUndo] = useState(() => (restoredGame?.game.history().length ?? 0) >= 2);
+  const [moves, setMoves] = useState<Move[]>(() => restoredGame?.moves ?? []);
+  const [saved, setSaved] = useState(!!restoredGame);
+  const [resetRequested, setResetRequested] = useState(false);
   const playerColorRef = useRef(playerColor);
-  const [showControls, setShowControls] = useState(true);
+  const [showControls, setShowControls] = useState(false);
+  const drawerOpened = useRef(false);
   const [resetPulse, setResetPulse] = useState(false);
   const [openingVariety, setOpeningVariety] = useState(() =>
     readStoredSliderValue(OPENING_VARIETY_STORAGE_KEY, 70, 0, 100),
@@ -125,15 +137,14 @@ export default function SinglePlayerRoom({
       return 'balanced';
     }
   });
-  const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
-    readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20),
-  );
-  // Each Stockfish level keeps its own think time, so tuning Expert never shortens a stronger level.
-  const skillAdjustable = isStockfishSkillAdjustable(difficulty);
+  const custom = isStockfishSkillAdjustable(difficulty);
   const maxMoveTimeMs = resolveStockfishMaxMoveTimeMs(difficulty);
-  const moveTimeStorageKey = resolveStockfishMoveTimeStorageKey(difficulty);
+  const [stockfishSkillSlider, setStockfishSkillSlider] = useState(() =>
+    custom ? readStoredSliderValue(STOCKFISH_SKILL_STORAGE_KEY, 20, 0, 20) : 20,
+  );
   const [stockfishMoveTimeSlider, setStockfishMoveTimeSlider] = useState(() =>
-    readStoredSliderValue(moveTimeStorageKey, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs),
+    custom ? readStoredSliderValue(CUSTOM_TIME_KEY, resolveStockfishDefaultMoveTimeMs(difficulty), 200, maxMoveTimeMs)
+      : resolveStockfishDefaultMoveTimeMs(difficulty),
   );
   const [isResultModalOpen, setIsResultModalOpen] = useState(false);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
@@ -141,6 +152,7 @@ export default function SinglePlayerRoom({
   const resetFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
   const aiBackend: 'ts' | 'stockfish-wasm' = isStockfishDifficulty(difficulty) ? 'stockfish-wasm' : 'ts';
 
@@ -188,20 +200,14 @@ export default function SinglePlayerRoom({
   }, [aiStyle]);
 
   useEffect(() => {
+    if (!custom) return;
     try {
       window.localStorage.setItem(STOCKFISH_SKILL_STORAGE_KEY, String(stockfishSkillSlider));
+      window.localStorage.setItem(CUSTOM_TIME_KEY, String(stockfishMoveTimeSlider));
     } catch {
-      // Ignore persistence failures in privacy modes.
+      // The current game still works when persistence is blocked.
     }
-  }, [stockfishSkillSlider]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(moveTimeStorageKey, String(stockfishMoveTimeSlider));
-    } catch {
-      // Ignore persistence failures in privacy modes.
-    }
-  }, [moveTimeStorageKey, stockfishMoveTimeSlider]);
+  }, [custom, stockfishSkillSlider, stockfishMoveTimeSlider]);
 
   useEffect(() => {
     if (controlsPanelRef.current) {
@@ -209,21 +215,27 @@ export default function SinglePlayerRoom({
     }
     if (!isDesktopLayout) {
       if (showControls) {
+        drawerOpened.current = true;
         controlsCloseButtonRef.current?.focus();
-      } else {
+      } else if (drawerOpened.current) {
+        drawerOpened.current = false;
         controlsToggleButtonRef.current?.focus();
       }
     }
   }, [isDesktopLayout, showControls]);
 
   const persistGame = useCallback((nextGame: Chess, color: 'w' | 'b') => {
-    persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id);
+    setSaved(persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id));
   }, [difficulty, position]);
 
-  const applyGameState = useCallback((nextGame: Chess, nextLastMove: LastMove | null) => {
+  const applyGameState = useCallback((nextGame: Chess, change: Move | { undo: number } | null) => {
     setGame(nextGame);
-    setLastMove(nextLastMove);
-    setCanUndo(nextGame.history().length >= 2);
+    // Reuse the move returned by chess.js, including its before/after FEN.
+    setMoves(previous => {
+      if (!change) return [];
+      if ('undo' in change) return previous.slice(0, -change.undo);
+      return [...previous, change];
+    });
     persistGame(nextGame, playerColorRef.current);
 
     if (isGameOver(nextGame)) {
@@ -232,7 +244,7 @@ export default function SinglePlayerRoom({
   }, [persistGame]);
 
   const onAiMove = useCallback((nextGame: Chess, move: Move) => {
-    applyGameState(nextGame, { from: move.from, to: move.to });
+    applyGameState(nextGame, move);
     playMoveSound(getMoveSoundKind(nextGame, move));
   }, [applyGameState]);
 
@@ -255,14 +267,8 @@ export default function SinglePlayerRoom({
     };
   }, [antiShuffleStrength, openingVariety, aiStyle]);
 
-  const stockfishSkillLevel = useMemo(
-    () => (skillAdjustable ? clampNumber(stockfishSkillSlider, 0, 20) : 20),
-    [skillAdjustable, stockfishSkillSlider],
-  );
-  const stockfishMoveTimeMs = useMemo(
-    () => clampNumber(stockfishMoveTimeSlider, 200, maxMoveTimeMs),
-    [maxMoveTimeMs, stockfishMoveTimeSlider],
-  );
+  const stockfishSkillLevel = resolveStockfishSkill(difficulty, stockfishSkillSlider);
+  const stockfishMoveTimeMs = resolveAiSearchTimeMs('stockfish-wasm', difficulty, stockfishMoveTimeSlider);
   const moveTimeSeconds = formatThinkTimeSeconds(stockfishMoveTimeMs);
   const openingVarietyLevel = t('single.settingLevel.' + getSettingLevel(openingVariety, 100));
   const antiShuffleLevel = t('single.settingLevel.' + getSettingLevel(antiShuffleStrength, 120));
@@ -284,12 +290,22 @@ export default function SinglePlayerRoom({
     onAiMove,
   });
 
-  const statusAlert = game.isCheck() || game.isCheckmate();
+  const { moveHistory, captures, positions } = useMemo(() => ({
+    moveHistory: moves.map(move => move.san),
+    captures: capturesFromMoves(moves),
+    positions: [...moves.map(move => move.before), game.fen()],
+  }), [game, moves]);
+  const review = useGameReview(positions);
+  const displayedFen = review.frame?.fen ?? game.fen();
+  const statusAlert = review.frame?.inCheck ?? game.isCheck();
+  useEffect(() => {
+    if (review.active) setMoveFrom(null);
+  }, [review.active]);
 
   const { triggerInvalidMove, clearInvalidMoveHighlight, currentSquareStyles } = useMoveHighlights({
     game,
     moveFrom,
-    lastMove: lastMove ?? undefined,
+    lastMove: moves.at(-1),
   });
 
   const commitPlayerMove = useCallback((
@@ -307,11 +323,12 @@ export default function SinglePlayerRoom({
         return false;
       }
 
-      applyGameState(prepared.game, { from: prepared.move.from, to: prepared.move.to });
+      applyGameState(prepared.game, prepared.move);
       clearAiError();
       setMoveFrom(null);
       setPendingPromotion(null);
       playMoveSound(getMoveSoundKind(prepared.game, prepared.move));
+      vibrateOnMove();
       return true;
     } catch {
       triggerInvalidMove(targetSquare);
@@ -363,7 +380,10 @@ export default function SinglePlayerRoom({
   }, [commitPlayerMove, game, isThinking, moveFrom, pendingPromotion, playerColor, triggerInvalidMove]);
 
   const onDrop = useCallback(({ sourceSquare, targetSquare }: { sourceSquare: string, targetSquare: string | null }) => {
-    if (!targetSquare) return false;
+    if (!targetSquare) {
+      setMoveFrom(null);
+      return false;
+    }
     if (game.turn() !== playerColor) return false;
     if (isThinking || pendingPromotion) return false;
 
@@ -397,7 +417,9 @@ export default function SinglePlayerRoom({
     setMoveFrom(null);
   }, []);
 
+  const [premoveEpoch, setPremoveEpoch] = useState(0);
   const resetGame = useCallback(() => {
+    setPremoveEpoch(epoch => epoch + 1);
     cancelComputerMove();
     setResetPulse(true);
     if (resetFeedbackTimerRef.current) {
@@ -413,36 +435,43 @@ export default function SinglePlayerRoom({
 
   const confirmResetGame = useCallback(() => {
     // A visible mobile restart action must never silently discard a saved game.
-    if (game.history().length > 0 && !window.confirm(t('single.confirmReset'))) return;
-    resetGame();
-  }, [game, resetGame, t]);
+    if (game.history().length > 0) setResetRequested(true);
+    else resetGame();
+  }, [game, resetGame]);
+
+  const respondToReset = useCallback((accept: boolean) => {
+    setResetRequested(false);
+    if (accept) resetGame();
+  }, [resetGame]);
+
+  // Before the reply arrives only the player's move needs to be undone.
+  const undoCount = game.turn() === playerColor ? 2 : 1;
+  const canUndo = !review.active && moveHistory.length >= undoCount;
 
   const undoMove = useCallback(() => {
-    if (isThinking) return;
+    if (!canUndo) return;
 
     const gameCopy = cloneGameWithHistory(game);
 
-    if (gameCopy.history().length < 2) {
-      return;
-    }
     cancelComputerMove();
     gameCopy.undo();
-    gameCopy.undo();
+    if (undoCount === 2) gameCopy.undo();
 
-    applyGameState(gameCopy, null);
+    applyGameState(gameCopy, { undo: undoCount });
     setMoveFrom(null);
     setPendingPromotion(null);
     clearInvalidMoveHighlight();
     setShowControls(false);
-  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, isThinking, setShowControls]);
+  }, [applyGameState, cancelComputerMove, clearInvalidMoveHighlight, game, canUndo, undoCount, setShowControls]);
 
   // The application's draw rules (gameResult.ts) also catch repetitions that
   // chess.js alone misses, so they decide when the game is over.
   const gameResult = useMemo(() => describeGameResult(game, playerColor), [game, playerColor]);
   const isGameFinished = gameResult !== null;
-  const showAiThinking = isThinking && !aiComputeError && !isGameFinished;
+  const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
 
   const gameStatus = useMemo(() => {
+    if (review.label) return review.label;
     if (aiComputeError) return t('single.computerUnavailable');
     if (game.isCheckmate()) {
       const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
@@ -453,21 +482,36 @@ export default function SinglePlayerRoom({
     if (game.isCheck()) return t('single.check');
     if (gameResult) return t('single.gameOver');
     return game.turn() === playerColor ? t('single.yourTurn') : t('single.opponentThinking', { name: opponentName });
-  }, [aiComputeError, game, gameResult, opponentName, playerColor, t]);
+  }, [aiComputeError, game, gameResult, opponentName, playerColor, review.label, t]);
+  const premove = usePremove({
+    game,
+    color: playerColor,
+    previousFen: moves.at(-1)?.before,
+    epoch: premoveEpoch,
+    thinking: isThinking,
+    blocked: isGameFinished || !!pendingPromotion || resetRequested || review.active || !!aiComputeError,
+    styles: currentSquareStyles,
+    onSquareClick,
+    onDrop,
+  });
+
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
+  const feedback = useBoardFeedback(
+    !review.active && premove.canDrag ? playerColor : null,
+    premove.onSquareClick,
+  );
   const boardOptions = useMemo(() => ({
-    position: game.fen(),
-    onPieceDrop: onDrop,
-    onSquareClick: onSquareClick,
+    ...feedback,
+    position: displayedFen,
+    allowDragging: !review.active && premove.canDrag,
+    onPieceDrop: review.active ? undefined : premove.onDrop,
+    onSquareClick: review.active ? undefined : premove.onSquareClick,
     boardOrientation: playerColor === 'w' ? 'white' : 'black',
     darkSquareStyle: DARK_SQUARE_STYLE,
     lightSquareStyle: LIGHT_SQUARE_STYLE,
-    squareStyles: currentSquareStyles,
-  }), [currentSquareStyles, game, onDrop, onSquareClick, playerColor]);
-  const moveHistory = useMemo(() => game.history(), [game]);
-  const boardViewportRef = useRef<HTMLDivElement>(null);
-  const boardSize = useMaxSquareSize(boardViewportRef);
+    squareStyles: review.frame?.squareStyles ?? premove.styles,
+  }), [feedback, displayedFen, review, premove, playerColor]);
 
   const swapColors = useCallback(() => {
     cancelComputerMove();
@@ -485,8 +529,11 @@ export default function SinglePlayerRoom({
   }, []);
 
   return (
-    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
-      {!showControls && (
+    <PremoveContext.Provider value={premove.indicator}>
+    <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
+      {focused ? (
+        <FocusActions onExit={() => setFocused(false)} />
+      ) : !showControls && (
         <MobileQuickActionBar
           actions={[
             {
@@ -495,7 +542,7 @@ export default function SinglePlayerRoom({
               label: t('single.undo'),
               ariaLabel: t('single.undoMove'),
               onClick: undoMove,
-              disabled: isThinking || !canUndo,
+              disabled: !canUndo,
             },
             {
               key: 'restart',
@@ -503,6 +550,7 @@ export default function SinglePlayerRoom({
               label: t('game.reset'),
               ariaLabel: t('single.resetGame'),
               onClick: confirmResetGame,
+              disabled: review.active,
             },
             {
               key: 'menu',
@@ -516,7 +564,7 @@ export default function SinglePlayerRoom({
         />
       )}
 
-      {showControls && (
+      {!focused && showControls && (
         <button
           type="button"
           onClick={() => setShowControls(false)}
@@ -526,9 +574,10 @@ export default function SinglePlayerRoom({
       )}
 
       <div
+        data-focus-hide
         ref={controlsPanelRef}
         aria-hidden={!showControls && !isDesktopLayout}
-        className={`surface-panel-strong enter-fade-up fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'mobile-drawer-closed translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
+        className={`surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
       >
         <header className="flex flex-col items-center justify-between gap-3 px-4 py-3 md:items-stretch md:p-5">
           <div className="flex items-center justify-between w-full">
@@ -547,6 +596,7 @@ export default function SinglePlayerRoom({
               <X className="w-5 h-5" />
             </button>
           </div>
+          <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
 
           <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
             {position && (
@@ -582,8 +632,8 @@ export default function SinglePlayerRoom({
                           onClick={() => setAiStyle(style)}
                           aria-pressed={aiStyle === style}
                           className={`flex min-h-11 min-w-0 items-center justify-center rounded-md px-2 py-2 text-sm leading-tight font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${aiStyle === style
-                            ? 'bg-[var(--accent)] text-white shadow-sm'
-                            : 'bg-[var(--panel-bg-alt)] text-[var(--text-muted)] hover:bg-[var(--panel-bg-active)]'
+                            ? 'button-accent shadow-sm'
+                            : 'bg-[var(--panel-strong)] text-[var(--text-muted)] hover:bg-[var(--accent-soft)]'
                             }`}
                         >
                           {t(`aiStyle.${style}`)}
@@ -591,7 +641,7 @@ export default function SinglePlayerRoom({
                       ))}
                     </div>
                   </div>
-                  <details className="group rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg-alt)]">
+                  <details className="group rounded-lg border border-[var(--panel-border)] bg-[var(--panel-strong)]">
                     <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] [&::-webkit-details-marker]:hidden">
                       {t('single.advancedSettings')}
                       <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
@@ -640,47 +690,63 @@ export default function SinglePlayerRoom({
             ) : (
               <div className="surface-panel w-full rounded-lg px-3 py-3">
                 <div className="space-y-3">
-                  {skillAdjustable && (
-                    <div>
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
-                        <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                  {custom ? (
+                    <>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
+                          <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                        </div>
+                        <input
+                          id="stockfish-skill"
+                          type="range"
+                          min={0}
+                          max={20}
+                          step={1}
+                          value={stockfishSkillLevel}
+                          onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
+                          aria-label={t('single.stockfishSkillAria')}
+                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                        />
                       </div>
-                      <input
-                        id="stockfish-skill"
-                        type="range"
-                        min={0}
-                        max={20}
-                        step={1}
-                        value={stockfishSkillLevel}
-                        onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
-                        aria-label={t('single.stockfishSkillAria')}
-                        className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                      />
-                    </div>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
+                          <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
+                        </div>
+                        <input
+                          id="stockfish-movetime"
+                          type="range"
+                          min={200}
+                          max={maxMoveTimeMs}
+                          step={100}
+                          value={stockfishMoveTimeMs}
+                          onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
+                          aria-label={t('single.stockfishMoveTimeAria')}
+                          aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
+                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm font-medium tabular-nums">
+                      {t('lobby.difficultyHelp.preset', {
+                        skill: stockfishSkillLevel,
+                        seconds: (stockfishMoveTimeMs / 1000).toLocaleString(language),
+                      })}
+                    </p>
                   )}
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
-                      <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
-                    </div>
-                    <input
-                      id="stockfish-movetime"
-                      type="range"
-                      min={200}
-                      max={maxMoveTimeMs}
-                      step={100}
-                      value={stockfishMoveTimeMs}
-                      onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
-                      aria-label={t('single.stockfishMoveTimeAria')}
-                      aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
-                      className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)]">{t(`single.stockfishNote.${difficulty}`)}</p>
                 </div>
               </div>
             )}
+            <BoardAppearanceSettings />
+            <PgnExport
+              names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+              startFen={startFen}
+              endFen={game.fen()}
+              moves={moveHistory}
+              result={gameResult}
+            />
             <div className="grid w-full grid-cols-2 gap-2">
               <button
                 type="button"
@@ -707,15 +773,14 @@ export default function SinglePlayerRoom({
         </header>
 
         <div className="hidden px-4 pb-2 md:block">
-          <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
+          <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
         </div>
         <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
           <div role="status" aria-live="polite" className={`relative flex min-h-10 w-full items-center justify-center gap-3 overflow-hidden rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
-            <div className={`h-3 w-3 rounded-full ${game.turn() === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
+            <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
             <span className={`font-medium${showAiThinking ? ' min-w-0 flex-1 truncate' : ''}`}>
               {gameStatus}
             </span>
-            {showAiThinking && <AiThinkingActivity className="ml-auto" />}
           </div>
           {aiComputeError && (
             <div role="alert" className="flex w-full items-center justify-between gap-3 rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm">
@@ -730,7 +795,7 @@ export default function SinglePlayerRoom({
             </div>
           )}
           <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
-            <div className="py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
+            <div className="min-w-0 [overflow-wrap:anywhere] py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
               {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
               <span aria-hidden="true"> · </span>
               {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentName}</strong>
@@ -739,6 +804,7 @@ export default function SinglePlayerRoom({
               <button
                 type="button"
                 onClick={swapColors}
+                disabled={review.active}
                 className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
                 title={t('single.swapColors')}
                 aria-label={t('single.swapColors')}
@@ -749,7 +815,7 @@ export default function SinglePlayerRoom({
               <button
                 type="button"
                 onClick={undoMove}
-                disabled={isThinking || !canUndo}
+                disabled={!canUndo}
                 className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
                 title={t('single.undoMove')}
                 aria-label={t('single.undoMove')}
@@ -761,12 +827,14 @@ export default function SinglePlayerRoom({
             <button
               type="button"
               onClick={confirmResetGame}
+              disabled={review.active}
               className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 ${resetPulse ? 'reset-feedback' : ''}`}
               aria-label={t('single.resetGame')}
             >
               {t('single.resetGame')}
             </button>
           </div>
+          {saved && <p className="text-center text-xs text-[var(--text-muted)]">{t('single.savedLocally')}</p>}
           <button
             type="button"
             onClick={onLeave}
@@ -780,36 +848,40 @@ export default function SinglePlayerRoom({
       </div>
 
       <MobileTurnStatus
+        announceOnly={!aiComputeError && !isGameFinished}
         status={gameStatus}
-        color={game.turn()}
+        color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
         gameOver={isGameFinished}
-        thinking={showAiThinking}
       />
 
-      {position && (
+      {!focused && position && (
         <p className="mx-2 mt-1 shrink-0 rounded-lg bg-[var(--panel-strong)]/70 px-3 py-1.5 text-xs leading-snug md:hidden">
           <strong className="font-semibold">{position.name[language]}</strong> — {position.goal[language]}
         </p>
       )}
 
-      <MoveHistory moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
+      {!focused && <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />}
 
-      <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
-        <div ref={boardViewportRef} className="flex h-full w-full min-h-0 min-w-0 items-center justify-center">
-        <div
-          className="chess-board-frame max-h-full max-w-full overflow-hidden rounded-2xl p-1.5 sm:p-2"
-          style={boardSize > 0 ? { width: `${boardSize}px`, height: `${boardSize}px` } : undefined}
+      <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
+        <BoardStage
+          reviewLabel={review.label}
+          reviewControls={review.end > 0 ? <ReviewControls review={review} /> : null}
+          fen={displayedFen}
+          bottom={playerColor}
+          names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+          captures={review.frame?.captures ?? captures}
+          inCheck={statusAlert}
+          finished={isGameFinished && !review.active}
+          thinking={showAiThinking}
         >
-          <div className="h-full w-full overflow-hidden rounded-lg">
-            <AccessibleChessboard options={boardOptions} />
-          </div>
-        </div>
-        </div>
+          <AccessibleChessboard options={boardOptions} />
+        </BoardStage>
       </div>
 
+      {resetRequested && <RoomActionDialog action="localReset" onRespond={respondToReset} />}
       <GameResultModal
-        isOpen={isResultModalOpen}
+        isOpen={isResultModalOpen && !resetRequested}
         onClose={closeResultModal}
         onRestart={resetGame}
         title={modalData.title}
@@ -824,5 +896,6 @@ export default function SinglePlayerRoom({
         onCancel={cancelPromotion}
       />
     </div>
+    </PremoveContext.Provider>
   );
 }

@@ -1,24 +1,17 @@
 export type AiWorkerBackend = 'ts' | 'stockfish-wasm';
 
-export interface StockfishLevel {
-  /** Think time per move when the player has not changed it. */
-  defaultMoveTimeMs: number;
-  /** Longest think time the player may request. */
-  maxMoveTimeMs: number;
-  /** False pins Stockfish's skill level at 20 (full strength); only think time changes. */
-  skillAdjustable: boolean;
+interface StockfishLevel {
+  readonly skill: number;
+  readonly defaultMoveTimeMs: number;
+  readonly customMaxMs?: number;
 }
 
-/**
- * The difficulties played by Stockfish, weakest first. They share one engine
- * at full strength, so a longer think time is what makes each level stronger.
- * Add a level here and in the lobby, saved games, worker validation and
- * translations; no other code compares against a single difficulty.
- */
+// Only Custom accepts player overrides. Skill is Stockfish's internal scale, not Elo.
 export const STOCKFISH_LEVELS: Readonly<Record<string, StockfishLevel>> = {
-  expert: { defaultMoveTimeMs: 3_200, maxMoveTimeMs: 20_000, skillAdjustable: true },
-  grandmaster: { defaultMoveTimeMs: 8_000, maxMoveTimeMs: 30_000, skillAdjustable: false },
-  wcd: { defaultMoveTimeMs: 15_000, maxMoveTimeMs: 60_000, skillAdjustable: false },
+  expert: { skill: 15, defaultMoveTimeMs: 3_200 },
+  grandmaster: { skill: 18, defaultMoveTimeMs: 8_000 },
+  wcd: { skill: 20, defaultMoveTimeMs: 15_000 },
+  custom: { skill: 20, defaultMoveTimeMs: 3_200, customMaxMs: 60_000 },
 };
 
 // Own-property lookup: 'constructor' and '__proto__' are not difficulties.
@@ -27,18 +20,21 @@ const getStockfishLevel = (difficulty: string): StockfishLevel | undefined =>
 
 export const isStockfishDifficulty = (difficulty: string): boolean => getStockfishLevel(difficulty) !== undefined;
 export const isStockfishSkillAdjustable = (difficulty: string): boolean =>
-  getStockfishLevel(difficulty)?.skillAdjustable !== false;
-// Other difficulties (Stockfish fallbacks, unknown names) get the Expert budget.
-export const resolveStockfishMaxMoveTimeMs = (difficulty: string): number =>
-  (getStockfishLevel(difficulty) ?? STOCKFISH_LEVELS.expert).maxMoveTimeMs;
+  getStockfishLevel(difficulty)?.customMaxMs !== undefined;
+
+export function resolveStockfishSkill(difficulty: string, override?: number): number {
+  const level = getStockfishLevel(difficulty) ?? STOCKFISH_LEVELS.expert;
+  if (level.customMaxMs && typeof override === 'number' && Number.isFinite(override)) {
+    return Math.min(20, Math.max(0, Math.round(override)));
+  }
+  return level.skill;
+}
+
 export const resolveStockfishDefaultMoveTimeMs = (difficulty: string): number =>
   (getStockfishLevel(difficulty) ?? STOCKFISH_LEVELS.expert).defaultMoveTimeMs;
 
-/** localStorage key of a difficulty's think-time setting; Expert keeps the original key. */
-export const resolveStockfishMoveTimeStorageKey = (difficulty: string): string =>
-  difficulty === 'expert' || !isStockfishDifficulty(difficulty)
-    ? 'single-player-stockfish-movetime'
-    : `single-player-stockfish-movetime-${difficulty}`;
+export const resolveStockfishMaxMoveTimeMs = (difficulty: string): number =>
+  getStockfishLevel(difficulty)?.customMaxMs ?? resolveStockfishDefaultMoveTimeMs(difficulty);
 
 export function resolveAiWorkerCount(
   backend: AiWorkerBackend,
@@ -82,6 +78,7 @@ export const TS_SEARCH_TIME_MS: Readonly<Record<string, number>> = {
   medium: 3_000,
   hard: 10_000,
   expert: 3_000,
+  custom: STOCKFISH_LEVELS.custom.defaultMoveTimeMs,
   grandmaster: STOCKFISH_LEVELS.grandmaster.defaultMoveTimeMs,
   wcd: STOCKFISH_LEVELS.wcd.defaultMoveTimeMs,
 };
@@ -100,6 +97,7 @@ export function resolveAiSearchTimeMs(
   stockfishMoveTimeMs?: number,
 ): number {
   if (backend !== 'stockfish-wasm') return TS_SEARCH_TIME_MS[difficulty] ?? 1_000;
+  if (!isStockfishSkillAdjustable(difficulty)) return resolveStockfishDefaultMoveTimeMs(difficulty);
   return typeof stockfishMoveTimeMs === 'number'
     && Number.isFinite(stockfishMoveTimeMs)
     && stockfishMoveTimeMs > 0

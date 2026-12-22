@@ -1,0 +1,109 @@
+.board-stage {
+  display: flex;
+  flex-direction: column;
+  --tools-width: 2.375rem;
+}
+.board-stage[data-drawing], .board-stage[data-expanded] { --tools-width: 4.625rem; }
+.board-stage[data-drawing][data-expanded] { --tools-width: 6.875rem; }
+.board-stage .board-player.bottom-full { padding-inline-end: var(--tools-width); }
+.board-tools {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  height: var(--player-height);
+}
+.board-tools :is(summary, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 2.25rem;
+  height: min(2.25rem, var(--player-height));
+  cursor: pointer;
+  border-radius: 0.5rem;
+}
+.board-tools summary::-webkit-details-marker { display: none; }
+.board-tools :is(summary, button):hover,
+.board-tools details[open] summary,
+.board-tools button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.board-tools details > div {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(14rem, 85vw);
+  max-height: min(100vw - 3rem, 100dvh - 5rem);
+  overflow-y: auto;
+  padding: 0.375rem;
+  border-radius: 0.875rem;
+}
+.board-tools details button {
+  width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+  padding-inline: 0.625rem;
+  justify-content: flex-start;
+  font-size: 0.875rem;
+  text-align: start;
+}
+.board-tools p {
+  padding: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.board-stage[data-drawing] [data-board-theme] { touch-action: none; cursor: crosshair; }
+.board-stage[data-drawing] .chess-board-frame { outline: 2px solid var(--accent); }
+.board-circle {
+  position: absolute;
+  inset: 4%;
+  border: clamp(2px, 0.65cqw, 7px) solid #ed5617;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #fffb, 0 0 0 1px #0005;
+  pointer-events: none;
+  z-index: 20;
+}
+.board-review-strip {
+  flex: none;
+  margin: calc(-1 * var(--player-height)) auto var(--player-height);
+  display: none;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+  min-height: 1.75rem;
+  max-width: 100%;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+.board-review-strip:has(strong),
+[data-board-focus] .board-review-strip:has(button),
+.board-stage[data-expanded] .board-review-strip:has(button) { display: flex; }
+.board-review-strip strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-review-strip > div { display: none; }
+[data-board-focus] .board-review-strip > div,
+.board-stage[data-expanded] .board-review-strip > div { display: block; }
+.board-stage > div:last-child { min-height: 0; }
+
+/* Keep dialogs in the room above the expanded board, even on browsers
+   where native fullscreen isn't available. */
+.portrait-app-content > .h-dvh:has(.board-stage[data-expanded]) {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 0;
+  background: var(--bg-base);
+}
+.portrait-app-content > .h-dvh:has(.board-stage[data-expanded]) > :is([data-focus-hide], section, p, nav, [role="status"]) {
+  display: none;
+}
+.portrait-app-content > .h-dvh .landscape-scroll-board:has(.board-stage[data-expanded]) {
+  position: absolute;
+  inset: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}

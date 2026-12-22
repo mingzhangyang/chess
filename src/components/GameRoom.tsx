@@ -1,3 +1,9 @@
+import { PremoveContext } from './PremoveButton';
+import { usePremove } from '../hooks/usePremove';
+import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
+import { PgnExport } from './PgnExport';
+import { BoardAppearanceSettings } from './BoardAppearanceSettings';
+import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2 } from 'lucide-react';
@@ -12,7 +18,8 @@ import { ChatPanel } from './game-room/ChatPanel';
 import { BoardPanel } from './game-room/BoardPanel';
 import { MobileTurnStatus } from './MobileTurnStatus';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
-import { MoveHistory } from './MoveHistory';
+import { MoveHistory, ReviewControls } from './MoveHistory';
+import { useGameReview } from '../hooks/useGameReview';
 import { replayFenHistory, type FenReplayCache } from '../utils/fenHistoryReplay';
 import { useGameRoomRealtime } from './game-room/hooks/useGameRoomRealtime';
 import { useGameRoomMoveHandlers } from './game-room/hooks/useGameRoomMoveHandlers';
@@ -90,6 +97,7 @@ export default function GameRoom({
   const copyFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
   const pendingMoveRef = useRef<{ requestId: string; optimisticFen: string; lastMove: LastMove } | null>(null);
   const moveRequestCounterRef = useRef(0);
@@ -142,6 +150,7 @@ export default function GameRoom({
 
   const {
     socket,
+    premoveEpoch,
     remoteStream,
     isMediaEnabled,
     localVideoRef,
@@ -205,6 +214,16 @@ export default function GameRoom({
     setChatInput('');
   }, [chatInput, socket]);
 
+  const positions = useMemo(
+    () => fenHistory.slice(0, replayedHistory.moves.length + 1),
+    [fenHistory, replayedHistory.moves.length],
+  );
+  const review = useGameReview(positions);
+  const displayedFen = review.frame?.fen ?? game.fen();
+  useEffect(() => {
+    if (review.active) setMoveFrom(null);
+  }, [review.active]);
+
   const { onSquareClick, onDrop, onPromotionSelect, onPromotionCancel } = useGameRoomMoveHandlers({
     game,
     fenHistory,
@@ -223,32 +242,47 @@ export default function GameRoom({
     setPendingPromotion,
   });
 
+  const premove = usePremove({
+    game,
+    color: myColor,
+    previousFen: fenHistory.at(-1) === game.fen() ? fenHistory.at(-2) : undefined,
+    epoch: premoveEpoch,
+    blocked: isGameFinished || !!pendingPromotion || !!pendingRoomAction || review.active
+      || !clientId || socket?.connectionState !== 'connected',
+    styles: currentSquareStyles,
+    onSquareClick,
+    onDrop,
+  });
+
   const closeResultModal = useCallback(() => {
     setIsResultModalOpen(false);
   }, []);
 
-  const canRequestRoomAction = !!myColor && !!socket && socket.connectionState === 'connected';
+  const canRequestRoomAction = !review.active && !!myColor && !!socket && socket.connectionState === 'connected';
 
   const handleResetGame = useCallback(() => {
     if (!canRequestRoomAction || !socket) return;
+    premove.cancel();
     socket.emit('request-reset');
     setPendingPromotion(null);
     setIsResultModalOpen(false);
-  }, [canRequestRoomAction, socket]);
+  }, [canRequestRoomAction, socket, premove.cancel]);
 
   const requestUndo = useCallback(() => {
     if (!canRequestRoomAction || !socket) {
       return;
     }
+    premove.cancel();
     socket.emit('request-undo');
-  }, [canRequestRoomAction, socket]);
+  }, [canRequestRoomAction, socket, premove.cancel]);
 
   const requestSwap = useCallback(() => {
     if (!canRequestRoomAction || !socket) {
       return;
     }
+    premove.cancel();
     socket.emit('request-swap');
-  }, [canRequestRoomAction, socket]);
+  }, [canRequestRoomAction, socket, premove.cancel]);
 
   const copyRoomId = useCallback(async () => {
     try {
@@ -268,6 +302,7 @@ export default function GameRoom({
   }, [respondToRoomAction]);
 
   const gameStatus = useMemo(() => {
+    if (review.label) return review.label;
     if (game.isCheckmate()) {
       const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
       return t('game.checkmate', { winner });
@@ -277,7 +312,7 @@ export default function GameRoom({
     if (game.isCheck()) return t('game.check');
     if (!myColor) return t('game.spectating');
     return game.turn() === myColor ? t('game.yourTurn') : t('game.opponentTurn');
-  }, [game, gameResult, myColor, t]);
+  }, [game, gameResult, myColor, review.label, t]);
 
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
@@ -290,11 +325,24 @@ export default function GameRoom({
     return opponent?.name || t('game.opponentFallback');
   }, [clientId, users, t]);
 
-  const statusAlert = game.isCheck() || game.isCheckmate();
+  const statusAlert = review.frame?.inCheck ?? game.isCheck();
+  const players = useMemo(() => ({
+    names: {
+      w: users.find(user => user.color === 'w')?.name || t('common.white'),
+      b: users.find(user => user.color === 'b')?.name || t('common.black'),
+    },
+    reviewLabel: review.label,
+    reviewControls: review.end > 0 ? <ReviewControls review={review} /> : null,
+    captures: review.frame?.captures ?? capturesFromFens(fenHistory),
+    inCheck: statusAlert,
+    finished: isGameFinished && !review.active,
+  }), [users, t, fenHistory, review, statusAlert, isGameFinished]);
+
   const colorLabel = myColor === 'w' ? t('common.white') : myColor === 'b' ? t('common.black') : t('common.spectator');
 
   return (
-    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
+    <PremoveContext.Provider value={premove.indicator}>
+    <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
       {connectionBanner && (
         <div role="status" aria-live="polite" className="pointer-events-none fixed left-4 top-4 z-50">
           <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-amber-700 dark:text-amber-300">
@@ -310,7 +358,12 @@ export default function GameRoom({
         </div>
       )}
 
-      {!isAnyMobileDrawerOpen && (
+      {focused ? (
+        <FocusActions
+          onExit={() => setFocused(false)}
+          call={isMediaEnabled ? { isMicOn, isVideoOn, toggleMic, toggleVideo } : undefined}
+        />
+      ) : !isAnyMobileDrawerOpen && (
         <MobileQuickActionBar
           actions={[
             {
@@ -346,7 +399,7 @@ export default function GameRoom({
         />
       )}
 
-      {isAnyMobileDrawerOpen && (
+      {!focused && isAnyMobileDrawerOpen && (
         <button
           type="button"
           onClick={() => {
@@ -358,8 +411,8 @@ export default function GameRoom({
         />
       )}
 
-      <div className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
-        <div className="md:order-2 md:min-h-0 md:flex-1">
+      <div data-focus-hide className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
+        <div className="md:order-2 md:shrink-0">
           <MediaPanel
             remoteStream={remoteStream}
             remoteVideoRef={remoteVideoRef}
@@ -400,6 +453,7 @@ export default function GameRoom({
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
 
             <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
               <div className="surface-panel flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm">
@@ -442,10 +496,19 @@ export default function GameRoom({
                 </button>
               </div>
             </div>
+            <div className="w-full"><BoardAppearanceSettings /></div>
+            <PgnExport
+              names={players.names}
+              startFen={fenHistory[0]}
+              endFen={game.fen()}
+              moves={replayedHistory.moves}
+              result={gameResult}
+            />
           </header>
 
-          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block">
+          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block md:shrink-0">
             <MoveHistory
+              review={review}
               moves={replayedHistory.moves}
               firstMoveNumber={replayedHistory.firstMoveNumber}
               startsWithBlack={replayedHistory.startsWithBlack}
@@ -455,7 +518,7 @@ export default function GameRoom({
           <div className="md:order-4 md:shrink-0">
             <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
               <div role="status" aria-live="polite" className={`flex w-full items-center justify-center gap-3 rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
-                <div className={`h-3 w-3 rounded-full ${game.turn() === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
+                <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
                 <span className="font-medium">
                   {gameStatus}
                 </span>
@@ -528,6 +591,7 @@ export default function GameRoom({
 
       <button
         type="button"
+        data-focus-hide
         onClick={() => setShowDesktopChat((prev) => !prev)}
         className="surface-panel-strong button-neutral fixed bottom-6 right-6 z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
         title={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
@@ -537,7 +601,7 @@ export default function GameRoom({
         <MessageCircle className="w-6 h-6" />
       </button>
 
-      {showDesktopChat && (
+      {!focused && showDesktopChat && (
         <div className="surface-panel-strong hidden h-full w-[min(23rem,30vw)] shrink-0 flex-col overflow-hidden border-l border-[var(--panel-border)] md:flex">
           <ChatPanel
             messages={messages}
@@ -553,25 +617,31 @@ export default function GameRoom({
       )}
 
       <MobileTurnStatus
+        announceOnly={!!myColor && !isGameFinished}
         status={gameStatus}
-        color={game.turn()}
+        color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
         gameOver={isGameFinished}
       />
 
-      <MoveHistory
-        moves={replayedHistory.moves}
-        firstMoveNumber={replayedHistory.firstMoveNumber}
-        startsWithBlack={replayedHistory.startsWithBlack}
-        compact
-      />
+      {!focused && (
+        <MoveHistory
+          review={review}
+          moves={replayedHistory.moves}
+          firstMoveNumber={replayedHistory.firstMoveNumber}
+          startsWithBlack={replayedHistory.startsWithBlack}
+          compact
+        />
+      )}
 
       <BoardPanel
-        fen={game.fen()}
-        isBlackOrientation={myColor === 'b'}
-        currentSquareStyles={currentSquareStyles}
-        onDrop={onDrop}
-        onSquareClick={onSquareClick}
+        players={players}
+        fen={displayedFen}
+        playerColor={myColor}
+        canDrag={!review.active && premove.canDrag}
+        currentSquareStyles={review.frame?.squareStyles ?? premove.styles}
+        onDrop={premove.onDrop}
+        onSquareClick={premove.onSquareClick}
       />
 
       <GameResultModal
@@ -598,5 +668,6 @@ export default function GameRoom({
         />
       )}
     </div>
+    </PremoveContext.Provider>
   );
 }

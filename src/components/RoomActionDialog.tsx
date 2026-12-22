@@ -3,8 +3,8 @@ import { useI18n } from '../i18n/I18nContext';
 import type { RoomActionType } from '../../shared/realtimeProtocol';
 
 interface RoomActionDialogProps {
-  action: RoomActionType;
-  requesterName: string;
+  action: RoomActionType | 'localReset';
+  requesterName?: string;
   onRespond: (accept: boolean) => void;
 }
 
@@ -12,12 +12,12 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const declineButtonRef = useRef<HTMLButtonElement>(null);
-  const title = t('game.actionRequestTitle');
-  const prompt = t({
+  const title = action === 'localReset' ? t('single.resetGame') : t('game.actionRequestTitle');
+  const prompt = action === 'localReset' ? t('single.confirmReset') : t({
     undo: 'game.undoRequestPrompt',
     swap: 'game.swapRequestPrompt',
     reset: 'game.resetRequestPrompt',
-  }[action], { requesterName });
+  }[action], { requesterName: requesterName ?? '' });
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -76,7 +76,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             onClick={() => onRespond(false)}
             className="button-neutral rounded-xl py-3 text-sm font-semibold"
           >
-            {t('game.decline')}
+            {t(action === 'localReset' ? 'common.cancel' : 'game.decline')}
           </button>
           <button
             type="button"
@@ -84,7 +84,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             onClick={() => onRespond(true)}
             className="button-accent rounded-xl py-3 text-sm font-semibold"
           >
-            {t('game.approve')}
+            {t(action === 'localReset' ? 'single.resetGame' : 'game.approve')}
           </button>
         </div>
       </div>

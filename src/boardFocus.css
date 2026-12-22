@@ -1,0 +1,32 @@
+/* Keep the media elements mounted so toggling focus never restarts a call. */
+[data-board-focus] > [data-focus-hide] { display: none; }
+
+.focus-actions {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+}
+
+.focus-actions > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
+}
+
+.focus-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+@media (orientation: portrait), (min-height: 501px), (pointer: fine) {
+  [data-board-focus] .landscape-scroll-board {
+    padding-top: 0.25rem;
+    padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}

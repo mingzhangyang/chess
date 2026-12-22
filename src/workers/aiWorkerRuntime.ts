@@ -4,6 +4,9 @@ import { TT_BYTES } from '../utils/chess-ai/chessAITranspositionTable';
 import {
   STOCKFISH_LEVELS,
   resolveStockfishMaxMoveTimeMs,
+  resolveAiSearchTimeMs,
+  isStockfishDifficulty,
+  resolveStockfishSkill,
 } from '../utils/aiWorkerPolicy';
 import type { AiEngineBackend, EngineAdapter } from './engineAdapter';
 import { StockfishWasmAdapter } from './stockfishWasmAdapter';
@@ -63,8 +66,8 @@ const MAX_AI_TUNING_STRING_LENGTH = 32;
 const UCI_MOVE_PATTERN = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 // The longest think time any level may request; each level's own cap applies later.
-const MAX_AI_TIME_LIMIT_MS = Math.max(...Object.values(STOCKFISH_LEVELS).map((level) => level.maxMoveTimeMs));
-const AI_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd']);
+const MAX_AI_TIME_LIMIT_MS = Math.max(...Object.keys(STOCKFISH_LEVELS).map(resolveStockfishMaxMoveTimeMs));
+const AI_DIFFICULTIES = new Set(['easy', 'medium', 'hard', ...Object.keys(STOCKFISH_LEVELS)]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -156,9 +159,6 @@ const FALLBACK_TIME_LIMITS_MS: Record<string, number> = {
   easy: 250,
   medium: 600,
   hard: 1600,
-  expert: 3200,
-  grandmaster: STOCKFISH_LEVELS.grandmaster.defaultMoveTimeMs,
-  wcd: STOCKFISH_LEVELS.wcd.defaultMoveTimeMs,
 };
 
 export const resolveAiFallbackTimeLimit = (
@@ -166,10 +166,12 @@ export const resolveAiFallbackTimeLimit = (
   requestedTimeLimitMs: number | undefined,
   elapsedMs: number,
 ): number => {
-  const requested = requestedTimeLimitMs !== undefined
+  const requested = isStockfishDifficulty(difficulty)
+    ? resolveAiSearchTimeMs('stockfish-wasm', difficulty, requestedTimeLimitMs)
+    : requestedTimeLimitMs !== undefined
     && Number.isFinite(requestedTimeLimitMs)
     && requestedTimeLimitMs > 0
-    ? Math.min(resolveStockfishMaxMoveTimeMs(difficulty), Math.max(1, Math.floor(requestedTimeLimitMs)))
+    ? Math.min(20_000, Math.max(1, Math.floor(requestedTimeLimitMs)))
     : FALLBACK_TIME_LIMITS_MS[difficulty] ?? 1000;
   const elapsed = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
   // The TS search cap applies only to the time left after Stockfish failed.
@@ -296,6 +298,7 @@ export async function handleAiComputeRequest(
 
   try {
     const backend = runtimeDeps.resolveBackend(payload.backend);
+    const stockfish = backend === 'stockfish-wasm' && isStockfishDifficulty(payload.difficulty);
     const computeInput = {
       fen: payload.fen,
       ...(payload.history === undefined ? {} : { history: payload.history }),
@@ -303,8 +306,8 @@ export async function handleAiComputeRequest(
       ...(payload.historyTruncated === undefined ? {} : { historyTruncated: payload.historyTruncated }),
       difficulty: payload.difficulty,
       tuning: payload.tuning,
-      timeLimitMs: payload.timeLimitMs,
-      stockfishSkillLevel: payload.stockfishSkillLevel,
+      timeLimitMs: stockfish ? resolveAiSearchTimeMs(backend, payload.difficulty, payload.timeLimitMs) : payload.timeLimitMs,
+      stockfishSkillLevel: stockfish ? resolveStockfishSkill(payload.difficulty, payload.stockfishSkillLevel) : payload.stockfishSkillLevel,
       // The switch applies to the TS backend only, so a Stockfish fallback never sees it.
       ...(backend === 'ts' && payload.tsSearchKernel !== undefined ? { tsSearchKernel: payload.tsSearchKernel } : {}),
     };

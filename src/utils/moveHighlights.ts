@@ -21,20 +21,28 @@ const SELECTED_SQUARE_STYLE: React.CSSProperties = {
   backgroundImage: 'linear-gradient(var(--board-selected-bg), var(--board-selected-bg))',
 };
 const QUIET_MOVE_STYLE: React.CSSProperties = {
-  backgroundImage: 'linear-gradient(var(--board-legal-bg), var(--board-legal-bg))',
+  backgroundImage: 'radial-gradient(circle closest-side, var(--board-legal-bg) 27%, rgba(255,255,255,.42) 29% 31%, transparent 33%)',
 };
 const CAPTURE_STYLE: React.CSSProperties = {
-  backgroundImage: 'linear-gradient(var(--board-capture-bg), var(--board-capture-bg))',
+  backgroundImage: 'radial-gradient(circle closest-side, transparent 77%, var(--board-capture-bg) 79% 92%, rgba(255,255,255,.45) 94% 96%, transparent 98%)',
 };
 const LAST_MOVE_STYLE: React.CSSProperties = {
   backgroundImage: 'linear-gradient(var(--board-last-move-bg), var(--board-last-move-bg))',
 };
 const CHECK_STYLE: React.CSSProperties = {
-  backgroundImage: 'linear-gradient(var(--board-check-bg), var(--board-check-bg))',
+  backgroundImage: 'radial-gradient(circle closest-side, #e43242 15%, var(--board-check-bg) 78%, transparent 124%)',
 };
 const INVALID_STYLE: React.CSSProperties = {
   backgroundImage: 'linear-gradient(var(--board-invalid-bg), var(--board-invalid-bg))',
 };
+
+export function boardMotionOptions(reducedMotion: boolean) {
+  return {
+    animationDurationInMs: reducedMotion ? 0 : 175,
+    showAnimations: !reducedMotion,
+    draggingPieceGhostStyle: { opacity: 0.32 },
+  };
+}
 
 export function findCheckedKingSquare(game: Chess): string | null {
   if (!game.isCheck()) return null;
@@ -74,25 +82,19 @@ export function buildCurrentSquareStyles({
   invalidMoveSquare,
 }: BuildCurrentSquareStylesParams): SquareStyles {
   const squareStyles: SquareStyles = {};
-  // Last move provides a background cue, but active legal moves must remain visible.
+  // Keep previous move cues visible underneath dots, rings and check halos.
+  const overlay = (square: string, style: React.CSSProperties) => {
+    const underneath = squareStyles[square]?.backgroundImage;
+    squareStyles[square] = underneath && style.backgroundImage
+      ? { ...style, backgroundImage: `${style.backgroundImage}, ${underneath}` }
+      : { ...style };
+  };
   if (lastMove) {
-    squareStyles[lastMove.from] = { ...LAST_MOVE_STYLE };
-    squareStyles[lastMove.to] = { ...LAST_MOVE_STYLE };
+    overlay(lastMove.from, LAST_MOVE_STYLE);
+    overlay(lastMove.to, LAST_MOVE_STYLE);
   }
-  for (const [square, style] of Object.entries(optionSquares)) {
-    squareStyles[square] = { ...squareStyles[square], ...style };
-  }
-  if (checkedKingSquare) {
-    squareStyles[checkedKingSquare] = {
-      ...squareStyles[checkedKingSquare],
-      ...CHECK_STYLE,
-    };
-  }
-  if (invalidMoveSquare) {
-    squareStyles[invalidMoveSquare] = {
-      ...squareStyles[invalidMoveSquare],
-      ...INVALID_STYLE,
-    };
-  }
+  for (const [square, style] of Object.entries(optionSquares)) overlay(square, style);
+  if (checkedKingSquare) overlay(checkedKingSquare, CHECK_STYLE);
+  if (invalidMoveSquare) overlay(invalidMoveSquare, INVALID_STYLE);
   return squareStyles;
 }

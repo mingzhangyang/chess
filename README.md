@@ -7,13 +7,21 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs)
 - Single-player mode with difficulty levels
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
-- Expert difficulty defaults to `stockfish.wasm` in Web Workers (automatic fallback to built-in TS engine)
-- Grand Master is Expert's `stockfish.wasm` at full strength (skill 20) with a longer think time: 8 s by default, adjustable up to 30 s
-- World Champion Difficulty (WCD) is Expert's `stockfish.wasm` at full strength (skill 20) with a longer think time: 15 s by default, adjustable up to 60 s (Expert tops out at 20 s)
+- Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
+- Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
+- Touch controls support tap or drag, off-board cancellation, optional vibration on supported devices, landscape side controls and focus mode.
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)
 - Localized SEO entry pages and localized privacy pages
 - Cloudflare Worker routing for app pages and realtime endpoints
+
+## Playing and reviewing games
+
+- Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.
+- Replay shows the position before the last move and steps forward automatically. Review is read-only. The opponent can still move while you review.
+- During the opponent’s turn, select a piece and its destination to queue one premove. Cancel with the premove button or Escape. The move plays only if it is legal after the reply.
+- Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
+- Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
 
 ## Tech Stack
 
@@ -125,7 +133,7 @@ For privacy-related requests, contact:
 
 ## AI Backend Notes
 
-- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to `stockfish.wasm` for `expert`, `grandmaster` and `wcd` (see `STOCKFISH_LEVELS` in `src/utils/aiWorkerPolicy.ts`).
+- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to `stockfish.wasm` for `expert`, `grandmaster`, `wcd` and `custom` (see `STOCKFISH_LEVELS` in `src/utils/aiWorkerPolicy.ts`).
 - When a `stockfish.wasm` init/search attempt fails, the worker automatically falls back to the TypeScript engine.
 - Worker telemetry events may include backend, timeout, and fallback diagnostics; they are technical signals and do not include chat/audio/video payloads.
 

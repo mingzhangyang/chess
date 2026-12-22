@@ -49,6 +49,8 @@ test('an in-progress game round-trips with its history, color and difficulty', (
   assert.ok(restored);
   assert.equal(restored.game.fen(), game.fen());
   assert.deepEqual(restored.game.history(), game.history());
+  assert.deepEqual(restored.moves.map(move => move.san), game.history());
+  assert.equal(restored.moves.at(-1)?.after, game.fen());
   assert.deepEqual(restored.lastMove, { from: 'f1', to: 'b5' });
   assert.equal(restored.playerColor, 'b');
 });
@@ -257,4 +259,15 @@ test('storage failures never break gameplay', () => {
   assert.equal(readSavedSinglePlayerGame(null), null);
   assert.doesNotThrow(() => persistSinglePlayerGame(throwing, play(['e4']), 'easy', 'w'));
   assert.doesNotThrow(() => persistSinglePlayerGame(null, play(['e4']), 'easy', 'w'));
+});
+
+test('only a successful save of a resumable game warrants a saved message', () => {
+  const game = new Chess();
+  const storage = new MemoryStorage();
+  const save = () => persistSinglePlayerGame(storage, game, 'easy', 'w');
+  assert.equal(save(), false);
+  game.move('e4');
+  assert.equal(save(), true);
+  storage.setItem = () => { throw new Error('quota'); };
+  assert.equal(save(), false);
 });

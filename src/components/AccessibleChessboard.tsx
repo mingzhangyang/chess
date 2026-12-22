@@ -1,7 +1,14 @@
+import { BoardViewContext } from './BoardTools';
+import { useBoardMarks } from '../hooks/useBoardMarks';
+import { adjacentSquare } from '../utils/boardNavigation';
 import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { ChessboardOptions, SquareHandlerArgs } from 'react-chessboard';
 import { useI18n } from '../i18n/I18nContext';
+import { useBoardAppearance } from '../hooks/useBoardAppearance';
+import { modernPieces } from './ModernPieces';
+
+const notation = { fontSize: 'clamp(9px, 1.6cqw, 15px)', fontWeight: 700, lineHeight: 1, pointerEvents: 'none' } as const;
 
 interface AccessibleChessboardProps {
   options: ChessboardOptions;
@@ -18,6 +25,34 @@ const PIECE_NAMES = {
 
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
+  const { palette, pieces } = useBoardAppearance();
+
+  const view = React.useContext(BoardViewContext);
+  const bottom = view?.bottom ?? (options.boardOrientation === 'black' ? 'b' : 'w');
+  const orientation = bottom === 'w' ? 'white' : 'black';
+  const drawing = !!view?.drawing;
+  const locked = drawing || !!view?.reviewing;
+  const { arrows, circles, handlers, selectMark } = useBoardMarks(bottom, drawing, options.position, view?.cleared ?? 0);
+
+  const [activeSquare, setActiveSquare] = React.useState(orientation === 'black' ? 'e7' : 'e2');
+  const region = React.useRef<HTMLDivElement>(null);
+
+  // react-chessboard mounts a focusable drag handle inside each occupied
+  // square, including after moves. The square already handles keyboard input.
+  React.useLayoutEffect(() => {
+    const board = region.current;
+    if (!board) return;
+    const hideDragHandles = () => {
+      board.querySelectorAll<HTMLElement>('[data-board-cell] [tabindex="0"]').forEach(handle => {
+        handle.removeAttribute('tabindex');
+        handle.setAttribute('aria-hidden', 'true');
+      });
+    };
+    hideDragHandles();
+    const observer = new MutationObserver(hideDragHandles);
+    observer.observe(board, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
 
   const squareRenderer = useCallback(({ piece, square, children }: SquareHandlerArgs & { children?: React.ReactNode }) => {
     const pieceType = piece?.pieceType.slice(1).toLowerCase() as keyof typeof PIECE_NAMES | undefined;
@@ -28,17 +63,26 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       : t('game.boardSquare', { square });
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = adjacentSquare(square, event.key, orientation);
+      if (target) {
+        event.preventDefault();
+        region.current?.querySelector<HTMLElement>(`[data-board-cell="${target}"]`)?.focus();
+        return;
+      }
       if (event.key !== 'Enter' && event.key !== ' ') {
         return;
       }
       event.preventDefault();
-      options.onSquareClick?.({ piece, square });
+      if (drawing) selectMark(square);
+      else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
     return (
       <div
         role="button"
-        tabIndex={0}
+        data-board-cell={square}
+        tabIndex={square === activeSquare ? 0 : -1}
+        onFocus={() => setActiveSquare(square)}
         aria-label={ariaLabel}
         aria-roledescription={t('game.boardSquareRole')}
         onKeyDown={handleKeyDown}
@@ -46,17 +90,54 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         style={options.squareStyles?.[square]}
       >
         {children}
+        {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
       </div>
     );
-  }, [options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, orientation, drawing, locked, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo(() => ({
     ...options,
+    boardOrientation: orientation,
+    allowDrawingArrows: false,
+    arrows,
+    allowDragging: locked ? false : options.allowDragging,
+    onSquareClick: locked ? undefined : options.onSquareClick,
+    onPieceClick: locked ? undefined : options.onPieceClick,
+    onPieceDrop: locked ? undefined : options.onPieceDrop,
+    // Offset only the preview. The highlighted square under the finger remains the drop target.
+    allowDragOffBoard: true,
+    dragActivationDistance: 5,
+    draggingPieceStyle: {
+      ...options.draggingPieceStyle,
+      translate: '0 var(--drag-lift, 0px)',
+      pointerEvents: 'none',
+    } as React.CSSProperties,
+    dropSquareStyle: { boxShadow: 'inset 0 0 0 3px var(--accent), inset 0 0 0 4px var(--accent-contrast)' },
+    pieces: pieces === 'modern' ? modernPieces : options.pieces,
+    darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
+    lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
+    alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
+    numericNotationStyle: { ...notation, top: 2, left: 2 },
     squareRenderer,
-  }), [options, squareRenderer]);
+  }), [options, pieces, squareRenderer, orientation, locked, arrows]);
 
   return (
-    <div role="region" aria-label={t('game.boardLabel')} aria-describedby="chessboard-instructions" className="h-full w-full">
+    <div
+      ref={region}
+      {...handlers}
+      onContextMenu={event => event.preventDefault()}
+      onPointerDownCapture={event => {
+        handlers.onPointerDownCapture(event);
+        if (event.isPrimary) {
+          event.currentTarget.style.setProperty('--drag-lift', event.pointerType === 'touch' ? 'max(-36px, -70%)' : '0px');
+        }
+      }}
+      data-board-theme={palette}
+      role="region"
+      aria-label={t('game.boardLabel')}
+      aria-describedby="chessboard-instructions"
+      className="h-full w-full [container-type:inline-size]"
+    >
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}
       </p>
