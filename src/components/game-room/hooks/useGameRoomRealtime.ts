@@ -5,6 +5,7 @@ import type { ChatMessage, RoomActionType, RoomUser } from '../../../../shared/r
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
 import { appendFenHistory } from '../../../utils/fenHistoryReplay';
+import { roomStateKeepsPremove } from '../../../utils/premove';
 import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMove';
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { LastMove } from '../../../utils/moveHighlights';
@@ -116,9 +117,11 @@ export function useGameRoomRealtime({
   setResetPulse,
   setPendingRoomAction,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
-  // Resync can restore the very same FEN. Invalidate local intentions even then.
+  // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
   const invalidatePremove = () => setPremoveEpoch(value => value + 1);
+  // onRoomState's payload shadows myColor.
+  const currentColor = myColor;
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
   const {
     remoteStream,
@@ -200,12 +203,16 @@ export function useGameRoomRealtime({
         }
       },
       onRoomState: ({ users: roomUsers, fen, fenHistory, myColor }) => {
-        invalidatePremove();
         setUsers(roomUsers);
+        const syncedHistory = fenHistory?.at(-1) === fen ? fenHistory : [fen];
+        // Also sent to everyone when any user joins or leaves.
+        if (!roomStateKeepsPremove(
+          { color: currentColor, history: fenHistoryRef.current },
+          { color: myColor, history: syncedHistory },
+        )) invalidatePremove();
         setMyColor(myColor);
         const syncedGame = loadFen(fen);
         if (syncedGame) {
-          const syncedHistory = fenHistory?.at(-1) === fen ? fenHistory : [fen];
           const previousFen = syncedHistory.at(-2);
           const before = previousFen ? loadFen(previousFen) : null;
           setLastMove(before ? deriveLastMoveFromFen(before, fen) : null);

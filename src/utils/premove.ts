@@ -39,3 +39,15 @@ export function resolvePremove(
   return game.moves({ square: queued.from, verbose: true }).some(move => move.to === queued.to)
     ? 'play' : 'clear';
 }
+
+interface SeatPosition {
+  readonly color: Color | null;
+  readonly history: readonly string[];
+}
+
+/** A premove depends only on the player's seat, the live FEN and the one before it. */
+export function roomStateKeepsPremove(current: SeatPosition, next: SeatPosition): boolean {
+  return current.color === next.color
+    && current.history.at(-1) === next.history.at(-1)
+    && current.history.at(-2) === next.history.at(-2);
+}
