@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { useI18n } from '../i18n/I18nContext';
 import { capturesFromFens } from '../utils/boardPlayers';
 import { changedMove } from '../utils/fenHistoryReplay';
+import { getFenMoveCounter } from '../utils/gameStartFen';
 import { buildCurrentSquareStyles, findCheckedKingSquare } from '../utils/moveHighlights';
 
 const labels = {
@@ -35,6 +36,24 @@ export function getReviewFrame(fens: readonly string[], index: number) {
   };
 }
 
+// Halfmoves since the game's first position, as recorded in the FEN.
+function fenPly(fen: string): number {
+  const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(fen);
+  return firstMoveNumber * 2 + (startsWithBlack ? 1 : 0);
+}
+
+/** Where a selected position is now that the history may have slid, shrunk or restarted. */
+export function locateReviewPosition(
+  fens: readonly string[], selected: { index: number; fen: string },
+): number | null {
+  if (fens.length < 2) return null;
+  // A sliding window only moves a position towards the start.
+  const index = fens.lastIndexOf(selected.fen, selected.index);
+  if (index !== -1) return index < fens.length - 1 ? index : null;
+  // Older than everything retained: show the oldest position still available.
+  return fenPly(selected.fen) < fenPly(fens[0]) ? 0 : null;
+}
+
 interface Selection {
   index: number;
   fen: string;
@@ -47,11 +66,10 @@ export function useGameReview(fens: readonly string[]) {
   const text = labels[language];
   const [selection, setSelection] = useState<Selection | null>(null);
   const end = Math.max(fens.length - 1, 0);
-  // A reset, takeback or sliding history window can invalidate the selected position.
-  const frame = useMemo(() => selection && fens[selection.index] === selection.fen
-    ? getReviewFrame(fens, selection.index)
-    : null, [fens, selection]);
-  const index = frame && selection ? selection.index : end;
+  // A reset or takeback can remove the selected position; a full history window slides it.
+  const found = useMemo(() => selection && locateReviewPosition(fens, selection), [fens, selection]);
+  const frame = useMemo(() => found === null ? null : getReviewFrame(fens, found), [fens, found]);
+  const index = frame && found !== null ? found : end;
   const active = frame !== null;
   const live = useCallback(() => setSelection(null), []);
   const go = useCallback((target: number, replay = false) => {
@@ -61,11 +79,16 @@ export function useGameReview(fens: readonly string[]) {
   useEffect(() => {
     if (!selection) return;
     if (!active) return live();
+    // Remember the new place before the window slides again.
+    if (fens[index] !== selection.fen || index !== selection.index) {
+      setSelection({ ...selection, index, fen: fens[index] });
+      return;
+    }
     if (!selection.replay) return;
     // If another move arrives during playback, finish at the requested move.
     const timer = window.setTimeout(() => go(selection.index + 1), 500);
     return () => window.clearTimeout(timer);
-  }, [selection, active, go, live]);
+  }, [selection, active, fens, index, go, live]);
 
   useEffect(() => {
     if (!end) return;

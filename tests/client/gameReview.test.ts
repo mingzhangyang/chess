@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../../src/i18n/I18nContext';
-import { getReviewFrame, useGameReview } from '../../src/hooks/useGameReview';
+import { getReviewFrame, locateReviewPosition, useGameReview } from '../../src/hooks/useGameReview';
 import { MoveHistory } from '../../src/components/MoveHistory';
 
 test('review snapshots use only historical moves and leave live state intact', () => {
@@ -43,4 +43,23 @@ test('review controls provide correct ply indexes from a black-to-move setup', (
   for (const label of ['Previous move', 'Next move', 'Return to live game', 'Replay last move']) {
     assert.ok(html.includes(label));
   }
+});
+
+test('review follows its position when the retained history window slides', () => {
+  const game = new Chess();
+  const fens = [game.fen()];
+  for (const san of ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']) fens.push(game.move(san).after);
+  const window = fens.slice(0, 5);
+  const selected = { index: 2, fen: fens[2] };
+  assert.equal(locateReviewPosition(window, selected), 2);
+  assert.equal(locateReviewPosition(fens.slice(1, 6), selected), 1);
+  assert.equal(locateReviewPosition(fens.slice(2, 7), selected), 0);
+  // Fallen off the old end: stay in review at the oldest retained position.
+  assert.equal(locateReviewPosition(fens.slice(3, 7), selected), 0);
+  // Removed by a takeback or reset: there is nothing left to show.
+  assert.equal(locateReviewPosition(fens.slice(0, 2), selected), null);
+  assert.equal(locateReviewPosition([fens[0]], { index: 0, fen: fens[0] }), null);
+  const other = new Chess();
+  const branch = [other.fen(), other.move('d4').after, other.move('d5').after, other.move('c4').after];
+  assert.equal(locateReviewPosition(branch, selected), null);
 });
