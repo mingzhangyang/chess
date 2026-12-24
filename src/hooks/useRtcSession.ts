@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import type {
   AnswerBroadcastPayload,
@@ -12,6 +12,8 @@ interface UseRtcSessionOptions {
   roomId: string;
   userName: string;
   canUseMedia?: boolean;
+  /** Asks the room for relay servers. An empty list means it has none. */
+  loadIceServers?: () => Promise<RTCIceServer[]>;
   onMediaError?: (error: unknown) => void;
   onIceCandidateError?: (error: unknown) => void;
   onIceConfigWarning?: (details: { missingTurn: boolean; totalServers: number }) => void;
@@ -64,6 +66,7 @@ export function useRtcSession({
   roomId,
   userName,
   canUseMedia = false,
+  loadIceServers,
   onMediaError,
   onIceCandidateError,
   onIceConfigWarning,
@@ -79,6 +82,8 @@ export function useRtcSession({
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const activePeerIdRef = useRef<string | null>(null);
+  // The opponent and any offer from them. Known before this player turns on the
+  // camera, so only their leaving clears it, not a change of the local media.
   const pendingPeerRef = useRef<PendingPeer | null>(null);
   const pendingOfferRef = useRef<PendingOffer | null>(null);
   const pendingIceCandidatesRef = useRef(new Map<string, RTCIceCandidateInit[]>());
@@ -86,20 +91,15 @@ export function useRtcSession({
   const onMediaErrorRef = useRef(onMediaError);
   const onIceCandidateErrorRef = useRef(onIceCandidateError);
   const onIceConfigWarningRef = useRef(onIceConfigWarning);
-
-  const iceServers = useMemo(() => getIceServers(), []);
+  const loadIceServersRef = useRef(loadIceServers);
+  const iceServersRef = useRef<RTCIceServer[]>([]);
 
   useEffect(() => {
     onMediaErrorRef.current = onMediaError;
     onIceCandidateErrorRef.current = onIceCandidateError;
     onIceConfigWarningRef.current = onIceConfigWarning;
-  }, [onMediaError, onIceCandidateError, onIceConfigWarning]);
-
-  useEffect(() => {
-    if (!hasTurnServer(iceServers)) {
-      onIceConfigWarningRef.current?.({ missingTurn: true, totalServers: iceServers.length });
-    }
-  }, [iceServers]);
+    loadIceServersRef.current = loadIceServers;
+  }, [loadIceServers, onMediaError, onIceCandidateError, onIceConfigWarning]);
 
   const closePeerConnection = useCallback((peerId?: string) => {
     if (peerId && activePeerIdRef.current !== peerId) {
@@ -130,7 +130,7 @@ export function useRtcSession({
       activePeerIdRef.current = targetId;
       remoteDescriptionReadyRef.current = false;
 
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
       peerConnectionRef.current = pc;
 
       stream.getTracks().forEach((track) => {
@@ -169,7 +169,7 @@ export function useRtcSession({
 
       return pc;
     },
-    [closePeerConnection, iceServers],
+    [closePeerConnection],
   );
 
   const drainPendingIceCandidates = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
@@ -239,9 +239,6 @@ export function useRtcSession({
       setLocalStream(null);
       setRemoteStream(null);
       closePeerConnection();
-      pendingPeerRef.current = null;
-      pendingOfferRef.current = null;
-      pendingIceCandidatesRef.current.clear();
       if (!canUseMedia && isMediaEnabled) {
         setIsMediaEnabled(false);
       }
@@ -252,10 +249,17 @@ export function useRtcSession({
 
     const setupMedia = async () => {
       try {
+        const roomIceServers = loadIceServersRef.current?.() ?? [];
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        const fromRoom = await roomIceServers;
         if (cancelled) {
           stopStream(stream);
           return;
+        }
+        // A connection only starts once localStream is set, so the servers are known by then.
+        iceServersRef.current = fromRoom.length > 0 ? fromRoom : getIceServers();
+        if (!hasTurnServer(iceServersRef.current)) {
+          onIceConfigWarningRef.current?.({ missingTurn: true, totalServers: iceServersRef.current.length });
         }
         setLocalStream(stream);
         localStreamRef.current = stream;
@@ -274,9 +278,6 @@ export function useRtcSession({
       setLocalStream(null);
       setRemoteStream(null);
       closePeerConnection();
-      pendingPeerRef.current = null;
-      pendingOfferRef.current = null;
-      pendingIceCandidatesRef.current.clear();
       setIsMicOn(true);
       setIsVideoOn(true);
     };

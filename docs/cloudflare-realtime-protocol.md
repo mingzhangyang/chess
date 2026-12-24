@@ -24,6 +24,7 @@ Room access and admission:
 - `offer`: `{ targetId: string, offer: RTCSessionDescriptionInit }`
 - `answer`: `{ targetId: string, answer: RTCSessionDescriptionInit }`
 - `ice-candidate`: `{ targetId: string, candidate: RTCIceCandidateInit }`
+- `request-ice-servers` takes no payload. Only seated players get an answer.
 
 ## Server -> Client
 - `connected`: `{ id: string }`
@@ -41,6 +42,7 @@ Room access and admission:
 - `offer`: `{ senderId, offer }`
 - `answer`: `{ senderId, answer }`
 - `ice-candidate`: `{ senderId, candidate }`
+- `ice-servers`: `{ iceServers }` with short-lived relay credentials, shared by the room for 10 minutes. The list is empty when no TURN key is configured or Cloudflare does not answer.
 - `error`: `{ code }`
 
 ## Connections and seats

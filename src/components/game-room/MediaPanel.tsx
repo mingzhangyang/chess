@@ -7,6 +7,7 @@ interface MediaPanelProps {
   remoteVideoRef: React.RefObject<HTMLVideoElement | null>;
   localVideoRef: React.RefObject<HTMLVideoElement | null>;
   opponentName: string;
+  isOpponentPresent: boolean;
   userName: string;
   mobilePrimaryView: 'opponent' | 'self';
   canEnableMedia: boolean;
@@ -24,6 +25,7 @@ export const MediaPanel = React.memo(function MediaPanel({
   remoteVideoRef,
   localVideoRef,
   opponentName,
+  isOpponentPresent,
   userName,
   mobilePrimaryView,
   canEnableMedia,
@@ -75,7 +77,7 @@ export const MediaPanel = React.memo(function MediaPanel({
             />
           ) : (
             <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs text-slate-400 md:text-sm">
-              {t('game.waitingOpponent')}
+              {t(isOpponentPresent ? 'game.opponentNoVideo' : 'game.waitingOpponent')}
             </div>
           )}
           <div className="absolute bottom-1 left-1 rounded bg-black/50 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm sm:bottom-2 sm:left-2">

@@ -20,10 +20,12 @@ import {
   isObjectRecord,
   isResumeToken,
   isTimeControl,
+  type IceServer,
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
 import { SEAT_HOLD_MS, SeatStore } from './SeatStore';
+import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
 
 interface JoinPayload {
@@ -118,9 +120,11 @@ export class RoomDurableObject {
   private readonly rateLimiters = new Map<WebSocket, SessionRateLimiters>();
   private pendingRoomAction: PendingRoomAction | null = null;
   private commandQueue: Promise<void> = Promise.resolve();
+  private readonly getIceServers: (now: number) => Promise<IceServer[]>;
 
-  constructor(state: DurableObjectState, _env: Env) {
+  constructor(state: DurableObjectState, env: Env) {
     this.state = state;
+    this.getIceServers = createIceServerProvider(env);
     this.roomState = new RoomStateStore(state);
     this.sessions = new SessionRegistry();
 
@@ -257,6 +261,15 @@ export class RoomDurableObject {
       }
       case 'action-response': {
         this.enqueueSessionCommand(ws, session, () => this.handleActionResponse(ws, session, event.payload));
+        return;
+      }
+      case 'request-ice-servers': {
+        this.enqueueSessionCommand(ws, session, () => {
+          if (session.color) {
+            // The room must not wait for an outside service.
+            this.runInBackground(this.sendIceServers(ws));
+          }
+        });
         return;
       }
       case 'offer': {
@@ -442,6 +455,11 @@ export class RoomDurableObject {
       await this.resolveAction(this.pendingRoomAction, false);
     }
     this.syncRoomStateToAll();
+  }
+
+  private async sendIceServers(ws: WebSocket): Promise<void> {
+    const iceServers = await this.getIceServers(Date.now());
+    this.send(ws, { type: 'ice-servers', payload: { iceServers } });
   }
 
   private async handleResign(ws: WebSocket, session: Session): Promise<void> {
@@ -826,7 +844,7 @@ export class RoomDurableObject {
 
   private runInBackground(work: Promise<unknown>): void {
     void work.catch((error: unknown) => {
-      console.error(JSON.stringify({ event: 'room-cleanup-failed', error: String(error) }));
+      console.error(JSON.stringify({ event: 'room-background-work-failed', error: String(error) }));
     });
   }
 
@@ -868,7 +886,8 @@ export class RoomDurableObject {
     if (eventType === 'chat-message') {
       return 'chat';
     }
-    if (eventType === 'offer' || eventType === 'answer' || eventType === 'ice-candidate') {
+    if (eventType === 'offer' || eventType === 'answer' || eventType === 'ice-candidate'
+      || eventType === 'request-ice-servers') {
       return 'signaling';
     }
     return 'control';

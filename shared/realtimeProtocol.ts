@@ -64,6 +64,13 @@ export interface GameEnd {
   reason: 'resignation' | 'agreement' | 'timeout';
 }
 
+/** Same shape as the browser's RTCIceServer, which the Worker's types lack. */
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
 export interface JoinRoomPayload {
   userName: string;
   /** Used only when this client opens a new room. */
@@ -221,6 +228,7 @@ export interface ClientEventMap {
   'request-reset': undefined;
   'request-swap': undefined;
   'request-draw': undefined;
+  'request-ice-servers': undefined;
   resign: undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
@@ -244,6 +252,8 @@ export interface ServerEventMap {
   offer: OfferBroadcastPayload;
   answer: AnswerBroadcastPayload;
   'ice-candidate': IceCandidateBroadcastPayload;
+  /** Empty when the server has no relay configured. */
+  'ice-servers': { iceServers: IceServer[] };
   error: ErrorPayload;
 }
 
@@ -290,6 +300,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'request-reset',
   'request-swap',
   'request-draw',
+  'request-ice-servers',
   'resign',
   'action-response',
   'offer',
@@ -313,6 +324,7 @@ const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
   'offer',
   'answer',
   'ice-candidate',
+  'ice-servers',
   'error',
 ]);
 

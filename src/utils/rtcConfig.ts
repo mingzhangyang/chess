@@ -38,6 +38,6 @@ export function getIceServers(): RTCIceServer[] {
 export function hasTurnServer(servers: RTCIceServer[]): boolean {
   return servers.some((server) => {
     const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
-    return urls.some((url) => typeof url === 'string' && url.startsWith('turn:'));
+    return urls.some((url) => typeof url === 'string' && /^turns?:/.test(url));
   });
 }

@@ -32,4 +32,10 @@ export interface StoredRoomState {
 export type ClientEnvelope = SharedClientEnvelope;
 export type ServerEnvelope = SharedServerEnvelope;
 
-export type Env = globalThis.Env;
+/** Worker secrets. Without them calls use only the public STUN servers. */
+export interface TurnSecrets {
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
+}
+
+export type Env = globalThis.Env & TurnSecrets;

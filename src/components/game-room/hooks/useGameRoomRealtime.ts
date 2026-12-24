@@ -40,6 +40,9 @@ const REQUEST_REJECTED: Record<RoomActionType, string> = {
   draw: 'game.drawRequestRejected',
 };
 
+/** Longer than the server waits for its relay provider. */
+const ICE_SERVERS_TIMEOUT_MS = 4_000;
+
 interface Telemetry {
   info: (name: string, data?: Record<string, unknown>) => void;
   warn: (name: string, data?: Record<string, unknown>) => void;
@@ -147,6 +150,12 @@ export function useGameRoomRealtime({
   const currentColor = myColor;
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
   const gameEndedRef = useRef(false);
+  const iceServersWaiterRef = useRef<((servers: RTCIceServer[]) => void) | null>(null);
+  const loadIceServers = useCallback(() => new Promise<RTCIceServer[]>((resolve) => {
+    iceServersWaiterRef.current = resolve;
+    window.setTimeout(() => resolve([]), ICE_SERVERS_TIMEOUT_MS);
+    socketRef.current?.emit('request-ice-servers');
+  }), [socketRef]);
   const {
     remoteStream,
     isMediaEnabled,
@@ -166,6 +175,7 @@ export function useGameRoomRealtime({
     roomId,
     userName,
     canUseMedia: myColor !== null,
+    loadIceServers,
     onMediaError: (error) => {
       telemetry.error('local-media-failed', { error: String(error) });
       setConnectionBanner(t('game.mediaUnavailable'));
@@ -422,6 +432,9 @@ export function useGameRoomRealtime({
         } catch (error) {
           telemetry.warn('ice-candidate-handling-failed', { error: String(error) });
         }
+      },
+      onIceServers: ({ iceServers }) => {
+        iceServersWaiterRef.current?.(iceServers);
       },
       onError: (payload) => {
         telemetry.warn('realtime-error', { code: payload.code });

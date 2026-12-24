@@ -482,6 +482,7 @@ export default function GameRoom({
             remoteVideoRef={remoteVideoRef}
             localVideoRef={localVideoRef}
             opponentName={opponentName}
+            isOpponentPresent={!opponentMissing}
             userName={userName}
             mobilePrimaryView={mobilePrimaryView}
             canEnableMedia={myColor !== null}

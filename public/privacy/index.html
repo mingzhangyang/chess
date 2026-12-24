@@ -53,7 +53,7 @@
             This policy explains what information is processed during gameplay, how it is used to run multiplayer sessions,
             and what controls you have.
           </p>
-          <p class="privacy-updated"><strong>Last updated</strong> March 3, 2026</p>
+          <p class="privacy-updated"><strong>Last updated</strong> December 24, 2026</p>
         </header>
 
         <div class="privacy-content">
@@ -63,7 +63,7 @@
               <li>Nickname and room ID used to create or join matches.</li>
               <li>Game events needed to keep the board state synchronized in real time.</li>
               <li>Optional chat, microphone, and camera streams when enabled.</li>
-              <li>Local preferences such as language and move-sound settings.</li>
+              <li>Local preferences such as language, move-sound settings and your last nickname.</li>
             </ul>
           </section>
 
@@ -99,6 +99,8 @@
               <li>In expert configurations, the app may initialize a local `stockfish.wasm` engine in a browser worker.</li>
               <li>If that backend fails to initialize or search in time, the worker can fall back to the built-in TypeScript engine.</li>
               <li>Diagnostic telemetry may record backend name, timeout/fallback reason, and request metadata (for example difficulty); it does not include chat, audio, or video content.</li>
+              <li>If the app fails, your browser sends an error report with the error message, technical trace, page path, app version and browser version. It contains no nickname, room ID, chat, audio or video.</li>
+              <li>When a direct call connection is not possible, encrypted audio and video may be relayed through Cloudflare.</li>
             </ul>
           </section>
 

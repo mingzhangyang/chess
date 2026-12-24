@@ -351,6 +351,12 @@ export default function Lobby({
           >
             {t('lobby.privacyPolicy')}
           </a>
+          <a
+            href="/third-party-notices.txt"
+            className="surface-panel-strong inline-flex h-11 items-center justify-center rounded-lg border border-[var(--panel-border)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
+          >
+            {t('lobby.licenses')}
+          </a>
           <label htmlFor="language-switcher" className="sr-only">
             {t('language.label')}
           </label>

@@ -139,8 +139,8 @@ export interface TestSession {
   roomFen: string;
 }
 
-export async function createRoom(state = new MockDurableObjectState()) {
-  const room = new RoomDurableObject(state as unknown as DurableObjectState, {} as never);
+export async function createRoom(state = new MockDurableObjectState(), env: Record<string, unknown> = {}) {
+  const room = new RoomDurableObject(state as unknown as DurableObjectState, env as never);
   await state.waitForReady();
   return { room, state };
 }

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv, splitVendorChunkPlugin} from 'vite';
 import {serviceWorkerPrecache} from './scripts/serviceWorkerPrecache';
+import {thirdPartyNotices} from './scripts/thirdPartyNotices';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
@@ -18,7 +19,7 @@ export default defineConfig(({mode}) => {
     || process.env.CF_PAGES_COMMIT_SHA?.slice(0, 8)
     || new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
   return {
-    plugins: [react(), tailwindcss(), splitVendorChunkPlugin(), serviceWorkerPrecache()],
+    plugins: [react(), tailwindcss(), splitVendorChunkPlugin(), thirdPartyNotices(), serviceWorkerPrecache()],
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
     },

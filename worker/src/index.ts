@@ -1,6 +1,7 @@
 import type { Env } from './types';
 import { RoomDurableObject } from './RoomDurableObject';
-import { isAllowedWebSocketOrigin, withSecurityHeaders } from './security';
+import { handleClientError } from './clientErrors';
+import { isAllowedOrigin, withSecurityHeaders } from './security';
 
 const EDGE_TTL_LONG_SECONDS = 31_536_000;
 const EDGE_TTL_SHORT_SECONDS = 60;
@@ -69,8 +70,12 @@ const app: ExportedHandler<Env> = {
       return withSecurityHeaders(Response.json({ status: 'ok' }), { isSecure: url.protocol === 'https:' });
     }
 
+    if (url.pathname === '/api/client-errors') {
+      return withSecurityHeaders(await handleClientError(request, env), { isSecure: url.protocol === 'https:' });
+    }
+
     if (isRealtimePath) {
-      if (!isAllowedWebSocketOrigin(request, env.ALLOWED_ORIGINS)) {
+      if (!isAllowedOrigin(request, env.ALLOWED_ORIGINS)) {
         return withSecurityHeaders(Response.json({ error: 'origin-not-allowed' }, { status: 403 }), {
           isSecure: url.protocol === 'https:',
         });

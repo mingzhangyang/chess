@@ -40,6 +40,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - `worker/`: Cloudflare Worker and Durable Object service
 - `tests/client/`: frontend and config tests
 - `tests/worker/`: worker routing and protocol tests
+- `e2e/`: browser tests against the built app and a local Worker
 - `public/`: static assets, sitemap, robots, privacy pages
 - `docs/`: migration and realtime protocol docs
 
@@ -71,11 +72,19 @@ Optional realtime runtime config:
 - `VITE_REALTIME_WS_URL`
 - `VITE_REALTIME_WS_PATHS` (default: `/ws,/api/ws`)
 - `VITE_REALTIME_MAX_RECONNECT_ATTEMPTS` (default: `8`)
-- `VITE_RTC_ICE_SERVERS` (JSON array; include TURN for production, using only short-lived browser-safe credentials)
+- `VITE_RTC_ICE_SERVERS` (JSON array of STUN servers. Used when the Worker has no TURN key. Never put long-lived TURN credentials here: the value is public.)
 
 Worker security configuration:
 
 - `ALLOWED_ORIGINS`: comma-separated browser origins allowed to open room WebSockets. If omitted, same-origin WebSockets are allowed. Configure this as a Worker variable, never as a `VITE_*` value.
+- `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`: a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/). Without it, video calls fail for players whose networks block direct connections. The Worker uses the key to create credentials that last 12 hours and gives them only to seated players. Relayed traffic is billed by Cloudflare. Set both as secrets:
+
+  ```bash
+  npx wrangler secret put TURN_KEY_ID
+  npx wrangler secret put TURN_KEY_API_TOKEN
+  ```
+
+  For local development, put them in `.dev.vars`, which git ignores.
 
 ## Commands
 
@@ -83,6 +92,7 @@ Worker security configuration:
 - `npm run build`: production build
 - `npm run preview`: preview built app
 - `npm run test`: run test suite
+- `npm run test:e2e`: build the app and run the browser tests in `e2e/`. Run `npx playwright install chromium` once before.
 - `npm run lint`: TypeScript type-check (`tsc --noEmit`)
 - `npm run worker:dev`: run Cloudflare Worker locally with development WebSocket origins enabled
 - `npm run worker:typegen`: generate Worker types
@@ -98,12 +108,20 @@ Worker config is in `wrangler.toml`:
 
 Set `ALLOWED_ORIGINS` to the deployed app origin before production use. Generated room IDs are 10 characters; shorter custom IDs are rejected to keep room IDs difficult to guess. Rooms also enforce per-room connection and per-session message limits.
 
+Errors in visitors' browsers are sent to `/api/client-errors` and appear in the Worker log with `event: "client-error"`. Reports contain no names or room IDs. Each address may send 20 per minute.
+
 Typical deployment flow:
 
 ```bash
 npm run build
 npm run worker:deploy
 ```
+
+## Third-party licenses
+
+The build publishes the licenses of all shipped packages at `/third-party-notices.txt`, linked from the lobby. It fails if a package has no license file, or if a GPL package is missing its source commit in `scripts/thirdPartyNotices.ts`.
+
+`stockfish.wasm` is under the GPL-3.0. Update its commit there when you update the package.
 
 ## SEO and Localization
 

@@ -43,7 +43,7 @@ function parseAllowedOrigins(value: string | undefined): string[] {
     .filter((origin): origin is string => origin !== null);
 }
 
-export function isAllowedWebSocketOrigin(request: Request, configuredOrigins?: string): boolean {
+export function isAllowedOrigin(request: Request, configuredOrigins?: string): boolean {
   const requestOrigin = request.headers.get('Origin');
   if (!requestOrigin) {
     // Non-browser clients do not have to send Origin. Authenticated/private rooms
