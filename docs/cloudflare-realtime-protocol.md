@@ -15,10 +15,10 @@ Room access and admission:
 - Each session is also subject to an overall message limit, a chat limit, and a signaling limit in a rolling 10-second window.
 
 ## Client -> Server
-- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean }`
+- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs } }`
 - `chat-message`: `string`
 - `chess-move`: `{ requestId: string, fen: string }`
-- `request-undo`, `request-swap`, `request-reset` take no payload.
+- `request-undo`, `request-swap`, `request-reset`, `request-draw` and `resign` take no payload.
 - `reset-game` is a legacy alias for `request-reset` with identical checks.
 - `action-response` takes `{ requestId: string, accept: boolean }`.
 - `offer`: `{ targetId: string, offer: RTCSessionDescriptionInit }`
@@ -27,12 +27,12 @@ Room access and admission:
 
 ## Server -> Client
 - `connected`: `{ id: string }`
-- `room-state`: `{ users, fen, fenHistory, myColor, role }`
+- `room-state`: `{ users, fen, fenHistory, clock?, result?, myColor, role }`
 - `user-joined`: `user`
 - `user-left`: `userId`
 - `seat-updated`: `{ role, myColor }`
 - `chat-message`: `{ id, senderId, senderName, text, timestamp }`
-- `chess-move`: `{ fen, actorId }`
+- `chess-move`: `{ fen, previousFen, clock?, actorId }`
 - `move-accepted`: `{ requestId, fen }`
 - `move-rejected`: `{ requestId, code, fen }`
 - `action-requested` carries `{ requestId, action, requesterId, requesterName }`.
@@ -59,6 +59,17 @@ Only joined players can request or approve actions. The opponent must approve an
 
 Only one request can be pending at a time. It expires after 60 seconds or when a participant leaves. Each move, undo and reset advances the stored board revision. A move cancels pending undo and reset requests. Approval checks the stored revision again after hibernation. Swaps are independent of the position and update both WebSocket attachments.
 
+A draw offer uses the same approval flow. It stays open when the offering player moves, so a draw can be offered along with a move. The opponent declines by moving. Both clients must send a resume token, or the server returns `reset-update-required`.
+
+## Results and clocks
+
+- `result` is `{ winner, reason }` with reason `resignation`, `agreement` or `timeout`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
+- `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and a reset starts a new game.
+- `timeControl` counts only when the sender is alone in a room where nothing has been played. `initialMs` is 30,000–10,800,000 and `incrementMs` is 0–60,000. Invalid values are ignored, which means no time limit.
+- `clock` is `{ initialMs, incrementMs, w, b, running }`. `w` and `b` are the milliseconds left when the message was sent. `running` is the side whose time is ticking, or `null`.
+- Time runs only after both sides have moved. It keeps running while a player is disconnected. The server decides timeouts from its own clock, by alarm and before each command. Running out of time against a bare king is a draw.
+- An undo keeps the remaining times. A reset restores them.
+
 ## Validation Bounds
 - Max inbound websocket message size: `64,000` bytes.
 - Max `chat-message` length: `500` chars after trim.
@@ -73,6 +84,7 @@ Only one request can be pending at a time. It expires after 60 seconds or when a
 - `rate-limited`
 - `not-joined`
 - `room-full`
+- `game-not-running`
 - `already-joined`
 - `unknown-event`
 - `invalid-chat-payload`

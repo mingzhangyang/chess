@@ -3,6 +3,9 @@ import Lobby, { type SinglePlayerStart } from './components/Lobby';
 import { isMoveSoundEnabled, setMoveSoundEnabled } from './utils/moveSound';
 import { getBrowserStorage, readSavedSinglePlayerGame, type SavedSinglePlayerGame } from './utils/singlePlayerSavedGame';
 import { useI18n } from './i18n/I18nContext';
+import type { TimeControl } from '../shared/realtimeProtocol';
+import { getTabStorage } from './utils/resumeToken';
+import { forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom } from './utils/roomLink';
 import { LANGUAGE_PATHS, OG_LANGUAGE_TAGS, normalizeLanguageTag } from './i18n/language';
 
 const GameRoom = lazy(() => import('./components/GameRoom'));
@@ -25,7 +28,22 @@ function isStandaloneMode(): boolean {
 
 export default function App() {
   const { language, setLanguage, t } = useI18n();
-  const [roomData, setRoomData] = useState<{ roomId: string; userName: string } | null>(null);
+  const [invitedRoomId, setInvitedRoomId] = useState(() => roomIdFromUrl(window.location.href));
+  // After a reload, go straight back to the room this tab was in.
+  const [roomData, setRoomData] = useState<{ roomId: string; userName: string; timeControl?: TimeControl } | null>(
+    () => readActiveRoom(invitedRoomId, getTabStorage()),
+  );
+  const enterRoom = useCallback((roomId: string, userName: string, timeControl?: TimeControl) => {
+    window.history.replaceState(window.history.state, '', withRoom(window.location.href, roomId));
+    rememberActiveRoom({ roomId, userName }, getTabStorage());
+    setRoomData({ roomId, userName, timeControl });
+  }, []);
+  const leaveRoom = useCallback(() => {
+    window.history.replaceState(window.history.state, '', withRoom(window.location.href, null));
+    forgetActiveRoom(getTabStorage());
+    setInvitedRoomId(null);
+    setRoomData(null);
+  }, []);
   const [singlePlayerMode, setSinglePlayerMode] = useState<{
     difficulty: string;
     savedGame: SavedSinglePlayerGame | null;
@@ -262,7 +280,8 @@ export default function App() {
       <main className="portrait-app-content relative z-10 min-h-dvh">
         {!roomData && !singlePlayerMode ? (
           <Lobby
-            onJoinMultiplayer={(roomId, userName) => setRoomData({ roomId, userName })}
+            onJoinMultiplayer={enterRoom}
+            invitedRoomId={invitedRoomId}
             onJoinSinglePlayer={(difficulty, start) => setSinglePlayerMode({ difficulty, savedGame: null, start })}
             savedGame={savedSinglePlayerGame}
             onResumeSinglePlayer={(savedGame) => setSinglePlayerMode({ difficulty: savedGame.difficulty, savedGame })}
@@ -274,7 +293,8 @@ export default function App() {
             <GameRoom
               roomId={roomData.roomId}
               userName={roomData.userName}
-              onLeave={() => setRoomData(null)}
+              timeControl={roomData.timeControl}
+              onLeave={leaveRoom}
               isDark={isDark}
               isSoundEnabled={isSoundEnabled}
               onToggleTheme={handleToggleTheme}

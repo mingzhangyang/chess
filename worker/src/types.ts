@@ -1,5 +1,6 @@
 import type {
   ClientEnvelope as SharedClientEnvelope,
+  GameEnd as SharedGameEnd,
   ClientEventType as SharedClientEventType,
   RoomActionType as SharedRoomActionType,
   MoveRejectCode as SharedMoveRejectCode,
@@ -18,7 +19,11 @@ export type MoveRequestPayload = SharedMoveRequestPayload;
 export type MoveRejectCode = SharedMoveRejectCode;
 export type WorkerErrorCode = SharedWorkerErrorCode;
 
+export type GameEnd = SharedGameEnd;
+
 export interface StoredRoomState {
+  clock?: unknown;
+  result?: GameEnd;
   fen: string;
   revision?: number;
   fenHistory?: string[];

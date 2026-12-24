@@ -2,11 +2,13 @@
 // runtime must stay out of the initial bundle.
 import type { Chess } from 'chess.js';
 import { hasThreefoldRepetition } from '../../shared/gameRules';
+import type { GameEnd } from '../../shared/realtimeProtocol';
 
 export type PlayerColor = 'w' | 'b';
 /** `decisive` is a won game seen by a spectator, who neither won nor lost. */
 export type GameOutcome = 'win' | 'loss' | 'draw' | 'decisive';
-export type GameEndReason = 'checkmate' | 'stalemate' | 'threefold' | 'insufficient' | 'fiftyMove' | 'draw';
+export type GameEndReason =
+  'checkmate' | 'stalemate' | 'threefold' | 'insufficient' | 'fiftyMove' | 'draw' | GameEnd['reason'];
 
 export interface GameResult {
   outcome: GameOutcome;
@@ -92,6 +94,17 @@ function resolveDrawReason(game: Chess, repeated: boolean): GameEndReason {
   return 'draw';
 }
 
+function outcomeFor(winner: PlayerColor | null, perspective: PlayerColor | null): GameOutcome {
+  if (winner === null) return 'draw';
+  if (perspective === null) return 'decisive';
+  return perspective === winner ? 'win' : 'loss';
+}
+
+/** Describes an ending announced by the room, such as a resignation. */
+export function describeGameEnd({ winner, reason }: GameEnd, perspective: PlayerColor | null): GameResult {
+  return { outcome: outcomeFor(winner, perspective), reason, winner };
+}
+
 /**
  * Describes a finished game from `perspective` (null for spectators).
  * Pass `fenHistory` when `game` was loaded from a FEN and lacks move history.
@@ -107,8 +120,7 @@ export function describeGameResult(
   if (game.isCheckmate()) {
     // The side to move is the side that has been mated.
     const winner: PlayerColor = game.turn() === 'w' ? 'b' : 'w';
-    const outcome: GameOutcome = perspective === null ? 'decisive' : perspective === winner ? 'win' : 'loss';
-    return { outcome, reason: 'checkmate', winner };
+    return { outcome: outcomeFor(winner, perspective), reason: 'checkmate', winner };
   }
 
   return { outcome: 'draw', reason: resolveDrawReason(game, repeated), winner: null };

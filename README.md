@@ -4,7 +4,8 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Features
 
-- Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs)
+- Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
+- Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
@@ -17,6 +18,8 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Playing and reviewing games
 
+- **Invite a friend** shares a link to the room. Reloading the page returns to the same room and color.
+- Choose a time control when you create a room. Clocks start once both sides have moved and are kept by the server.
 - Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.
 - Replay shows the position before the last move and steps forward automatically. Review is read-only. The opponent can still move while you review.
 - During the opponent’s turn, select a piece and its destination to queue one premove. Cancel with the premove button or Escape. The move plays only if it is legal after the reply.

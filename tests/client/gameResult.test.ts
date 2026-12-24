@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { describeGameResult, formatGameResult } from '../../src/utils/gameResult';
+import { describeGameEnd, describeGameResult, formatGameResult } from '../../src/utils/gameResult';
 import { translate } from '../../src/i18n/translations';
 import { appendFenHistory } from '../../src/utils/fenHistoryReplay';
 
@@ -115,4 +115,15 @@ test('positions only repeat when side to move, castling and en passant rights ma
     'e4', 'e5', 'Ke2', 'Ke7', 'Ke1', 'Ke8', 'Ke2', 'Ke7', 'Ke1', 'Ke8',
   ]);
   assert.equal(describeGameResult(game, 'w', fenHistory), null);
+});
+
+test('endings announced by the room are described from each side', () => {
+  assert.deepEqual(describeGameEnd({ winner: 'b', reason: 'resignation' }, 'b'),
+    { outcome: 'win', reason: 'resignation', winner: 'b' });
+  assert.deepEqual(describeGameEnd({ winner: 'b', reason: 'timeout' }, 'w'),
+    { outcome: 'loss', reason: 'timeout', winner: 'b' });
+  assert.deepEqual(describeGameEnd({ winner: 'w', reason: 'timeout' }, null),
+    { outcome: 'decisive', reason: 'timeout', winner: 'w' });
+  assert.deepEqual(describeGameEnd({ winner: null, reason: 'agreement' }, 'w'),
+    { outcome: 'draw', reason: 'agreement', winner: null });
 });

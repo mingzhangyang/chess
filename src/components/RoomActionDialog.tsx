@@ -2,8 +2,25 @@ import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n/I18nContext';
 import type { RoomActionType } from '../../shared/realtimeProtocol';
 
+/** Confirmations of the player's own action, as opposed to requests from the opponent. */
+type LocalAction = 'localReset' | 'localResign';
+
+const LOCAL_ACTIONS: Record<LocalAction, { title: string; prompt: string }> = {
+  localReset: { title: 'single.resetGame', prompt: 'single.confirmReset' },
+  localResign: { title: 'game.resign', prompt: 'game.confirmResign' },
+};
+
+const REQUEST_PROMPTS: Record<RoomActionType, string> = {
+  undo: 'game.undoRequestPrompt',
+  swap: 'game.swapRequestPrompt',
+  reset: 'game.resetRequestPrompt',
+  draw: 'game.drawRequestPrompt',
+};
+
+const isLocalAction = (action: RoomActionType | LocalAction): action is LocalAction => action in LOCAL_ACTIONS;
+
 interface RoomActionDialogProps {
-  action: RoomActionType | 'localReset';
+  action: RoomActionType | LocalAction;
   requesterName?: string;
   onRespond: (accept: boolean) => void;
 }
@@ -12,12 +29,11 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const declineButtonRef = useRef<HTMLButtonElement>(null);
-  const title = action === 'localReset' ? t('single.resetGame') : t('game.actionRequestTitle');
-  const prompt = action === 'localReset' ? t('single.confirmReset') : t({
-    undo: 'game.undoRequestPrompt',
-    swap: 'game.swapRequestPrompt',
-    reset: 'game.resetRequestPrompt',
-  }[action], { requesterName: requesterName ?? '' });
+  const local = isLocalAction(action) ? LOCAL_ACTIONS[action] : null;
+  const title = t(local?.title ?? 'game.actionRequestTitle');
+  const prompt = isLocalAction(action)
+    ? t(LOCAL_ACTIONS[action].prompt)
+    : t(REQUEST_PROMPTS[action], { requesterName: requesterName ?? '' });
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -76,7 +92,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             onClick={() => onRespond(false)}
             className="button-neutral rounded-xl py-3 text-sm font-semibold"
           >
-            {t(action === 'localReset' ? 'common.cancel' : 'game.decline')}
+            {t(local ? 'common.cancel' : 'game.decline')}
           </button>
           <button
             type="button"
@@ -84,7 +100,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             onClick={() => onRespond(true)}
             className="button-accent rounded-xl py-3 text-sm font-semibold"
           >
-            {t(action === 'localReset' ? 'single.resetGame' : 'game.approve')}
+            {t(local?.title ?? 'game.approve')}
           </button>
         </div>
       </div>

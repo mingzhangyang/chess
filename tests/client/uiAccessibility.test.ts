@@ -302,8 +302,8 @@ test('multiplayer history is synchronized from authoritative server FEN sequence
   const store = readFileSync(path.resolve(process.cwd(), 'worker/src/RoomStateStore.ts'), 'utf8');
   const worker = readFileSync(path.resolve(process.cwd(), 'worker/src/RoomDurableObject.ts'), 'utf8');
   assert.match(room, /replayFenHistory\(fenHistory, fenReplayCache\.current\)/);
-  assert.match(realtime, /onRoomState: \(\{ users: roomUsers, fen, fenHistory, myColor \}\)/);
-  assert.match(realtime, /onChessMove: \(\{ fen, previousFen, actorId \}\)/);
+  assert.match(realtime, /onRoomState: \(\{[^}]*\bfenHistory\b[^}]*\}\)/);
+  assert.match(realtime, /onChessMove: \(\{[^}]*\bpreviousFen\b[^}]*\}\)/);
   assert.match(realtime, /const nextHistory = appendFenHistory\(fenHistoryRef\.current, previousFen, fen\)/);
   assert.match(realtime, /fenHistoryRef\.current = nextHistory/);
   assert.match(realtime, /setFenHistory\(nextHistory\)/);
@@ -357,7 +357,6 @@ test('single-player games are saved on every change and can be resumed from the 
   const lobby = readFileSync(lobbyPath, 'utf8');
   assert.match(lobby, /onResumeSinglePlayer/);
   assert.match(lobby, /t\('lobby\.resumeGame'\)/);
-  assert.match(lobby, /useState<'multi' \| 'single'>\(\(\) => \(savedGame \? 'single' : 'multi'\)\)/);
 });
 
 test('multiplayer result detection uses the synchronized FEN history', () => {

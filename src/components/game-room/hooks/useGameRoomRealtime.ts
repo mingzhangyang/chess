@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { RoomActionType, RoomUser } from '../../../../shared/realtimeProtocol';
+import type { GameEnd, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
 import type { RoomChatMessage } from '../ChatPanel';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
@@ -10,6 +10,7 @@ import { roomStateKeepsPremove } from '../../../utils/premove';
 import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMove';
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { LastMove } from '../../../utils/moveHighlights';
+import type { LiveClock } from '../../../utils/clock';
 import type { RealtimeClient } from '../../../utils/realtimeClient';
 import { getResumeToken } from '../../../utils/resumeToken';
 
@@ -25,6 +26,20 @@ export interface PendingRoomAction {
   requesterName: string;
 }
 
+const AWAITING_APPROVAL: Record<RoomActionType, string> = {
+  undo: 'game.awaitingUndoApproval',
+  swap: 'game.awaitingSwapApproval',
+  reset: 'game.awaitingResetApproval',
+  draw: 'game.awaitingDrawApproval',
+};
+
+const REQUEST_REJECTED: Record<RoomActionType, string> = {
+  undo: 'game.undoRequestRejected',
+  swap: 'game.swapRequestRejected',
+  reset: 'game.resetRequestRejected',
+  draw: 'game.drawRequestRejected',
+};
+
 interface Telemetry {
   info: (name: string, data?: Record<string, unknown>) => void;
   warn: (name: string, data?: Record<string, unknown>) => void;
@@ -36,6 +51,7 @@ type TranslateFn = (key: string, params?: Record<string, string | number>) => st
 interface UseGameRoomRealtimeParams {
   roomId: string;
   userName: string;
+  timeControl?: TimeControl;
   myColor: 'w' | 'b' | null;
   t: TranslateFn;
   telemetry: Telemetry;
@@ -60,6 +76,8 @@ interface UseGameRoomRealtimeParams {
   setConnectionBanner: React.Dispatch<React.SetStateAction<string | null>>;
   setResetPulse: React.Dispatch<React.SetStateAction<boolean>>;
   setPendingRoomAction: React.Dispatch<React.SetStateAction<PendingRoomAction | null>>;
+  setClock: React.Dispatch<React.SetStateAction<LiveClock | null>>;
+  setGameEnd: React.Dispatch<React.SetStateAction<GameEnd | null>>;
 }
 
 interface UseGameRoomRealtimeResult {
@@ -94,6 +112,7 @@ function shouldInitiatePeer(localId: string | null, remoteId: string): boolean {
 export function useGameRoomRealtime({
   roomId,
   userName,
+  timeControl,
   myColor,
   t,
   telemetry,
@@ -118,6 +137,8 @@ export function useGameRoomRealtime({
   setConnectionBanner,
   setResetPulse,
   setPendingRoomAction,
+  setClock,
+  setGameEnd,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
   // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
@@ -125,6 +146,7 @@ export function useGameRoomRealtime({
   // onRoomState's payload shadows myColor.
   const currentColor = myColor;
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
+  const gameEndedRef = useRef(false);
   const {
     remoteStream,
     isMediaEnabled,
@@ -173,6 +195,7 @@ export function useGameRoomRealtime({
           userName,
           supportsResetApproval: true,
           resumeToken: getResumeToken(roomId),
+          timeControl,
         });
       },
       onConnected: ({ id }) => {
@@ -212,8 +235,15 @@ export function useGameRoomRealtime({
           setConnectionBanner(t('game.disconnected'));
         }
       },
-      onRoomState: ({ users: roomUsers, fen, fenHistory, myColor }) => {
+      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, myColor }) => {
         setUsers(roomUsers);
+        setClock(clock ? { snapshot: clock, receivedAt: performance.now() } : null);
+        setGameEnd(result ?? null);
+        // Silent when joining a game that is already over.
+        if (result && !gameEndedRef.current && fenHistoryRef.current.length > 0) {
+          playMoveSound('game-over');
+        }
+        gameEndedRef.current = !!result;
         const syncedHistory = fenHistory?.at(-1) === fen ? fenHistory : [fen];
         // Also sent to everyone when any user joins or leaves.
         if (!roomStateKeepsPremove(
@@ -300,7 +330,8 @@ export function useGameRoomRealtime({
         clearInvalidMoveHighlight();
         telemetry.warn('move-rejected', { code });
       },
-      onChessMove: ({ fen, previousFen, actorId }) => {
+      onChessMove: ({ fen, previousFen, clock, actorId }) => {
+        if (clock) setClock({ snapshot: clock, receivedAt: performance.now() });
         const syncedGame = loadFen(fen);
         if (!syncedGame) return;
 
@@ -348,11 +379,7 @@ export function useGameRoomRealtime({
       onActionRequested: (payload) => {
         invalidatePremove();
         if (payload.requesterId === clientIdRef.current) {
-          setConnectionBanner(t({
-            undo: 'game.awaitingUndoApproval',
-            swap: 'game.awaitingSwapApproval',
-            reset: 'game.awaitingResetApproval',
-          }[payload.action]));
+          setConnectionBanner(t(AWAITING_APPROVAL[payload.action]));
           return;
         }
 
@@ -373,11 +400,7 @@ export function useGameRoomRealtime({
           setConnectionBanner(null);
           return;
         }
-        setConnectionBanner(t({
-          undo: 'game.undoRequestRejected',
-          swap: 'game.swapRequestRejected',
-          reset: 'game.resetRequestRejected',
-        }[payload.action]));
+        setConnectionBanner(t(REQUEST_REJECTED[payload.action]));
       },
       onOffer: async (payload) => {
         try {

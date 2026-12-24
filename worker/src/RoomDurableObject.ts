@@ -19,17 +19,18 @@ import {
   isClientEventType,
   isObjectRecord,
   isResumeToken,
+  isTimeControl,
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
 import { SEAT_HOLD_MS, SeatStore } from './SeatStore';
 import { SessionRegistry, type Session } from './SessionRegistry';
-import { isGameFinished } from './chessRules';
 
 interface JoinPayload {
   userName?: unknown;
   supportsResetApproval?: unknown;
   resumeToken?: unknown;
+  timeControl?: unknown;
 }
 
 interface PendingRoomAction {
@@ -73,7 +74,7 @@ function parsePendingRoomAction(value: unknown): PendingRoomAction | null {
   const record = value as Record<string, unknown>;
   if (
     typeof record.requestId !== 'string'
-    || (record.action !== 'undo' && record.action !== 'swap' && record.action !== 'reset')
+    || (record.action !== 'undo' && record.action !== 'swap' && record.action !== 'reset' && record.action !== 'draw')
     || typeof record.revision !== 'number' || !Number.isSafeInteger(record.revision)
     || typeof record.requesterId !== 'string'
     || typeof record.approverId !== 'string'
@@ -246,6 +247,14 @@ export class RoomDurableObject {
         this.enqueueSessionCommand(ws, session, () => this.handleActionRequest(ws, session, 'swap'));
         return;
       }
+      case 'request-draw': {
+        this.enqueueSessionCommand(ws, session, () => this.handleActionRequest(ws, session, 'draw'));
+        return;
+      }
+      case 'resign': {
+        this.enqueueSessionCommand(ws, session, () => this.handleResign(ws, session));
+        return;
+      }
       case 'action-response': {
         this.enqueueSessionCommand(ws, session, () => this.handleActionResponse(ws, session, event.payload));
         return;
@@ -280,6 +289,7 @@ export class RoomDurableObject {
     this.alarmAt = null;
     const now = Date.now();
 
+    await this.settleTimeout(now);
     if (this.pendingRoomAction && this.pendingRoomAction.expiresAt <= now) {
       await this.resolveAction(this.pendingRoomAction, false);
     }
@@ -306,6 +316,10 @@ export class RoomDurableObject {
       && this.seats.nextOpening(this.sessions.occupiedSeats(), Date.now());
     if (opening) {
       deadlines.push(opening);
+    }
+    const flag = this.roomState.flagFallsAt();
+    if (flag !== null) {
+      deadlines.push(flag);
     }
 
     const next = Math.min(...deadlines);
@@ -371,6 +385,9 @@ export class RoomDurableObject {
     session.color = this.seats.claim(token, occupied, Date.now());
     session.role = session.color ? 'player' : 'spectator';
     ws.serializeAttachment(session);
+    if (this.sessions.joined().length === 1 && isTimeControl(payload?.timeControl)) {
+      await this.roomState.setTimeControl(payload.timeControl);
+    }
 
     this.broadcast(
       {
@@ -387,7 +404,6 @@ export class RoomDurableObject {
 
     this.syncRoomStateToAll();
     await this.persistOccupancy();
-    await this.scheduleAlarm();
   }
 
   private enqueueCommand(command: () => void | Promise<void>): void {
@@ -403,18 +419,50 @@ export class RoomDurableObject {
     session: Session,
     command: () => void | Promise<void>,
   ): void {
-    this.enqueueCommand(() => {
+    this.enqueueCommand(async () => {
       if (this.sessions.get(ws) !== session) {
         return;
       }
-      return command();
+      // The alarm may be late. Time that has run out counts first.
+      await this.settleTimeout(Date.now());
+      await command();
+      await this.scheduleAlarm();
     });
+  }
+
+  private async settleTimeout(now: number): Promise<void> {
+    if (await this.roomState.settleTimeout(now)) {
+      await this.announceGameEnd();
+    }
+  }
+
+  /** The game ended without a move: drop open requests about it and tell everyone. */
+  private async announceGameEnd(): Promise<void> {
+    if (this.pendingRoomAction && this.pendingRoomAction.action !== 'swap') {
+      await this.resolveAction(this.pendingRoomAction, false);
+    }
+    this.syncRoomStateToAll();
+  }
+
+  private async handleResign(ws: WebSocket, session: Session): Promise<void> {
+    if (!session.color) {
+      this.sendError(ws, 'spectator-cannot-request-action');
+      return;
+    }
+    if (!this.roomState.isRunning()) {
+      this.sendError(ws, 'game-not-running');
+      return;
+    }
+    await this.roomState.finish(
+      { winner: session.color === 'w' ? 'b' : 'w', reason: 'resignation' },
+      Date.now(),
+    );
+    await this.announceGameEnd();
   }
 
   private async clearPendingRoomAction(): Promise<void> {
     this.pendingRoomAction = null;
     await this.state.storage.delete(PENDING_ACTION_STORAGE_KEY);
-    await this.scheduleAlarm();
   }
 
   private handleChat(ws: WebSocket, session: Session, payload: unknown): void {
@@ -460,14 +508,17 @@ export class RoomDurableObject {
     const result = await this.roomState.applyMove(moveRequest, {
       role: session.role,
       color: session.color,
-    });
+    }, Date.now());
     if ('code' in result) {
       this.sendMoveRejected(ws, moveRequest.requestId, result.code);
       return;
     }
 
-    if (this.pendingRoomAction && this.pendingRoomAction.action !== 'swap') {
-      await this.resolveAction(this.pendingRoomAction, false);
+    // A draw may be offered along with a move. The opponent declines by playing on.
+    const pending = this.pendingRoomAction;
+    const ownDrawOffer = pending?.action === 'draw' && pending.requesterId === session.id && this.roomState.isRunning();
+    if (pending && pending.action !== 'swap' && !ownDrawOffer) {
+      await this.resolveAction(pending, false);
     }
     this.send(ws, {
       type: 'move-accepted',
@@ -479,7 +530,12 @@ export class RoomDurableObject {
 
     this.broadcast({
       type: 'chess-move',
-      payload: { fen: result.fen, previousFen, actorId: session.id },
+      payload: {
+        fen: result.fen,
+        previousFen,
+        clock: this.roomState.getClock(Date.now()),
+        actorId: session.id,
+      },
     });
   }
 
@@ -493,7 +549,7 @@ export class RoomDurableObject {
       return;
     }
     if (this.sessions.findOpponentPlayer(session.id)
-      && !isGameFinished(this.roomState.getFen(), this.roomState.getFenHistory())) {
+      && !this.roomState.isFinished()) {
       return this.handleActionRequest(ws, session, 'reset');
     }
     const result = await this.roomState.reset(session.role);
@@ -537,6 +593,11 @@ export class RoomDurableObject {
       return;
     }
 
+    if (action === 'draw' && !this.roomState.isRunning()) {
+      this.sendError(ws, 'game-not-running');
+      return;
+    }
+
     const opponent = this.sessions.findOpponentPlayer(session.id);
     if (!opponent) {
       this.sendError(ws, 'action-requires-opponent');
@@ -544,7 +605,10 @@ export class RoomDurableObject {
     }
 
     // Older clients render all non-undo prompts as swap requests.
-    if (action === 'reset' && (!session.supportsResetApproval || !opponent.session.supportsResetApproval)) {
+    // Those that send resume tokens also know draw offers.
+    const understands = (client: Session) =>
+      action === 'draw' ? !!client.resumeToken : action !== 'reset' || !!client.supportsResetApproval;
+    if (!understands(session) || !understands(opponent.session)) {
       this.sendError(ws, 'reset-update-required');
       return;
     }
@@ -561,7 +625,6 @@ export class RoomDurableObject {
     try {
       this.pendingRoomAction = pendingAction;
       await this.state.storage.put(PENDING_ACTION_STORAGE_KEY, pendingAction);
-      await this.scheduleAlarm();
     } catch (error) {
       await this.clearPendingRoomAction().catch(() => undefined);
       console.error(JSON.stringify({ event: 'room-action-persistence-failed', error: String(error) }));
@@ -600,7 +663,8 @@ export class RoomDurableObject {
       return;
     }
 
-    const stale = pendingAction.action !== 'swap' && pendingAction.revision !== this.roomState.getRevision();
+    const stale = (pendingAction.action === 'undo' || pendingAction.action === 'reset')
+      && pendingAction.revision !== this.roomState.getRevision();
     if (!parsedResponse.accept || stale) {
       return this.resolveAction(pendingAction, false);
     }
@@ -612,9 +676,14 @@ export class RoomDurableObject {
       }
       this.seats.swap();
       await this.persistOccupancy();
+    } else if (pendingAction.action === 'draw') {
+      if (!this.roomState.isRunning()) {
+        return this.resolveAction(pendingAction, false);
+      }
+      await this.roomState.finish({ winner: null, reason: 'agreement' }, Date.now());
     } else {
       const result = pendingAction.action === 'undo'
-        ? await this.roomState.undo()
+        ? await this.roomState.undo(Date.now())
         : await this.roomState.reset(session.role);
       if ('code' in result) {
         this.sendError(ws, result.code);
@@ -765,6 +834,8 @@ export class RoomDurableObject {
     const users = this.sessions.users();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();
+    const clock = this.roomState.getClock(Date.now());
+    const result = this.roomState.getResult();
     for (const [ws, session] of this.sessions.joined()) {
       this.send(ws, {
         type: 'room-state',
@@ -772,6 +843,8 @@ export class RoomDurableObject {
           users,
           fen,
           fenHistory,
+          clock,
+          result,
           myColor: session.color,
           role: session.role,
         },

@@ -37,8 +37,37 @@ export function isResumeToken(value: unknown): value is string {
   return typeof value === 'string' && RESUME_TOKEN_PATTERN.test(value);
 }
 
+export interface TimeControl {
+  initialMs: number;
+  incrementMs: number;
+}
+
+const isWholeNumberBetween = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+
+export function isTimeControl(value: unknown): value is TimeControl {
+  return isObjectRecord(value)
+    && isWholeNumberBetween(value.initialMs, 30_000, 10_800_000)
+    && isWholeNumberBetween(value.incrementMs, 0, 60_000);
+}
+
+/** Remaining time when the message was sent. `running` is the side whose time is ticking. */
+export interface ClockSnapshot extends TimeControl {
+  w: number;
+  b: number;
+  running: PlayerColor | null;
+}
+
+/** An ending the position on the board does not show. */
+export interface GameEnd {
+  winner: PlayerColor | null;
+  reason: 'resignation' | 'agreement' | 'timeout';
+}
+
 export interface JoinRoomPayload {
   userName: string;
+  /** Used only when this client opens a new room. */
+  timeControl?: TimeControl;
   /** Secret that identifies this player when reconnecting. */
   resumeToken?: string;
   supportsResetApproval?: boolean;
@@ -60,7 +89,7 @@ export interface MoveRejectedPayload {
   code: MoveRejectCode;
 }
 
-export type RoomActionType = 'undo' | 'swap' | 'reset';
+export type RoomActionType = 'undo' | 'swap' | 'reset' | 'draw';
 
 export interface ActionResponsePayload {
   requestId: string;
@@ -101,6 +130,9 @@ export interface RoomStatePayload {
   users: RoomUser[];
   fen: string;
   fenHistory?: string[];
+  /** Absent in games without a time limit. */
+  clock?: ClockSnapshot;
+  result?: GameEnd;
   myColor: PlayerColor | null;
   role: RoomRole;
 }
@@ -121,6 +153,7 @@ export interface ChessMoveBroadcastPayload {
   fen: string;
   /** Position before this move; clients append `fen` when it matches their latest entry. */
   previousFen?: string;
+  clock?: ClockSnapshot;
   actorId: string;
 }
 
@@ -164,7 +197,8 @@ export type WorkerErrorCode =
   | 'action-request-pending'
   | 'invalid-action-response'
   | 'action-response-without-request'
-  | 'cannot-undo';
+  | 'cannot-undo'
+  | 'game-not-running';
 
 export type MoveRejectCode =
   | 'invalid-fen'
@@ -186,6 +220,8 @@ export interface ClientEventMap {
   'request-undo': undefined;
   'request-reset': undefined;
   'request-swap': undefined;
+  'request-draw': undefined;
+  resign: undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -253,6 +289,8 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'request-undo',
   'request-reset',
   'request-swap',
+  'request-draw',
+  'resign',
   'action-response',
   'offer',
   'answer',
