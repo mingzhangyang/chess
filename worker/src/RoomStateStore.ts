@@ -35,6 +35,13 @@ export class RoomStateStore {
     return [...this.fenHistory];
   }
 
+  /** Forgets the game in memory after its storage was deleted. */
+  clear(): void {
+    this.revision = 0;
+    this.fen = newGameFen();
+    this.fenHistory = [this.fen];
+  }
+
   async hydrate(): Promise<void> {
     const persisted = await this.state.storage.get<StoredRoomState>(ROOM_STORAGE_KEY);
     if (!persisted?.fen) {

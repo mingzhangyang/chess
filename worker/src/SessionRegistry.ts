@@ -6,6 +6,7 @@ export interface Session {
   role: 'player' | 'spectator';
   color: PlayerColor | null;
   joined?: boolean;
+  resumeToken?: string;
   supportsResetApproval?: boolean;
 }
 
@@ -39,20 +40,18 @@ export class SessionRegistry {
     }
   }
 
-  entries(): IterableIterator<[WebSocket, Session]> {
-    return this.sessions.entries();
+  /** People in the room. Sockets that have not joined are not in it yet. */
+  joined(): [WebSocket, Session][] {
+    return [...this.sessions].filter(([, session]) => session.joined);
   }
 
-  values(): IterableIterator<Session> {
-    return this.sessions.values();
-  }
-
-  get size(): number {
-    return this.sessions.size;
+  /** Oldest first. */
+  pending(): WebSocket[] {
+    return [...this.sessions].filter(([, session]) => !session.joined).map(([ws]) => ws);
   }
 
   users(): RoomUser[] {
-    return Array.from(this.sessions.values(), (session) => ({
+    return this.joined().map(([, session]) => ({
       id: session.id,
       name: session.name,
       role: session.role,
@@ -60,55 +59,17 @@ export class SessionRegistry {
     }));
   }
 
-  getAvailableSeat(): PlayerColor | null {
-    const occupied = new Set<PlayerColor>();
-    for (const session of this.sessions.values()) {
-      if (session.role === 'player' && session.color) {
-        occupied.add(session.color);
-      }
-    }
-
-    if (!occupied.has('w')) {
-      return 'w';
-    }
-    if (!occupied.has('b')) {
-      return 'b';
-    }
-    return null;
+  occupiedSeats(): Set<PlayerColor> {
+    return new Set([...this.sessions.values()].flatMap((session) => session.color ?? []));
   }
 
-  assignSeatIfAvailable(session: Session): void {
-    if (session.role === 'player') {
-      return;
-    }
-    const availableSeat = this.getAvailableSeat();
-    if (availableSeat) {
-      session.role = 'player';
-      session.color = availableSeat;
-      return;
-    }
-    session.role = 'spectator';
-    session.color = null;
+  findSocketsByResumeToken(token: string): WebSocket[] {
+    return this.joined().filter(([, session]) => session.resumeToken === token).map(([ws]) => ws);
   }
 
-  findSocketBySessionId(sessionId: string): WebSocket | null {
-    for (const [ws, session] of this.sessions) {
-      if (session.id === sessionId) {
-        return ws;
-      }
-    }
-    return null;
-  }
-
-  promoteSpectatorToPlayer(color: PlayerColor): { ws: WebSocket; session: Session } | null {
-    for (const [ws, session] of this.sessions) {
-      if (session.joined && session.role === 'spectator') {
-        session.role = 'player';
-        session.color = color;
-        return { ws, session };
-      }
-    }
-    return null;
+  nextSpectator(): { ws: WebSocket; session: Session } | null {
+    const entry = this.joined().find(([, session]) => session.role === 'spectator');
+    return entry ? { ws: entry[0], session: entry[1] } : null;
   }
 
   findPlayerSocketBySessionId(sessionId: string): { ws: WebSocket; session: Session } | null {

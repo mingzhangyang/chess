@@ -8,13 +8,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js';
 import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2 } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import type { ChatMessage, RoomUser } from '../../shared/realtimeProtocol';
+import type { RoomUser } from '../../shared/realtimeProtocol';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
 import type { LastMove } from '../utils/moveHighlights';
 import { createTelemetry } from '../utils/telemetry';
 import { useI18n } from '../i18n/I18nContext';
 import { MediaPanel } from './game-room/MediaPanel';
-import { ChatPanel } from './game-room/ChatPanel';
+import { ChatPanel, type RoomChatMessage } from './game-room/ChatPanel';
 import { BoardPanel } from './game-room/BoardPanel';
 import { MobileTurnStatus } from './MobileTurnStatus';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
@@ -66,7 +66,7 @@ export default function GameRoom({
   );
   const [myColor, setMyColor] = useState<'w' | 'b' | null>(null);
   const [users, setUsers] = useState<RoomUser[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
@@ -301,6 +301,8 @@ export default function GameRoom({
     respondToRoomAction(accept);
   }, [respondToRoomAction]);
 
+  const opponentMissing = !!clientId && !!myColor && !users.some((user) => user.color && user.color !== myColor);
+
   const gameStatus = useMemo(() => {
     if (review.label) return review.label;
     if (game.isCheckmate()) {
@@ -311,8 +313,10 @@ export default function GameRoom({
     if (gameResult) return t('game.draw');
     if (game.isCheck()) return t('game.check');
     if (!myColor) return t('game.spectating');
-    return game.turn() === myColor ? t('game.yourTurn') : t('game.opponentTurn');
-  }, [game, gameResult, myColor, review.label, t]);
+    if (opponentMissing && positions.length <= 1) return t('game.waitingForOpponent');
+    if (game.turn() === myColor) return t('game.yourTurn');
+    return opponentMissing ? t('game.opponentOffline') : t('game.opponentTurn');
+  }, [game, gameResult, myColor, opponentMissing, positions.length, review.label, t]);
 
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
@@ -578,7 +582,6 @@ export default function GameRoom({
         <div className="surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[72dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-2xl md:hidden">
           <ChatPanel
             messages={messages}
-            clientId={clientId}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
@@ -605,7 +608,6 @@ export default function GameRoom({
         <div className="surface-panel-strong hidden h-full w-[min(23rem,30vw)] shrink-0 flex-col overflow-hidden border-l border-[var(--panel-border)] md:flex">
           <ChatPanel
             messages={messages}
-            clientId={clientId}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
@@ -617,7 +619,7 @@ export default function GameRoom({
       )}
 
       <MobileTurnStatus
-        announceOnly={!!myColor && !isGameFinished}
+        announceOnly={!!myColor && !isGameFinished && !opponentMissing}
         status={gameStatus}
         color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}

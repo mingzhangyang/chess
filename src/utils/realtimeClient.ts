@@ -1,13 +1,5 @@
-import { createRoomSocket, RoomSocketClient } from './roomSocketClient';
+import { createRoomSocket, type LocalEventMap, type RoomSocketClient } from './roomSocketClient';
 import type { ClientEventMap, ClientEventType, ServerEventMap } from '../../shared/realtimeProtocol';
-
-interface LocalEventMap {
-  connect: { recovered: boolean };
-  disconnect: { reason: 'close' | 'error' | 'manual' };
-  reconnecting: { attempt: number; delayMs: number };
-  'transport-fallback': { url: string; index: number; total: number };
-  unavailable: { reason: 'reconnect-exhausted'; attempts: number };
-}
 
 type RealtimeEventMap = ServerEventMap & LocalEventMap;
 type RealtimeEventType = keyof RealtimeEventMap;

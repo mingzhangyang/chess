@@ -3,9 +3,13 @@ import { Send, X } from 'lucide-react';
 import type { ChatMessage } from '../../../shared/realtimeProtocol';
 import { useI18n } from '../../i18n/I18nContext';
 
+export interface RoomChatMessage extends ChatMessage {
+  /** Sent from here, under this or an earlier connection's id. */
+  own: boolean;
+}
+
 interface ChatPanelProps {
-  messages: ChatMessage[];
-  clientId: string | null;
+  messages: RoomChatMessage[];
   chatInput: string;
   onChatInputChange: (value: string) => void;
   onSendMessage: (event: React.FormEvent) => void;
@@ -16,7 +20,6 @@ interface ChatPanelProps {
 
 export const ChatPanel = React.memo(function ChatPanel({
   messages,
-  clientId,
   chatInput,
   onChatInputChange,
   onSendMessage,
@@ -59,7 +62,7 @@ export const ChatPanel = React.memo(function ChatPanel({
           </p>
         )}
         {messages.map((msg) => {
-          const isMe = !!clientId && msg.senderId === clientId;
+          const isMe = msg.own;
           return (
             <div key={msg.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
               <span className="mb-0.5 px-1 text-xs text-[var(--text-muted)] sm:mb-1">{msg.senderName}</span>

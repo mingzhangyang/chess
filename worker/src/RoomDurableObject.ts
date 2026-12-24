@@ -12,17 +12,28 @@ import {
   validateTargetedSignalPayload,
 } from './payloadValidation';
 import { SlidingWindowRateLimiter } from './rateLimiter';
-import { isClientEventType, parseWireEnvelope } from '../../shared/realtimeProtocol';
+import {
+  HEARTBEAT_REQUEST,
+  HEARTBEAT_RESPONSE,
+  ROOM_CLOSE_CODES,
+  isClientEventType,
+  isObjectRecord,
+  isResumeToken,
+  parseWireEnvelope,
+} from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
+import { SEAT_HOLD_MS, SeatStore } from './SeatStore';
 import { SessionRegistry, type Session } from './SessionRegistry';
 import { isGameFinished } from './chessRules';
 
 interface JoinPayload {
   userName?: unknown;
   supportsResetApproval?: unknown;
+  resumeToken?: unknown;
 }
 
 interface PendingRoomAction {
+  expiresAt: number;
   revision: number;
   requestId: string;
   action: RoomActionType;
@@ -32,7 +43,13 @@ interface PendingRoomAction {
 
 const PENDING_ACTION_TIMEOUT_MS = 60_000;
 const PENDING_ACTION_STORAGE_KEY = 'pending-room-action';
+const OCCUPANCY_STORAGE_KEY = 'room-occupancy';
+/** People in a room. Players returning to their own seat are always let in. */
 export const MAX_ROOM_SESSIONS = 32;
+/** Sockets that opened but have not joined; the oldest makes way for a new one. */
+export const MAX_PENDING_CONNECTIONS = 16;
+/** A room nobody has entered or left for this long is deleted. */
+export const ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const MESSAGE_RATE_WINDOW_MS = 10_000;
 const MAX_MESSAGES_PER_WINDOW = 120;
 const MAX_CHAT_MESSAGES_PER_WINDOW = 10;
@@ -69,6 +86,8 @@ function parsePendingRoomAction(value: unknown): PendingRoomAction | null {
   }
 
   return {
+    // Requests stored before this field existed expire at the next alarm.
+    expiresAt: typeof record.expiresAt === 'number' ? record.expiresAt : 0,
     revision: record.revision,
     requestId: record.requestId,
     action: record.action,
@@ -92,6 +111,9 @@ export class RoomDurableObject {
   private readonly state: DurableObjectState;
   private readonly roomState: RoomStateStore;
   private readonly sessions: SessionRegistry;
+  private readonly seats = new SeatStore();
+  private expiresAt = 0;
+  private alarmAt: number | null = null;
   private readonly rateLimiters = new Map<WebSocket, SessionRateLimiters>();
   private pendingRoomAction: PendingRoomAction | null = null;
   private commandQueue: Promise<void> = Promise.resolve();
@@ -107,7 +129,14 @@ export class RoomDurableObject {
         await this.state.storage.get<unknown>(PENDING_ACTION_STORAGE_KEY),
       );
       this.sessions.hydrateFromWebSockets(this.state.getWebSockets());
+      const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
+      const occupancy = isObjectRecord(stored) ? stored : {};
+      this.seats.hydrate(occupancy.seats, this.sessions.occupiedSeats(), Date.now());
+      this.expiresAt = typeof occupancy.expiresAt === 'number' ? occupancy.expiresAt : Date.now() + ROOM_TTL_MS;
     });
+    this.state.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(HEARTBEAT_REQUEST, HEARTBEAT_RESPONSE),
+    );
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -116,15 +145,22 @@ export class RoomDurableObject {
       return new Response('Expected websocket upgrade', { status: 426 });
     }
 
-    if (this.sessions.size >= MAX_ROOM_SESSIONS) {
-      return Response.json({ error: 'room-full' }, { status: 429 });
-    }
-
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
 
+    this.openSession(server);
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Accepts a socket. It takes part in the room only after `join-room`. */
+  openSession(server: WebSocket): void {
     this.state.acceptWebSocket(server);
+    const pending = this.sessions.pending();
+    for (const ws of pending.slice(0, Math.max(0, pending.length - MAX_PENDING_CONNECTIONS + 1))) {
+      this.dropSession(ws, ROOM_CLOSE_CODES.joinTimeout, 'join-timeout');
+    }
 
     const session: Session = {
       id: crypto.randomUUID(),
@@ -141,8 +177,6 @@ export class RoomDurableObject {
       type: 'connected',
       payload: { id: session.id },
     });
-
-    return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void {
@@ -235,42 +269,107 @@ export class RoomDurableObject {
   }
 
   async alarm(): Promise<void> {
-    await this.commandQueue;
+    const run = this.commandQueue.then(() => this.handleDeadlines());
+    this.commandQueue = run.catch(() => undefined);
+    // Let failures reach the runtime, which retries the alarm.
+    await run;
+  }
 
-    const pendingAction = this.pendingRoomAction;
-    if (!pendingAction) {
-      return;
+  /** A Durable Object has a single alarm, so every timeout in the room shares it. */
+  private async handleDeadlines(): Promise<void> {
+    this.alarmAt = null;
+    const now = Date.now();
+
+    if (this.pendingRoomAction && this.pendingRoomAction.expiresAt <= now) {
+      await this.resolveAction(this.pendingRoomAction, false);
+    }
+    if (this.fillOpenSeats(now)) {
+      this.syncRoomStateToAll();
+      await this.persistOccupancy();
+    }
+    if (this.expiresAt <= now) {
+      if (this.sessions.joined().length === 0) {
+        await this.deleteRoom();
+        return;
+      }
+      await this.persistOccupancy();
+    }
+    await this.scheduleAlarm();
+  }
+
+  private async scheduleAlarm(): Promise<void> {
+    const deadlines = [this.expiresAt];
+    if (this.pendingRoomAction) {
+      deadlines.push(this.pendingRoomAction.expiresAt);
+    }
+    const opening = this.sessions.nextSpectator()
+      && this.seats.nextOpening(this.sessions.occupiedSeats(), Date.now());
+    if (opening) {
+      deadlines.push(opening);
     }
 
-    await this.clearPendingRoomAction();
-    this.broadcast({
-      type: 'action-resolved',
-      payload: {
-        requestId: pendingAction.requestId,
-        action: pendingAction.action,
-        accepted: false,
-      },
+    const next = Math.min(...deadlines);
+    if (next !== this.alarmAt) {
+      this.alarmAt = next;
+      await this.state.storage.setAlarm(next);
+    }
+  }
+
+  /** Someone entered or left: remember who sits where and restart the room's lifetime. */
+  private async persistOccupancy(): Promise<void> {
+    this.expiresAt = Date.now() + ROOM_TTL_MS;
+    await this.state.storage.put(OCCUPANCY_STORAGE_KEY, {
+      seats: this.seats.serialize(),
+      expiresAt: this.expiresAt,
     });
   }
 
-  webSocketClose(ws: WebSocket): void {
-    this.handleDisconnect(ws);
+  private async deleteRoom(): Promise<void> {
+    for (const ws of this.sessions.pending()) {
+      this.dropSession(ws, ROOM_CLOSE_CODES.joinTimeout, 'join-timeout');
+    }
+    this.roomState.clear();
+    this.seats.clear();
+    this.pendingRoomAction = null;
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+  }
+
+  webSocketClose(ws: WebSocket, code?: number): void {
+    this.handleDisconnect(ws, code === ROOM_CLOSE_CODES.leave);
   }
 
   webSocketError(ws: WebSocket): void {
     this.handleDisconnect(ws);
   }
 
-  private handleJoin(ws: WebSocket, session: Session, payload: JoinPayload | undefined): void {
+  private async handleJoin(ws: WebSocket, session: Session, payload: JoinPayload | undefined): Promise<void> {
     if (session.joined) {
       this.sendError(ws, 'already-joined');
       return;
     }
 
+    const token = isResumeToken(payload?.resumeToken) ? payload.resumeToken : undefined;
+    if (token) {
+      // After a network change the old socket can look alive for minutes.
+      for (const stale of this.sessions.findSocketsByResumeToken(token)) {
+        this.dropSession(stale, ROOM_CLOSE_CODES.replaced, 'replaced');
+      }
+    }
+
+    const occupied = this.sessions.occupiedSeats();
+    if (this.sessions.joined().length >= MAX_ROOM_SESSIONS && !this.seats.owns(token, occupied)) {
+      this.sendError(ws, 'room-full');
+      this.dropSession(ws, ROOM_CLOSE_CODES.roomFull, 'room-full');
+      return;
+    }
+
     session.name = normalizeUserName(payload?.userName);
     session.joined = true;
+    session.resumeToken = token;
     session.supportsResetApproval = payload?.supportsResetApproval === true;
-    this.sessions.assignSeatIfAvailable(session);
+    session.color = this.seats.claim(token, occupied, Date.now());
+    session.role = session.color ? 'player' : 'spectator';
     ws.serializeAttachment(session);
 
     this.broadcast(
@@ -287,6 +386,8 @@ export class RoomDurableObject {
     );
 
     this.syncRoomStateToAll();
+    await this.persistOccupancy();
+    await this.scheduleAlarm();
   }
 
   private enqueueCommand(command: () => void | Promise<void>): void {
@@ -312,10 +413,8 @@ export class RoomDurableObject {
 
   private async clearPendingRoomAction(): Promise<void> {
     this.pendingRoomAction = null;
-    await Promise.all([
-      this.state.storage.delete(PENDING_ACTION_STORAGE_KEY),
-      this.state.storage.deleteAlarm(),
-    ]);
+    await this.state.storage.delete(PENDING_ACTION_STORAGE_KEY);
+    await this.scheduleAlarm();
   }
 
   private handleChat(ws: WebSocket, session: Session, payload: unknown): void {
@@ -451,6 +550,7 @@ export class RoomDurableObject {
     }
 
     const pendingAction: PendingRoomAction = {
+      expiresAt: Date.now() + PENDING_ACTION_TIMEOUT_MS,
       revision: this.roomState.getRevision(),
       requestId: crypto.randomUUID(),
       action,
@@ -459,17 +559,11 @@ export class RoomDurableObject {
     };
 
     try {
-      await Promise.all([
-        this.state.storage.put(PENDING_ACTION_STORAGE_KEY, pendingAction),
-        this.state.storage.setAlarm(Date.now() + PENDING_ACTION_TIMEOUT_MS),
-      ]);
       this.pendingRoomAction = pendingAction;
+      await this.state.storage.put(PENDING_ACTION_STORAGE_KEY, pendingAction);
+      await this.scheduleAlarm();
     } catch (error) {
-      this.pendingRoomAction = null;
-      await Promise.allSettled([
-        this.state.storage.delete(PENDING_ACTION_STORAGE_KEY),
-        this.state.storage.deleteAlarm(),
-      ]);
+      await this.clearPendingRoomAction().catch(() => undefined);
       console.error(JSON.stringify({ event: 'room-action-persistence-failed', error: String(error) }));
       this.sendError(ws, 'invalid-payload');
       return;
@@ -516,6 +610,8 @@ export class RoomDurableObject {
         this.sendError(ws, 'action-requires-opponent');
         return this.resolveAction(pendingAction, false);
       }
+      this.seats.swap();
+      await this.persistOccupancy();
     } else {
       const result = pendingAction.action === 'undo'
         ? await this.roomState.undo()
@@ -595,59 +691,81 @@ export class RoomDurableObject {
     });
   }
 
-  private handleDisconnect(ws: WebSocket): void {
+  /** Closes a socket from this side. Its own close event is ignored afterwards. */
+  private dropSession(ws: WebSocket, code: number, reason: string): void {
+    this.removeSession(ws);
+    try {
+      ws.close(code, reason);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  /** Takes the session out of the room, leaving its seat empty. */
+  private removeSession(ws: WebSocket): Session | null {
     const session = this.sessions.remove(ws);
     this.rateLimiters.delete(ws);
-    if (!session) {
-      return;
+    if (!session?.joined) {
+      return null;
     }
 
-    if (
-      this.pendingRoomAction
-      && (this.pendingRoomAction.requesterId === session.id || this.pendingRoomAction.approverId === session.id)
-    ) {
-      this.broadcast({
-        type: 'action-resolved',
-        payload: {
-          requestId: this.pendingRoomAction.requestId,
-          action: this.pendingRoomAction.action,
-          accepted: false,
-        },
-      });
-      this.pendingRoomAction = null;
-      void Promise.all([
-        this.state.storage.delete(PENDING_ACTION_STORAGE_KEY),
-        this.state.storage.deleteAlarm(),
-      ]).catch((error: unknown) => {
-        console.error(JSON.stringify({ event: 'room-action-cleanup-failed', error: String(error) }));
-      });
+    const pending = this.pendingRoomAction;
+    if (pending && (pending.requesterId === session.id || pending.approverId === session.id)) {
+      this.runInBackground(this.resolveAction(pending, false));
     }
-
-    const vacatedColor = session.role === 'player' ? session.color : null;
-    if (vacatedColor) {
-      const promoted = this.sessions.promoteSpectatorToPlayer(vacatedColor);
-      if (promoted) {
-        promoted.ws.serializeAttachment(promoted.session);
-        this.send(promoted.ws, {
-          type: 'seat-updated',
-          payload: { role: promoted.session.role, myColor: promoted.session.color },
-        });
-      }
-    }
-
     this.broadcast({
       type: 'user-left',
       payload: session.id,
     });
+    return session;
+  }
 
+  private handleDisconnect(ws: WebSocket, left = false): void {
+    const session = this.removeSession(ws);
+    if (!session) {
+      return;
+    }
+
+    const now = Date.now();
+    if (session.color) {
+      this.seats.vacate(session.color, left ? now : now + SEAT_HOLD_MS);
+    }
+    this.fillOpenSeats(now);
     this.syncRoomStateToAll();
+    this.runInBackground(this.persistOccupancy().then(() => this.scheduleAlarm()));
+  }
+
+  /** Moves waiting spectators into seats that are free to take. */
+  private fillOpenSeats(now: number): boolean {
+    let filled = false;
+    for (;;) {
+      const next = this.sessions.nextSpectator();
+      const color = next && this.seats.claim(next.session.resumeToken, this.sessions.occupiedSeats(), now);
+      if (!next || !color) {
+        return filled;
+      }
+      filled = true;
+      next.session.role = 'player';
+      next.session.color = color;
+      next.ws.serializeAttachment(next.session);
+      this.send(next.ws, {
+        type: 'seat-updated',
+        payload: { role: next.session.role, myColor: color },
+      });
+    }
+  }
+
+  private runInBackground(work: Promise<unknown>): void {
+    void work.catch((error: unknown) => {
+      console.error(JSON.stringify({ event: 'room-cleanup-failed', error: String(error) }));
+    });
   }
 
   private syncRoomStateToAll(): void {
     const users = this.sessions.users();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();
-    for (const [ws, session] of this.sessions.entries()) {
+    for (const [ws, session] of this.sessions.joined()) {
       this.send(ws, {
         type: 'room-state',
         payload: {
@@ -740,7 +858,7 @@ export class RoomDurableObject {
 
   private broadcast(message: ServerEnvelope, excludeSessionId?: string): void {
     const serializedMessage = JSON.stringify(message);
-    for (const [ws, session] of this.sessions.entries()) {
+    for (const [ws, session] of this.sessions.joined()) {
       if ((message.type === 'action-requested' || message.type === 'action-resolved') && session.role !== 'player') {
         continue;
       }

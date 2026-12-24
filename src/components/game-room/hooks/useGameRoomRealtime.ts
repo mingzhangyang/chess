@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { ChatMessage, RoomActionType, RoomUser } from '../../../../shared/realtimeProtocol';
+import type { RoomActionType, RoomUser } from '../../../../shared/realtimeProtocol';
+import type { RoomChatMessage } from '../ChatPanel';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
 import { appendFenHistory } from '../../../utils/fenHistoryReplay';
@@ -10,6 +11,7 @@ import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMov
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { LastMove } from '../../../utils/moveHighlights';
 import type { RealtimeClient } from '../../../utils/realtimeClient';
+import { getResumeToken } from '../../../utils/resumeToken';
 
 interface PendingMove {
   requestId: string;
@@ -50,7 +52,7 @@ interface UseGameRoomRealtimeParams {
   setClientId: React.Dispatch<React.SetStateAction<string | null>>;
   setMyColor: React.Dispatch<React.SetStateAction<'w' | 'b' | null>>;
   setUsers: React.Dispatch<React.SetStateAction<RoomUser[]>>;
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  setMessages: React.Dispatch<React.SetStateAction<RoomChatMessage[]>>;
   setGame: React.Dispatch<React.SetStateAction<Chess>>;
   setFenHistory: React.Dispatch<React.SetStateAction<string[]>>;
   setLastMove: React.Dispatch<React.SetStateAction<LastMove | null>>;
@@ -167,7 +169,11 @@ export function useGameRoomRealtime({
         pendingMoveRef.current = null;
         setConnectionBanner(recovered ? t('game.reconnected') : null);
         telemetry.info('socket-connected', { recovered });
-        activeSocket.emit('join-room', { userName, supportsResetApproval: true });
+        activeSocket.emit('join-room', {
+          userName,
+          supportsResetApproval: true,
+          resumeToken: getResumeToken(roomId),
+        });
       },
       onConnected: ({ id }) => {
         clientIdRef.current = id;
@@ -188,6 +194,10 @@ export function useGameRoomRealtime({
       onUnavailable: ({ attempts }) => {
         setConnectionBanner(t('game.unavailable'));
         telemetry.error('socket-unavailable', { attempts });
+      },
+      onClosedByRoom: ({ reason }) => {
+        setConnectionBanner(t(reason === 'replaced' ? 'game.openedElsewhere' : 'game.roomFull'));
+        telemetry.warn('socket-closed-by-room', { reason });
       },
       onDisconnect: ({ reason }) => {
         invalidatePremove();
@@ -257,7 +267,8 @@ export function useGameRoomRealtime({
       onChatMessage: (msg) => {
         chatAutoScrollRef.current = isChatNearBottom();
         setMessages((prev) => {
-          const next = [...prev, msg];
+          // Remember now: a reconnect gives this client a new id.
+          const next = [...prev, { ...msg, own: msg.senderId === clientIdRef.current }];
           return next.length > maxChatMessages ? next.slice(-maxChatMessages) : next;
         });
       },

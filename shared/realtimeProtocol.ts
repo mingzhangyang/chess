@@ -16,8 +16,31 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+/** WebSocket close codes with a meaning beyond "the connection was lost". */
+export const ROOM_CLOSE_CODES = {
+  /** Sent by a client whose player chose to leave: the seat is released at once. */
+  leave: 1000,
+  /** The same player connected again. The old client must not reconnect. */
+  replaced: 4001,
+  /** The socket never joined and had to make room. */
+  joinTimeout: 4002,
+  roomFull: 4003,
+} as const;
+
+/** Raw text frames, answered by the runtime without waking a hibernating room. */
+export const HEARTBEAT_REQUEST = 'ping';
+export const HEARTBEAT_RESPONSE = 'pong';
+
+const RESUME_TOKEN_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
+
+export function isResumeToken(value: unknown): value is string {
+  return typeof value === 'string' && RESUME_TOKEN_PATTERN.test(value);
+}
+
 export interface JoinRoomPayload {
   userName: string;
+  /** Secret that identifies this player when reconnecting. */
+  resumeToken?: string;
   supportsResetApproval?: boolean;
 }
 
@@ -121,6 +144,7 @@ export type WorkerErrorCode =
   | 'payload-too-large'
   | 'rate-limited'
   | 'not-joined'
+  | 'room-full'
   | 'already-joined'
   | 'unknown-event'
   | 'invalid-chat-payload'

@@ -30,9 +30,17 @@ class MockWebSocket {
     this.sentMessages.push(data);
   }
 
-  close(): void {
+  closedWith: { code?: number; reason?: string } | null = null;
+
+  close(code?: number, reason?: string): void {
+    this.closedWith = { code, reason };
     this.readyState = MockWebSocket.CLOSED;
-    this.emit('close');
+    this.emit('close', { code: code ?? 1005 });
+  }
+
+  /** A text frame that is not JSON, such as a heartbeat answer. */
+  rawMessage(data: string): void {
+    this.emit('message', { data });
   }
 
   open(): void {
@@ -70,13 +78,19 @@ interface ScheduledTimer {
 function installBrowserMocks() {
   const originalWindow = (globalThis as any).window;
   const originalWebSocket = (globalThis as any).WebSocket;
+  const originalDocument = (globalThis as any).document;
 
   mockSockets.length = 0;
   const scheduledTimers: ScheduledTimer[] = [];
   let timerCounter = 0;
 
+  const browserEvents = new EventTarget();
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  (globalThis as any).document = page;
   (globalThis as any).window = {
     location: { protocol: 'http:', host: 'example.test' },
+    addEventListener: browserEvents.addEventListener.bind(browserEvents),
+    removeEventListener: browserEvents.removeEventListener.bind(browserEvents),
     setTimeout: (callback: () => void, delay?: number) => {
       timerCounter += 1;
       scheduledTimers.push({
@@ -99,10 +113,19 @@ function installBrowserMocks() {
   const restore = () => {
     (globalThis as any).window = originalWindow;
     (globalThis as any).WebSocket = originalWebSocket;
+    (globalThis as any).document = originalDocument;
     mockSockets.length = 0;
   };
 
-  return { scheduledTimers, restore };
+  const goOnline = () => { browserEvents.dispatchEvent(new Event('online')); };
+  const showPage = () => { page.dispatchEvent(new Event('visibilitychange')); };
+  const runNextTimer = () => {
+    const timer = scheduledTimers.shift();
+    assert.ok(timer, 'expected a scheduled timer');
+    timer.callback();
+    return timer.delayMs;
+  };
+  return { scheduledTimers, runNextTimer, goOnline, showPage, restore };
 }
 
 function parseWireMessage(raw: string): { type: string; payload?: unknown } {
@@ -306,6 +329,101 @@ test('emits unavailable after exhausting reconnect attempts', () => {
     assert.equal(unavailableEvents[0].reason, 'reconnect-exhausted');
     assert.equal(unavailableEvents[0].attempts, 2);
     assert.equal(client.connectionState, 'disconnected');
+  } finally {
+    restore();
+  }
+});
+
+test('a silent connection is detected and replaced', () => {
+  const { runNextTimer, restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-SILENT');
+    mockSockets[0].open();
+
+    runNextTimer();
+    assert.deepEqual(mockSockets[0].sentMessages, ['ping']);
+    mockSockets[0].rawMessage('pong');
+    runNextTimer();
+    assert.equal(client.connectionState, 'connected');
+
+    runNextTimer();
+    assert.deepEqual(mockSockets[0].sentMessages, ['ping', 'ping']);
+    runNextTimer();
+    assert.equal(client.connectionState, 'reconnecting');
+    runNextTimer();
+    assert.equal(mockSockets.length, 2);
+  } finally {
+    restore();
+  }
+});
+
+test('coming back online retries at once, even after giving up', () => {
+  const { scheduledTimers, runNextTimer, goOnline, showPage, restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-WAKE', { websocketPaths: ['/ws'], maxReconnectAttempts: 1 });
+    mockSockets[0].open();
+    mockSockets[0].close();
+    goOnline();
+    assert.equal(mockSockets.length, 2);
+    assert.equal(scheduledTimers.length, 0, 'the scheduled retry is no longer needed');
+
+    mockSockets[1].close();
+    runNextTimer();
+    mockSockets[2].close();
+    assert.equal(client.connectionState, 'disconnected');
+    showPage();
+    assert.equal(mockSockets.length, 4);
+
+    client.disconnect();
+    goOnline();
+    assert.equal(mockSockets.length, 4);
+  } finally {
+    restore();
+  }
+});
+
+test('returning to the page checks an open connection right away', () => {
+  const { showPage, runNextTimer, restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-RESUME');
+    mockSockets[0].open();
+    showPage();
+    assert.deepEqual(mockSockets[0].sentMessages, ['ping']);
+    runNextTimer();
+    assert.equal(client.connectionState, 'reconnecting');
+  } finally {
+    restore();
+  }
+});
+
+for (const [code, reason] of [[4001, 'replaced'], [4003, 'room-full']] as const) {
+  test(`a room closing the socket as ${reason} is final`, () => {
+    const { scheduledTimers, goOnline, restore } = installBrowserMocks();
+    try {
+      const client = createRoomSocket('ROOM-FINAL');
+      const reasons: string[] = [];
+      client.on('closed-by-room', (payload) => reasons.push(payload.reason));
+      mockSockets[0].open();
+      mockSockets[0].close(code);
+
+      assert.deepEqual(reasons, [reason]);
+      assert.equal(client.connectionState, 'disconnected');
+      goOnline();
+      assert.equal(mockSockets.length, 1);
+      assert.equal(scheduledTimers.length, 0);
+    } finally {
+      restore();
+    }
+  });
+}
+
+test('leaving tells the room to release the seat', () => {
+  const { restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-LEAVE');
+    mockSockets[0].open();
+    client.disconnect();
+    assert.deepEqual(mockSockets[0].closedWith, { code: 1000, reason: 'leave' });
   } finally {
     restore();
   }

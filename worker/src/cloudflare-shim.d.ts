@@ -13,6 +13,7 @@ interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
+  deleteAll(): Promise<void>;
   setAlarm(scheduledTime: number | Date): Promise<void>;
   deleteAlarm(): Promise<void>;
 }
@@ -21,6 +22,7 @@ interface DurableObjectState {
   readonly storage: DurableObjectStorage;
   acceptWebSocket(webSocket: WebSocket): void;
   getWebSockets(): WebSocket[];
+  setWebSocketAutoResponse(pair: WebSocketRequestResponsePair): void;
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
 }
 
@@ -31,6 +33,10 @@ interface WebSocket {
 
 interface ResponseInit {
   webSocket?: WebSocket | null;
+}
+
+declare class WebSocketRequestResponsePair {
+  constructor(request: string, response: string);
 }
 
 declare var WebSocketPair: {
