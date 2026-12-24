@@ -10,7 +10,7 @@ const history=()=>({
     const summaries: Record<string, {medianMs:number;medianVisits:number;medianVisitsPerSecond:number}> = Object.fromEntries(Object.entries(group).map(([k,v])=>[
       k,{medianMs:3,medianVisits:30,medianVisitsPerSecond:300}]));
     return {ply,historyLength:ply,fixedDepth:{depth:4,...summaries},
-      fixedTime:{timeLimitMs:400,...summaries},
+      fixedTime:Object.assign({timeLimitMs:400},summaries),
       samples:{fixedDepth:structuredClone(group),fixedTime:structuredClone(group)}};
   })
 });
@@ -20,7 +20,7 @@ const browser=()=>({
   worker:[1,4,6].map(rate=>({rate,achievedSlowdown:rate,
     samples:[40,80].flatMap(ply=>['ts','kernel'].flatMap(backend=>
       Array.from({length:3},()=>({ply,backend,move:'e4',elapsedMs:900,
-        completedDepth:4,telemetry:[]}))))
+        completedDepth:4,telemetry:[] as string[]}))))
   }))
 });
 

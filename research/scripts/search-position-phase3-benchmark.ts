@@ -28,7 +28,7 @@ const measure = (backend: ComparisonOptions['backend'], input: EngineAdapterComp
     totalVisits: result.diagnostics.nodes + result.diagnostics.qNodes };
 };
 const median = (numbers: number[]) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
-const backendOrder = (run: number): ComparisonOptions['backend'][] => run % 2 ? ['independent', 'legacy'] : ['legacy', 'independent'];
+const backendOrder = (run: number): ('legacy' | 'independent')[] => run % 2 ? ['independent', 'legacy'] : ['legacy', 'independent'];
 const results = [];
 for (const position of positions) {
   const input = inputFor(position.fen);

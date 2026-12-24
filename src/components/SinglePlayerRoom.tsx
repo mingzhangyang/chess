@@ -3,6 +3,7 @@ import { usePremove } from '../hooks/usePremove';
 import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
 import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChessboardOptions } from 'react-chessboard';
 import { Chess, Square, type Move } from 'chess.js';
 import { LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
@@ -501,7 +502,7 @@ export default function SinglePlayerRoom({
     !review.active && premove.canDrag ? playerColor : null,
     premove.onSquareClick,
   );
-  const boardOptions = useMemo(() => ({
+  const boardOptions = useMemo((): ChessboardOptions => ({
     ...feedback,
     position: displayedFen,
     allowDragging: !review.active && premove.canDrag,
