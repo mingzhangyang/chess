@@ -663,7 +663,7 @@ const fr = {
     invalidRoomId: 'Utilisez 10 à 32 lettres, chiffres, tirets ou traits de soulignement.',
     resumeGame: 'Reprendre la partie',
     resumeGameDetail: '{difficulty} · coup {moveNumber}',
-    invited: 'Vous êtes invité dans la salle {roomId}. Entrez votre nom pour rejoindre.',
+    invited: 'Vous êtes invité dans le salon {roomId}. Entrez votre nom pour rejoindre.',
     timeControl: 'Cadence',
     noTimeLimit: 'Sans limite de temps',
     timeControlHelp: 'Minutes par joueur + secondes ajoutées par coup. Les pendules démarrent après le premier coup de chacun.',
