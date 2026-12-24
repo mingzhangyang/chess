@@ -6,12 +6,6 @@ const EDGE_TTL_LONG_SECONDS = 31_536_000;
 const EDGE_TTL_SHORT_SECONDS = 60;
 const EDGE_TTL_STATIC_SECONDS = 86_400;
 const HASHED_ASSET_PATH_PATTERN = /\/assets\/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/;
-const LOCALIZED_INDEX_PATH_PATTERN = /^\/(zh|fr|es|ja)\/?$/;
-const LOCALIZED_PRIVACY_PATH_PATTERN = /^\/(zh|fr|es|ja)\/privacy\/?$/;
-const STATIC_INDEX_REWRITES: Readonly<Record<string, string>> = {
-  '/privacy': '/privacy/index.html',
-  '/privacy/': '/privacy/index.html',
-};
 
 function normalizeRoomId(pathname: string): string | null {
   const segments = pathname.split('/').filter(Boolean);
@@ -66,31 +60,6 @@ function resolveBrowserCacheControl(pathname: string, contentType: string): stri
   return 'public, max-age=86400';
 }
 
-function resolveAssetRequest(request: Request, url: URL): Request {
-  const staticRewritePath = STATIC_INDEX_REWRITES[url.pathname];
-  if (staticRewritePath) {
-    const staticUrl = new URL(url.toString());
-    staticUrl.pathname = staticRewritePath;
-    return new Request(staticUrl.toString(), request);
-  }
-
-  const localizedPrivacyMatch = url.pathname.match(LOCALIZED_PRIVACY_PATH_PATTERN);
-  if (localizedPrivacyMatch) {
-    const localizedPrivacyUrl = new URL(url.toString());
-    localizedPrivacyUrl.pathname = `/${localizedPrivacyMatch[1]}/privacy/index.html`;
-    return new Request(localizedPrivacyUrl.toString(), request);
-  }
-
-  const localizedMatch = url.pathname.match(LOCALIZED_INDEX_PATH_PATTERN);
-  if (!localizedMatch) {
-    return request;
-  }
-
-  const localizedUrl = new URL(url.toString());
-  localizedUrl.pathname = `/${localizedMatch[1]}/index.html`;
-  return new Request(localizedUrl.toString(), request);
-}
-
 const app: ExportedHandler<Env> = {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
@@ -129,16 +98,15 @@ const app: ExportedHandler<Env> = {
       return withSecurityHeaders(roomResponse, { isSecure: url.protocol === 'https:' });
     }
 
-    const assetRequest = resolveAssetRequest(request, url);
-    const assetPathname = new URL(assetRequest.url).pathname;
-
-    const assetResponse = await env.ASSETS.fetch(assetRequest, buildAssetRequestInit(assetPathname));
+    // Pass paths through as they are. The asset server already maps /zh/ to
+    // /zh/index.html and redirects the latter back, so rewriting would loop.
+    const assetResponse = await env.ASSETS.fetch(request, buildAssetRequestInit(url.pathname));
 
     const contentType = assetResponse.headers.get('content-type') ?? '';
     return withSecurityHeaders(assetResponse, {
       isHtml: contentType.includes('text/html'),
       isSecure: url.protocol === 'https:',
-      cacheControl: resolveBrowserCacheControl(assetPathname, contentType),
+      cacheControl: resolveBrowserCacheControl(url.pathname, contentType),
     });
   },
 };
