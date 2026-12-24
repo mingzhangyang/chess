@@ -1,3 +1,5 @@
+import { reportError } from './errorReporting';
+
 interface TelemetryEvent {
   scope: string;
   name: string;
@@ -15,6 +17,10 @@ declare global {
 }
 
 function emit(event: TelemetryEvent): void {
+  if (event.level === 'error') {
+    reportError(`${event.scope}/${event.name}`, event.data?.error ?? JSON.stringify(event.data ?? {}));
+  }
+
   const sink = window.__CHESS_TELEMETRY__;
   if (typeof sink === 'function') {
     sink(event);

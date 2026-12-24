@@ -1,10 +1,22 @@
 const CACHE_VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE_NAME = `cloud-chess-pwa-${CACHE_VERSION}`;
-const APP_SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/logo.svg', '/move-self.mp3', '/capture.wav', '/check.wav', '/game-over.wav'];
+// Filled in by scripts/serviceWorkerPrecache.ts when the app is built.
+const BUILD_ASSETS = [];
+const APP_SHELL_ASSETS = ['/', '/manifest.webmanifest', '/logo.svg', '/move-self.mp3', '/capture.wav', '/check.wav', '/game-over.wav'];
 const IS_LOCALHOST =
   self.location.hostname === 'localhost'
   || self.location.hostname === '127.0.0.1'
   || self.location.hostname === '[::1]';
+
+// Clone before returning the response: once the page starts reading the body, it
+// can no longer be cloned. Partial (206) responses cannot be cached.
+function cacheResponse(event, key, response) {
+  if (response.status !== 200) {
+    return;
+  }
+  const copy = response.clone();
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(key, copy)));
+}
 
 if (IS_LOCALHOST) {
   self.addEventListener('install', () => {
@@ -24,7 +36,7 @@ if (IS_LOCALHOST) {
     event.waitUntil(
       caches
         .open(CACHE_NAME)
-        .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+        .then((cache) => cache.addAll([...APP_SHELL_ASSETS, ...BUILD_ASSETS]))
         .then(() => self.skipWaiting()),
     );
   });
@@ -53,15 +65,12 @@ if (IS_LOCALHOST) {
       event.respondWith(
         fetch(request)
           .then((response) => {
-            if (response.ok) {
-              event.waitUntil(
-                caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())),
-              );
-            }
+            // One entry per page: links such as /?room=ID share it.
+            cacheResponse(event, url.origin + url.pathname, response);
             return response;
           })
           .catch(async () => {
-            const cachedShell = await caches.match(request) || await caches.match('/index.html');
+            const cachedShell = await caches.match(url.origin + url.pathname) || await caches.match('/');
             return cachedShell || Response.error();
           }),
       );
@@ -89,11 +98,7 @@ if (IS_LOCALHOST) {
 
         return fetch(request)
           .then((response) => {
-            if (response.ok) {
-              event.waitUntil(
-                caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())),
-              );
-            }
+            cacheResponse(event, request, response);
             return response;
           })
           .catch(() => cached || Response.error());

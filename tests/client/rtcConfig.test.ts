@@ -24,3 +24,7 @@ test('falls back to defaults for invalid ICE server JSON', () => {
   const servers = getIceServersFromEnv({ VITE_RTC_ICE_SERVERS: '{invalid' });
   assert.equal(servers.length, 2);
 });
+
+test('TURN over TLS counts as a TURN server', () => {
+  assert.equal(hasTurnServer([{ urls: 'turns:turn.example.com:5349' }]), true);
+});

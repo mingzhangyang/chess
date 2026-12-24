@@ -14,6 +14,7 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof MediaPanel>>
     remoteVideoRef: { current: null },
     localVideoRef: { current: null },
     opponentName: 'Bob',
+    isOpponentPresent: true,
     userName: 'Alice',
     mobilePrimaryView: 'self',
     canEnableMedia: true,
@@ -69,4 +70,9 @@ test('every button-* style class used by components is defined in index.css', ()
       assert.ok(defined.has(cls), `${file} uses undefined class ${cls}`);
     }
   }
+});
+
+test('an opponent without video is not described as missing', () => {
+  assert.match(renderPanel({ isOpponentPresent: true }), /No video from your opponent yet/);
+  assert.match(renderPanel({ isOpponentPresent: false }), /Waiting for opponent/);
 });

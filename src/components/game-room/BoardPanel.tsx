@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import type { ChessboardOptions } from 'react-chessboard';
 import { useBoardFeedback } from '../../hooks/useBoardFeedback';
 import { BoardStage, type BoardPlayers } from '../BoardStage';
 import { AccessibleChessboard } from '../AccessibleChessboard';
@@ -29,7 +30,7 @@ export const BoardPanel = React.memo(function BoardPanel({
     canDrag ? playerColor : null,
     onSquareClick,
   );
-  const boardOptions = useMemo(() => ({
+  const boardOptions = useMemo((): ChessboardOptions => ({
     ...feedback,
     position: fen,
     allowDragging: canDrag,

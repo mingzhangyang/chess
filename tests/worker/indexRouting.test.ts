@@ -22,8 +22,13 @@ function createEnv() {
     },
     ASSETS: {
       fetch: async (request: Request) => {
-        assetRequests.push(new URL(request.url).pathname);
-        return new Response('asset-response');
+        const { pathname, search } = new URL(request.url);
+        assetRequests.push(pathname);
+        // Cloudflare serves /zh/index.html as /zh/ and redirects other spellings to it.
+        const canonical = pathname.replace(/index\.html$/, '').replace(/\/(zh|fr|es|ja|privacy)$/, '/$1/');
+        return canonical === pathname
+          ? new Response('asset-response')
+          : new Response(null, { status: 307, headers: { Location: canonical + search } });
       },
     },
   } as any;
@@ -104,32 +109,16 @@ test('falls back to static assets for non-websocket paths', async () => {
   assert.equal(await response.text(), 'asset-response');
 });
 
-test('rewrites language landing paths to localized index.html assets', async () => {
-  const { env, assetRequests } = createEnv();
-
-  const response = await app.fetch(new Request('https://example.test/zh'), env, ctx);
-
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset-response');
-  assert.deepEqual(assetRequests, ['/zh/index.html']);
-});
-
-test('rewrites privacy path to privacy index asset', async () => {
-  const { env, assetRequests } = createEnv();
-
-  const response = await app.fetch(new Request('https://example.test/privacy'), env, ctx);
-
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset-response');
-  assert.deepEqual(assetRequests, ['/privacy/index.html']);
-});
-
-test('rewrites localized privacy path to localized privacy index asset', async () => {
-  const { env, assetRequests } = createEnv();
-
-  const response = await app.fetch(new Request('https://example.test/ja/privacy'), env, ctx);
-
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset-response');
-  assert.deepEqual(assetRequests, ['/ja/privacy/index.html']);
-});
+for (const page of ['/zh', '/fr', '/es', '/ja', '/privacy', '/zh/privacy', '/ja/privacy']) {
+  test(`${page} reaches its page instead of redirecting forever`, async () => {
+    const { env } = createEnv();
+    let url = `https://example.test${page}?room=ABCDEFGHJK`;
+    let response = await app.fetch(new Request(url), env, ctx);
+    for (let hops = 0; response.status === 307 && hops < 3; hops += 1) {
+      url = new URL(response.headers.get('Location')!, url).toString();
+      response = await app.fetch(new Request(url), env, ctx);
+    }
+    assert.equal(response.status, 200);
+    assert.equal(url, `https://example.test${page}/?room=ABCDEFGHJK`);
+  });
+}

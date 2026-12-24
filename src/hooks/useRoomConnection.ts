@@ -8,6 +8,7 @@ interface RoomConnectionHandlers {
   onReconnecting?: (payload: { attempt: number; delayMs: number }) => void;
   onTransportFallback?: (payload: { url: string; index: number; total: number }) => void;
   onUnavailable?: (payload: { reason: 'reconnect-exhausted'; attempts: number }) => void;
+  onClosedByRoom?: (payload: { reason: 'replaced' | 'room-full' }) => void;
   onDisconnect?: (payload: { reason: 'close' | 'error' | 'manual' }) => void;
   onRoomState?: (payload: ServerEventMap['room-state']) => void;
   onSeatUpdated?: (payload: ServerEventMap['seat-updated']) => void;
@@ -23,6 +24,7 @@ interface RoomConnectionHandlers {
   onOffer?: (payload: ServerEventMap['offer']) => void;
   onAnswer?: (payload: ServerEventMap['answer']) => void;
   onIceCandidate?: (payload: ServerEventMap['ice-candidate']) => void;
+  onIceServers?: (payload: ServerEventMap['ice-servers']) => void;
   onError?: (payload: ServerEventMap['error']) => void;
 }
 
@@ -60,6 +62,9 @@ export function useRoomConnection({ roomId, handlers }: UseRoomConnectionOptions
     });
     currentSocket.on('disconnect', (payload) => {
       handlersRef.current.onDisconnect?.(payload);
+    });
+    currentSocket.on('closed-by-room', (payload) => {
+      handlersRef.current.onClosedByRoom?.(payload);
     });
     currentSocket.on('room-state', (payload) => {
       handlersRef.current.onRoomState?.(payload);
@@ -102,6 +107,9 @@ export function useRoomConnection({ roomId, handlers }: UseRoomConnectionOptions
     });
     currentSocket.on('ice-candidate', (payload) => {
       handlersRef.current.onIceCandidate?.(payload);
+    });
+    currentSocket.on('ice-servers', (payload) => {
+      handlersRef.current.onIceServers?.(payload);
     });
     currentSocket.on('error', (payload) => {
       handlersRef.current.onError?.(payload);

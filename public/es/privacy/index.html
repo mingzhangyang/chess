@@ -52,7 +52,7 @@
           <p class="privacy-summary">
             Esta pagina resume que datos se procesan durante las partidas, para que se usan y que control tienes sobre ellos.
           </p>
-          <p class="privacy-updated"><strong>Ultima actualizacion</strong> 3 de marzo de 2026</p>
+          <p class="privacy-updated"><strong>Ultima actualizacion</strong> 24 de diciembre de 2026</p>
         </header>
 
         <div class="privacy-content">
@@ -62,7 +62,7 @@
               <li>Nombre y codigo de sala para crear o unirse a una partida.</li>
               <li>Movimientos y mensajes de sincronizacion en tiempo real.</li>
               <li>Chat, microfono y camara solo cuando los habilitas.</li>
-              <li>Preferencias locales como idioma y sonido.</li>
+              <li>Preferencias locales como el idioma, el sonido y tu último nombre.</li>
             </ul>
           </section>
 
@@ -98,6 +98,8 @@
               <li>En configuraciones expert, la aplicacion puede iniciar un motor local `stockfish.wasm` en un worker del navegador.</li>
               <li>Si ese backend falla al iniciar o supera el tiempo de busqueda, el worker cambia automaticamente al motor TypeScript integrado.</li>
               <li>La telemetria de diagnostico puede registrar backend usado, motivo de timeout/cambio y metadatos de solicitud (por ejemplo dificultad), sin contenido de chat, audio o video.</li>
+              <li>Si la aplicación falla, tu navegador envía un informe con el mensaje de error, la traza técnica, la ruta de la página, la versión de la aplicación y la del navegador. No contiene tu nombre, el código de sala, chat, audio ni video.</li>
+              <li>Si no es posible una conexión directa, el audio y el video cifrados pueden retransmitirse a través de Cloudflare.</li>
             </ul>
           </section>
 

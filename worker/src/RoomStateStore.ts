@@ -1,6 +1,15 @@
-import { canResetGame, canonicalFen, newGameFen, validateMove } from './chessRules';
-import type { MoveRejectCode, MoveRequestPayload, PlayerColor, StoredRoomState } from './types';
-import { MAX_FEN_HISTORY, isObjectRecord } from '../../shared/realtimeProtocol';
+import {
+  canResetGame,
+  canonicalFen,
+  hasOnlyKing,
+  isGameFinished,
+  newGameFen,
+  sideToMove,
+  validateMove,
+} from './chessRules';
+import { createClock, flagFallsAt, parseClock, pressClock, snapshotClock, stopClock, type GameClock } from './gameClock';
+import type { GameEnd, MoveRejectCode, MoveRequestPayload, PlayerColor, StoredRoomState } from './types';
+import { MAX_FEN_HISTORY, isObjectRecord, type ClockSnapshot, type TimeControl } from '../../shared/realtimeProtocol';
 
 const ROOM_STORAGE_KEY = 'room-state';
 
@@ -18,6 +27,9 @@ export class RoomStateStore {
   private revision = 0;
   private fen = newGameFen();
   private fenHistory: string[] = [this.fen];
+  private clock: GameClock | null = null;
+  /** Set when the game ended for a reason the position does not show. */
+  private result: GameEnd | null = null;
 
   constructor(state: DurableObjectState) {
     this.state = state;
@@ -35,6 +47,62 @@ export class RoomStateStore {
     return [...this.fenHistory];
   }
 
+  getResult(): GameEnd | undefined {
+    return this.result ?? undefined;
+  }
+
+  getClock(now: number): ClockSnapshot | undefined {
+    return this.clock ? snapshotClock(this.clock, sideToMove(this.fen), now) : undefined;
+  }
+
+  isFinished(): boolean {
+    return this.result !== null || isGameFinished(this.fen, this.fenHistory);
+  }
+
+  /** A move has been played and the game is not over. */
+  isRunning(): boolean {
+    return this.fenHistory.length > 1 && !this.isFinished();
+  }
+
+  flagFallsAt(): number | null {
+    return flagFallsAt(this.clock, sideToMove(this.fen));
+  }
+
+  /** The time control is settled before a room is used for the first time. */
+  async setTimeControl(timeControl: TimeControl): Promise<void> {
+    if (this.revision > 0 || this.clock) {
+      return;
+    }
+    this.clock = createClock(timeControl);
+    await this.persist();
+  }
+
+  async finish(result: GameEnd, now: number): Promise<void> {
+    this.result = result;
+    this.clock = this.clock && stopClock(this.clock, sideToMove(this.fen), now);
+    await this.persist();
+  }
+
+  /** Ends the game if the side to move has run out of time. */
+  async settleTimeout(now: number): Promise<boolean> {
+    const deadline = this.flagFallsAt();
+    if (deadline === null || deadline > now) {
+      return false;
+    }
+    const opponent = sideToMove(this.fen) === 'w' ? 'b' : 'w';
+    await this.finish({ winner: hasOnlyKing(this.fen, opponent) ? null : opponent, reason: 'timeout' }, now);
+    return true;
+  }
+
+  /** Forgets the game in memory after its storage was deleted. */
+  clear(): void {
+    this.revision = 0;
+    this.fen = newGameFen();
+    this.fenHistory = [this.fen];
+    this.clock = null;
+    this.result = null;
+  }
+
   async hydrate(): Promise<void> {
     const persisted = await this.state.storage.get<StoredRoomState>(ROOM_STORAGE_KEY);
     if (!persisted?.fen) {
@@ -43,6 +111,8 @@ export class RoomStateStore {
 
     const revision = persisted.revision ?? 0;
     this.revision = Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
+    this.clock = parseClock(persisted.clock);
+    this.result = persisted.result ?? null;
     const persistedHistory = Array.isArray(persisted.fenHistory) ? persisted.fenHistory : [];
     const normalizedHistory: string[] = [];
     for (const entry of persistedHistory) {
@@ -87,7 +157,14 @@ export class RoomStateStore {
     return { requestId, fen: rawFen };
   }
 
-  async applyMove(request: MoveRequestPayload, session: SessionRoleContext): Promise<MoveApplyResult> {
+  async applyMove(
+    request: MoveRequestPayload,
+    session: SessionRoleContext,
+    now: number,
+  ): Promise<MoveApplyResult> {
+    if (this.result && session.role === 'player') {
+      return { ok: false, code: 'game-over' };
+    }
     const result = validateMove({
       currentFen: this.fen,
       nextFen: request.fen,
@@ -99,11 +176,13 @@ export class RoomStateStore {
       return { ok: false, code: result.code };
     }
 
+    this.clock = this.clock && pressClock(this.clock, sideToMove(this.fen), now);
     this.fen = result.nextFen;
     this.fenHistory.push(this.fen);
     if (this.fenHistory.length > MAX_FEN_HISTORY) {
       this.fenHistory = this.fenHistory.slice(-MAX_FEN_HISTORY);
     }
+    this.startTurn(now);
     await this.persist();
     return { ok: true, fen: this.fen };
   }
@@ -116,29 +195,47 @@ export class RoomStateStore {
 
     this.fen = newGameFen();
     this.fenHistory = [this.fen];
+    this.clock = this.clock && createClock(this.clock);
+    this.result = null;
     await this.persist();
     return { ok: true, fen: this.fen };
   }
 
   canUndo(): boolean {
-    return this.fenHistory.length > 1;
+    return this.fenHistory.length > 1 && this.result === null;
   }
 
-  async undo(): Promise<{ ok: true; fen: string } | { ok: false; code: 'cannot-undo' }> {
-    if (this.fenHistory.length <= 1) {
+  async undo(now: number): Promise<{ ok: true; fen: string } | { ok: false; code: 'cannot-undo' }> {
+    if (!this.canUndo()) {
       return { ok: false, code: 'cannot-undo' };
     }
+    this.clock = this.clock && stopClock(this.clock, sideToMove(this.fen), now);
     this.fenHistory.pop();
     this.fen = this.fenHistory[this.fenHistory.length - 1];
+    this.startTurn(now);
     await this.persist();
     return { ok: true, fen: this.fen };
+  }
+
+  /** Time runs only after both sides have moved, so nobody loses before the opponent arrives. */
+  private startTurn(now: number): void {
+    if (this.clock) {
+      const running = this.fenHistory.length > 2 && !this.isFinished();
+      this.clock = { ...this.clock, turnStartedAt: running ? now : null };
+    }
   }
 
   private async persist(): Promise<void> {
     this.revision += 1;
     await this.state.storage.put(
       ROOM_STORAGE_KEY,
-      { fen: this.fen, fenHistory: this.fenHistory, revision: this.revision } satisfies StoredRoomState,
+      {
+        fen: this.fen,
+        fenHistory: this.fenHistory,
+        revision: this.revision,
+        ...(this.clock && { clock: this.clock }),
+        ...(this.result && { result: this.result }),
+      } satisfies StoredRoomState,
     );
   }
 }

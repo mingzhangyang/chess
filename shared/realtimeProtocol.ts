@@ -16,8 +16,67 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+/** WebSocket close codes with a meaning beyond "the connection was lost". */
+export const ROOM_CLOSE_CODES = {
+  /** Sent by a client whose player chose to leave: the seat is released at once. */
+  leave: 1000,
+  /** The same player connected again. The old client must not reconnect. */
+  replaced: 4001,
+  /** The socket never joined and had to make room. */
+  joinTimeout: 4002,
+  roomFull: 4003,
+} as const;
+
+/** Raw text frames, answered by the runtime without waking a hibernating room. */
+export const HEARTBEAT_REQUEST = 'ping';
+export const HEARTBEAT_RESPONSE = 'pong';
+
+const RESUME_TOKEN_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
+
+export function isResumeToken(value: unknown): value is string {
+  return typeof value === 'string' && RESUME_TOKEN_PATTERN.test(value);
+}
+
+export interface TimeControl {
+  initialMs: number;
+  incrementMs: number;
+}
+
+const isWholeNumberBetween = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+
+export function isTimeControl(value: unknown): value is TimeControl {
+  return isObjectRecord(value)
+    && isWholeNumberBetween(value.initialMs, 30_000, 10_800_000)
+    && isWholeNumberBetween(value.incrementMs, 0, 60_000);
+}
+
+/** Remaining time when the message was sent. `running` is the side whose time is ticking. */
+export interface ClockSnapshot extends TimeControl {
+  w: number;
+  b: number;
+  running: PlayerColor | null;
+}
+
+/** An ending the position on the board does not show. */
+export interface GameEnd {
+  winner: PlayerColor | null;
+  reason: 'resignation' | 'agreement' | 'timeout';
+}
+
+/** Same shape as the browser's RTCIceServer, which the Worker's types lack. */
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
 export interface JoinRoomPayload {
   userName: string;
+  /** Used only when this client opens a new room. */
+  timeControl?: TimeControl;
+  /** Secret that identifies this player when reconnecting. */
+  resumeToken?: string;
   supportsResetApproval?: boolean;
 }
 
@@ -37,7 +96,7 @@ export interface MoveRejectedPayload {
   code: MoveRejectCode;
 }
 
-export type RoomActionType = 'undo' | 'swap' | 'reset';
+export type RoomActionType = 'undo' | 'swap' | 'reset' | 'draw';
 
 export interface ActionResponsePayload {
   requestId: string;
@@ -78,6 +137,9 @@ export interface RoomStatePayload {
   users: RoomUser[];
   fen: string;
   fenHistory?: string[];
+  /** Absent in games without a time limit. */
+  clock?: ClockSnapshot;
+  result?: GameEnd;
   myColor: PlayerColor | null;
   role: RoomRole;
 }
@@ -98,6 +160,7 @@ export interface ChessMoveBroadcastPayload {
   fen: string;
   /** Position before this move; clients append `fen` when it matches their latest entry. */
   previousFen?: string;
+  clock?: ClockSnapshot;
   actorId: string;
 }
 
@@ -121,6 +184,7 @@ export type WorkerErrorCode =
   | 'payload-too-large'
   | 'rate-limited'
   | 'not-joined'
+  | 'room-full'
   | 'already-joined'
   | 'unknown-event'
   | 'invalid-chat-payload'
@@ -140,7 +204,8 @@ export type WorkerErrorCode =
   | 'action-request-pending'
   | 'invalid-action-response'
   | 'action-response-without-request'
-  | 'cannot-undo';
+  | 'cannot-undo'
+  | 'game-not-running';
 
 export type MoveRejectCode =
   | 'invalid-fen'
@@ -162,6 +227,9 @@ export interface ClientEventMap {
   'request-undo': undefined;
   'request-reset': undefined;
   'request-swap': undefined;
+  'request-draw': undefined;
+  'request-ice-servers': undefined;
+  resign: undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -184,6 +252,8 @@ export interface ServerEventMap {
   offer: OfferBroadcastPayload;
   answer: AnswerBroadcastPayload;
   'ice-candidate': IceCandidateBroadcastPayload;
+  /** Empty when the server has no relay configured. */
+  'ice-servers': { iceServers: IceServer[] };
   error: ErrorPayload;
 }
 
@@ -229,6 +299,9 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'request-undo',
   'request-reset',
   'request-swap',
+  'request-draw',
+  'request-ice-servers',
+  'resign',
   'action-response',
   'offer',
   'answer',
@@ -251,6 +324,7 @@ const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
   'offer',
   'answer',
   'ice-candidate',
+  'ice-servers',
   'error',
 ]);
 

@@ -3,6 +3,9 @@ import React, { useState } from 'react';
 import { ChevronDown, History, Play, User, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
+import type { TimeControl } from '../../shared/realtimeProtocol';
+import { TIME_CONTROLS, parseTimeControl } from '../utils/clock';
+import { readPlayerName, storePlayerName } from '../utils/playerName';
 import { createRoomId, isValidRoomId } from '../utils/roomId';
 import { getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
 import {
@@ -19,7 +22,9 @@ export interface SinglePlayerStart {
 }
 
 interface LobbyProps {
-  onJoinMultiplayer: (roomId: string, userName: string) => void;
+  onJoinMultiplayer: (roomId: string, userName: string, timeControl?: TimeControl) => void;
+  /** The room from an invite link. */
+  invitedRoomId?: string | null;
   onJoinSinglePlayer: (difficulty: string, start?: SinglePlayerStart) => void;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
@@ -29,6 +34,7 @@ interface LobbyProps {
 
 export default function Lobby({
   onJoinMultiplayer,
+  invitedRoomId = null,
   onJoinSinglePlayer,
   onLanguageChange,
   hasInstallBanner = false,
@@ -37,9 +43,10 @@ export default function Lobby({
 }: LobbyProps) {
   const { t, language } = useI18n();
   // Open on the vs-computer tab when there is a game to continue.
-  const [mode, setMode] = useState<'multi' | 'single'>(() => (savedGame ? 'single' : 'multi'));
-  const [userName, setUserName] = useState('');
-  const [roomId, setRoomId] = useState('');
+  const [mode, setMode] = useState<'multi' | 'single'>(() => (savedGame && !invitedRoomId ? 'single' : 'multi'));
+  const [userName, setUserName] = useState(readPlayerName);
+  const [roomId, setRoomId] = useState(invitedRoomId ?? '');
+  const [timeControl, setTimeControl] = useState('');
   const [difficulty, setDifficulty] = useState('easy');
   const [positionId, setPositionId] = useState('');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
@@ -57,8 +64,12 @@ export default function Lobby({
     }
 
     setFormError(null);
-    const finalRoomId = normalizedRoomId || createRoomId();
-    onJoinMultiplayer(finalRoomId, normalizedName);
+    storePlayerName(normalizedName);
+    if (normalizedRoomId) {
+      onJoinMultiplayer(normalizedRoomId, normalizedName);
+    } else {
+      onJoinMultiplayer(createRoomId(), normalizedName, parseTimeControl(timeControl));
+    }
   };
 
   const selectedPosition = getFamousPosition(positionId);
@@ -116,6 +127,11 @@ export default function Lobby({
 
         {mode === 'multi' ? (
           <form onSubmit={handleJoinMulti} className="enter-fade enter-delay-2 space-y-6">
+            {invitedRoomId && roomId === invitedRoomId && (
+              <p role="status" className="rounded-xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {t('lobby.invited', { roomId: invitedRoomId })}
+              </p>
+            )}
             <div>
               <label htmlFor="userName" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
                 {t('lobby.yourName')}
@@ -165,6 +181,33 @@ export default function Lobby({
                 </p>
               )}
             </div>
+
+            {!roomId.trim() && (
+              <div>
+                <label htmlFor="time-control" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+                  {t('lobby.timeControl')}
+                </label>
+                <div className="relative">
+                  <select
+                    id="time-control"
+                    aria-describedby="time-control-help"
+                    value={timeControl}
+                    onChange={(event) => setTimeControl(event.target.value)}
+                    className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
+                  >
+                    <option value="">{t('lobby.noTimeLimit')}</option>
+                    {TIME_CONTROLS.map((option) => (
+                      <option key={option} value={option}>{option.replace('+', ' + ')}</option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                  />
+                </div>
+                <p id="time-control-help" className="mt-2 text-sm text-[var(--text-muted)]">{t('lobby.timeControlHelp')}</p>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -307,6 +350,12 @@ export default function Lobby({
             className="surface-panel-strong inline-flex h-11 items-center justify-center rounded-lg border border-[var(--panel-border)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
           >
             {t('lobby.privacyPolicy')}
+          </a>
+          <a
+            href="/third-party-notices.txt"
+            className="surface-panel-strong inline-flex h-11 items-center justify-center rounded-lg border border-[var(--panel-border)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
+          >
+            {t('lobby.licenses')}
           </a>
           <label htmlFor="language-switcher" className="sr-only">
             {t('language.label')}

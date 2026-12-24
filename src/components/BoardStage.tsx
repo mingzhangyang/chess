@@ -14,6 +14,7 @@ export interface BoardPlayers {
   inCheck: boolean;
   finished: boolean;
   thinking?: boolean;
+  clocks?: Record<Color, React.ReactNode>;
   reviewLabel?: string;
   reviewControls?: React.ReactNode;
 }
@@ -51,7 +52,7 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
 }
 
 export function BoardStage({
-  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, children, reviewLabel, reviewControls,
+  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, children, reviewLabel, reviewControls,
 }: BoardStageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
@@ -85,7 +86,10 @@ export function BoardStage({
           </span>
         )}
         {!reviewLabel && <PremoveButton color={color} />}
-        {active && (
+        {active && clocks && !check && (
+          <span className="sr-only">{t('common.sideToMove', { side })}</span>
+        )}
+        {active && (!clocks || check) && (
           <span className={`relative ml-auto inline-flex shrink-0 items-center gap-1 overflow-hidden rounded-full px-2 py-1 text-xs font-semibold ${check
             ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
             : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
@@ -95,6 +99,7 @@ export function BoardStage({
             {thinking && <AiThinkingActivity />}
           </span>
         )}
+        {clocks && <span className={check ? undefined : 'ml-auto'}>{clocks[color]}</span>}
       </div>
     );
   }

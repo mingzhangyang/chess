@@ -108,7 +108,7 @@ test('FEN validation rejects malformed data instead of creating a corrupt positi
     INITIAL.replace(' - 0 1', ' e3 0 1'), INITIAL.replace('0 1', '-1 1'),
     INITIAL.replace('0 1', '0 0'), INITIAL.replace('0 1', '9007199254740992 1'),
     '4k3/8/8/8/8/8/8/P3K3 w - - 0 1',
-  ]) assert.throws(() => new SearchPosition(fen), undefined, fen);
+  ]) assert.throws(() => new SearchPosition(fen), Error, fen);
 });
 
 test('every reference legal move updates and restores board, material, clocks and hash', () => {
@@ -289,7 +289,7 @@ test('invalid structural moves and clock overflows leave state untouched', () =>
   for (const uci of ['e3e4', 'a1a2', 'e2e4q', 'e1g1']) {
     const position = new SearchPosition(INITIAL, { historyComplete: true });
     const before = snapshot(position);
-    assert.throws(() => position.makeMove(toMove(uci)), undefined, uci);
+    assert.throws(() => position.makeMove(toMove(uci)), Error, uci);
     assert.deepEqual(snapshot(position), before);
   }
   const position = new SearchPosition(INITIAL.replace('0 1', '9007199254740991 1'));

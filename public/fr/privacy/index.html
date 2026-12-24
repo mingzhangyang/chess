@@ -53,7 +53,7 @@
             Cette page explique quelles donnees sont traitees pendant une partie, pourquoi elles sont necessaires,
             et quels controles vous conservez.
           </p>
-          <p class="privacy-updated"><strong>Derniere mise a jour</strong> 3 mars 2026</p>
+          <p class="privacy-updated"><strong>Derniere mise a jour</strong> 24 décembre 2026</p>
         </header>
 
         <div class="privacy-content">
@@ -63,7 +63,7 @@
               <li>Pseudo et identifiant de salon pour rejoindre ou creer une partie.</li>
               <li>Coups et messages de synchronisation pour maintenir le plateau en temps reel.</li>
               <li>Chat, micro et camera uniquement si vous les activez.</li>
-              <li>Preferences locales comme la langue et le son.</li>
+              <li>Préférences locales comme la langue, le son et votre dernier pseudo.</li>
             </ul>
           </section>
 
@@ -99,6 +99,8 @@
               <li>En mode expert, l'application peut initialiser un moteur local `stockfish.wasm` dans un worker du navigateur.</li>
               <li>Si ce backend echoue a l'initialisation ou depasse le delai de recherche, le worker bascule automatiquement vers le moteur TypeScript integre.</li>
               <li>La telemetrie de diagnostic peut inclure le backend utilise, la cause de timeout/bascule et des metadonnees de requete (par exemple la difficulte), sans contenu de chat/audio/video.</li>
+              <li>En cas de panne, votre navigateur envoie un rapport avec le message d’erreur, la trace technique, le chemin de la page, la version de l’application et celle du navigateur. Il ne contient ni pseudo, ni identifiant de salon, ni chat, ni audio, ni vidéo.</li>
+              <li>Si une connexion directe est impossible, l’audio et la vidéo chiffrés peuvent être relayés par Cloudflare.</li>
             </ul>
           </section>
 

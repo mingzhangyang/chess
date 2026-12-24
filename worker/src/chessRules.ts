@@ -19,6 +19,16 @@ export function newGameFen(): string {
   return new Chess().fen();
 }
 
+export function sideToMove(fen: string): PlayerColor {
+  return fen.split(' ')[1] === 'b' ? 'b' : 'w';
+}
+
+/** A bare king can never win, not even on time. */
+export function hasOnlyKing(fen: string, color: PlayerColor): boolean {
+  const pieces = fen.split(' ')[0].replace(color === 'w' ? /[^A-Z]/g : /[^a-z]/g, '');
+  return pieces.length === 1;
+}
+
 export function canonicalFen(fen: string): string | null {
   try {
     return new Chess(fen).fen();

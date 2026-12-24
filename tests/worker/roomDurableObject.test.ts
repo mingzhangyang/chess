@@ -3,109 +3,15 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 
-interface WireEnvelope {
-  type: string;
-  payload?: unknown;
-}
-
-class MockSocketEndpoint {
-  peer: MockSocketEndpoint | null = null;
-  readonly incoming: string[] = [];
-  private attachment: unknown = null;
-
-  send(data: string): void {
-    if (!this.peer) {
-      return;
-    }
-    this.peer.incoming.push(data);
-  }
-
-  serializeAttachment(value: unknown): void {
-    this.attachment = structuredClone(value);
-  }
-
-  deserializeAttachment(): unknown {
-    return this.attachment;
-  }
-}
-
-class MockDurableObjectStorage {
-  private readonly values = new Map<string, unknown>();
-  alarmAt: number | null = null;
-
-  async get<T = unknown>(key: string): Promise<T | undefined> {
-    return this.values.get(key) as T | undefined;
-  }
-
-  async put<T = unknown>(key: string, value: T): Promise<void> {
-    this.values.set(key, structuredClone(value));
-  }
-
-  async delete(key: string): Promise<boolean> {
-    return this.values.delete(key);
-  }
-
-  async setAlarm(scheduledTime: number | Date): Promise<void> {
-    this.alarmAt = scheduledTime instanceof Date ? scheduledTime.getTime() : scheduledTime;
-  }
-
-  async deleteAlarm(): Promise<void> {
-    this.alarmAt = null;
-  }
-}
-
-class MockDurableObjectState {
-  readonly storage = new MockDurableObjectStorage();
-  private readonly sockets: MockSocketEndpoint[] = [];
-  private readonly blockers: Promise<unknown>[] = [];
-
-  acceptWebSocket(webSocket: WebSocket): void {
-    this.sockets.push(webSocket as unknown as MockSocketEndpoint);
-  }
-
-  getWebSockets(): WebSocket[] {
-    return this.sockets as unknown as WebSocket[];
-  }
-
-  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T> {
-    const pending = callback();
-    this.blockers.push(pending);
-    return pending;
-  }
-
-  async waitForReady(): Promise<void> {
-    await Promise.all(this.blockers);
-  }
-}
-
-function createSocketPair(): { client: MockSocketEndpoint; server: MockSocketEndpoint } {
-  const client = new MockSocketEndpoint();
-  const server = new MockSocketEndpoint();
-  client.peer = server;
-  server.peer = client;
-  return { client, server };
-}
-
-function parseMessages(messages: string[]): WireEnvelope[] {
-  return messages.map((raw) => JSON.parse(raw) as WireEnvelope);
-}
-
-function findLastMessage(messages: string[], type: string): WireEnvelope | undefined {
-  const parsed = parseMessages(messages);
-  for (let i = parsed.length - 1; i >= 0; i -= 1) {
-    if (parsed[i].type === type) {
-      return parsed[i];
-    }
-  }
-  return undefined;
-}
-
-async function flushAsyncWork(): Promise<void> {
-  // Drain the command queue and all nested mock storage promises.
-  await new Promise<void>((resolve) => setImmediate(resolve));
-}
-
-let sessionCounter = 0;
+import {
+  MockDurableObjectState,
+  type MockSocketEndpoint,
+  createSocketPair,
+  findLastMessage,
+  flushAsyncWork,
+  joinRoom,
+  parseMessages,
+} from './roomHarness';
 
 async function createJoinedSession(
   room: RoomDurableObject,
@@ -113,49 +19,8 @@ async function createJoinedSession(
   userName: string,
   supportsResetApproval = true,
 ): Promise<{ client: MockSocketEndpoint; server: MockSocketEndpoint; connectedId: string; roomFen: string }> {
-  const { client, server } = createSocketPair();
-  const session = {
-    id: `session-${sessionCounter++}`,
-    name: 'Anonymous',
-    role: 'spectator' as const,
-    color: null,
-    joined: false,
-  };
-
-  state.acceptWebSocket(server as unknown as WebSocket);
-  server.serializeAttachment(session);
-  (room as any).sessions.add(server, session);
-  (room as any).send(server, {
-    type: 'connected',
-    payload: { id: session.id },
-  });
-
   await state.waitForReady();
-
-  const connected = findLastMessage(client.incoming, 'connected');
-  assert.ok(connected);
-  assert.equal(typeof (connected.payload as { id?: unknown })?.id, 'string');
-  const connectedId = (connected.payload as { id: string }).id;
-
-  room.webSocketMessage(
-    server as unknown as WebSocket,
-    JSON.stringify({
-      type: 'join-room',
-      payload: { userName, supportsResetApproval },
-    }),
-  );
-  await flushAsyncWork();
-
-  const roomState = findLastMessage(client.incoming, 'room-state');
-  assert.ok(roomState);
-  assert.equal(typeof (roomState.payload as { fen?: unknown })?.fen, 'string');
-
-  return {
-    client,
-    server,
-    connectedId,
-    roomFen: (roomState.payload as { fen: string }).fen,
-  };
+  return joinRoom(room, userName, { supportsResetApproval });
 }
 
 test('accepts legal move and emits move-accepted + chess-move broadcast payload', async () => {
@@ -368,7 +233,8 @@ test('swap request requires opponent approval and swaps player colors', async ()
   });
 });
 
-test('expires pending room actions and allows a new request', async () => {
+test('expires pending room actions and allows a new request', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const state = new MockDurableObjectState();
   const room = new RoomDurableObject(state as unknown as DurableObjectState, {} as any);
 
@@ -380,8 +246,9 @@ test('expires pending room actions and allows a new request', async () => {
 
   const firstRequest = findLastMessage(black.client.incoming, 'action-requested');
   assert.ok(firstRequest);
-  assert.notEqual(state.storage.alarmAt, null);
+  assert.equal(state.storage.alarmAt, Date.now() + 60_000);
 
+  t.mock.timers.tick(60_000);
   await room.alarm();
   const firstResolved = findLastMessage(white.client.incoming, 'action-resolved');
   assert.ok(firstResolved);
@@ -397,7 +264,8 @@ test('expires pending room actions and allows a new request', async () => {
   assert.equal(requests.length, 2);
 });
 
-test('persists pending room actions across durable object rehydration', async () => {
+test('persists pending room actions across durable object rehydration', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const state = new MockDurableObjectState();
   const room = new RoomDurableObject(state as unknown as DurableObjectState, {} as any);
 
@@ -411,6 +279,7 @@ test('persists pending room actions across durable object rehydration', async ()
 
   const rehydratedRoom = new RoomDurableObject(state as unknown as DurableObjectState, {} as any);
   await state.waitForReady();
+  t.mock.timers.tick(60_000);
   await rehydratedRoom.alarm();
 
   const resolved = findLastMessage(white.client.incoming, 'action-resolved');
@@ -559,7 +428,7 @@ test('a later move invalidates pending undo even across hibernation', async () =
   const stored = await state.storage.get<{ fen: string; revision: number }>('room-state');
   assert.equal(stored?.fen, game.fen());
   assert.equal(stored.revision, 2);
-  assert.equal(state.storage.alarmAt, null);
+  assert.ok(state.storage.alarmAt! > Date.now() + 60_000, 'the request no longer needs an alarm');
 });
 
 test('pending connections do not outrank joined spectators', async () => {
@@ -614,6 +483,6 @@ test('restored approvals cannot change a different revision', async () => {
   await restore();
   await send(black, 'action-response', { requestId: request().requestId, accept: true });
   assert.equal(findLastMessage(white.client.incoming, 'reset-game'), undefined);
-  assert.equal(state.storage.alarmAt, null);
+  assert.ok(state.storage.alarmAt! > Date.now() + 60_000, 'the request no longer needs an alarm');
   assert.equal(await state.storage.get('pending-room-action'), undefined);
 });

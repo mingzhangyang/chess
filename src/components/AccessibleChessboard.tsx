@@ -95,7 +95,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     );
   }, [activeSquare, orientation, drawing, locked, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
-  const accessibleOptions = useMemo(() => ({
+  const accessibleOptions = useMemo((): ChessboardOptions => ({
     ...options,
     boardOrientation: orientation,
     allowDrawingArrows: false,

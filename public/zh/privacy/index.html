@@ -50,7 +50,7 @@
           <p class="privacy-kicker">Cloud Chess Room</p>
           <h1 class="privacy-title">隐私政策</h1>
           <p class="privacy-summary">本页面说明我们在对局过程中会处理哪些数据、为何处理，以及你可以如何控制这些数据。</p>
-          <p class="privacy-updated"><strong>最后更新</strong> 2026年3月3日</p>
+          <p class="privacy-updated"><strong>最后更新</strong> 2026年12月24日</p>
         </header>
 
         <div class="privacy-content">
@@ -60,7 +60,7 @@
               <li>用于加入或创建房间的昵称和房间号。</li>
               <li>保持棋盘同步所需的实时走子和状态消息。</li>
               <li>你主动开启后才会传输的聊天、语音和视频数据。</li>
-              <li>语言、音效等本地偏好设置。</li>
+              <li>语言、音效、上次使用的昵称等本地偏好设置。</li>
             </ul>
           </section>
 
@@ -93,6 +93,8 @@
               <li>在 expert 等配置下，应用可能会在浏览器 Worker 中初始化本地 `stockfish.wasm` 引擎。</li>
               <li>若该后端初始化失败或搜索超时，Worker 会自动回退到内置 TypeScript 引擎。</li>
               <li>诊断遥测可能记录后端名称、超时/回退原因及请求元数据（例如难度）；不会包含聊天、音频或视频内容。</li>
+              <li>应用出错时，浏览器会发送一份错误报告，内容为错误信息、技术堆栈、页面路径、应用版本和浏览器版本，不包含昵称、房间号、聊天、音频或视频。</li>
+              <li>无法直接建立通话连接时，加密后的音频和视频可能经由 Cloudflare 中继。</li>
             </ul>
           </section>
 
