@@ -12,8 +12,8 @@ import { isGameOver } from '../../src/utils/gameResult';
 
 const standardFen = new Chess().fen();
 
-test('the library has 10 to 15 positions covering every category', () => {
-  assert.ok(FAMOUS_POSITIONS.length >= 10 && FAMOUS_POSITIONS.length <= 15, `${FAMOUS_POSITIONS.length} positions`);
+test('the library has 10 to 20 positions covering every category', () => {
+  assert.ok(FAMOUS_POSITIONS.length >= 10 && FAMOUS_POSITIONS.length <= 20, `${FAMOUS_POSITIONS.length} positions`);
   for (const category of FAMOUS_POSITION_CATEGORIES) {
     assert.ok(FAMOUS_POSITIONS.some((position) => position.category === category), category);
   }

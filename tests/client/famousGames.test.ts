@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Chess } from 'chess.js';
 import { FAMOUS_GAMES, getFamousGame } from '../../src/data/famousGames';
-import { getFamousPosition } from '../../src/data/famousPositions';
+import { FAMOUS_POSITIONS, getFamousPosition } from '../../src/data/famousPositions';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n/language';
 import {
   createGuessState,
@@ -35,8 +35,8 @@ test('every famous game belongs to a practice position and is listed by year', (
   const years = FAMOUS_GAMES.map((game) => game.year);
   assert.deepEqual(years, [...years].sort((a, b) => a - b));
   // Every position from a famous game can be played through.
-  for (const id of ['byrne-fischer-1956', 'immortal-1851', 'evergreen-1852', 'opera-1858', 'lasker-bauer-1889']) {
-    assert.ok(getFamousGame(id), id);
+  for (const { id, category } of FAMOUS_POSITIONS) {
+    if (category === 'game') assert.ok(getFamousGame(id), id);
   }
   assert.equal(getFamousGame('rook-lucena'), undefined);
 });
@@ -59,6 +59,11 @@ test('the published games end as recorded', () => {
     'evergreen-1852': '1r3kr1/pbpBBp1p/1b3P2/8/8/2P2q2/P4PPP/3R2K1',
     'opera-1858': '1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5',
     'lasker-bauer-1889': '8/8/1p1rk3/8/7P/1P1Q4/P1PP2P1/6K1',
+    'rotlewi-rubinstein-1907': '6k1/5ppp/pb2p3/1p2P3/1P2bPnP/P6r/1B4QP/R4R1K',
+    'reti-tartakower-1910': 'rnbB1b1r/ppk2ppp/2p5/4q3/4n3/8/PPP2PPP/2KR1BNR',
+    'levitsky-marshall-1912': '5rk1/pp4pp/4p3/2R3Q1/3n4/6qr/P1P2PPP/5RK1',
+    'botvinnik-capablanca-1938': '6k1/p3P2p/1p3Q2/3p3K/2pP2P1/1nP5/7P/4q3',
+    'kasparov-topalov-1999': '8/Q6p/6p1/5p2/5P2/2p3P1/3r3P/2K1k3',
     'legal-mate': 'rn1q1bnr/ppp1kB1p/3p2p1/3NN3/4P3/8/PPPP1PPP/R1BbK2R',
     'smothered-mate': '6rk/2pRPNpp/2p5/p4p2/6n1/q5P1/P3PP1P/6K1',
   };

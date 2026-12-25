@@ -7,7 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
-- Famous games: guess the moves of seven real games from 1750 to 1990, then replay the game
+- Famous games: guess the moves of twelve real games from 1750 to 1999, then replay the game
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
@@ -34,7 +34,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - The first hint marks the piece and the second plays the move.
 - Afterwards the room shows the idea behind the combination and can replay the game from the start. In long games only the decisive part is guessed and the rest can be watched.
 - The browser remembers finished games and the best score.
-- To add a game, add its position to `src/data/famousPositions.ts` and its moves to `src/data/famousGames.ts`. The tests replay every record.
+- To add a game, add its position to `src/data/famousPositions.ts` and its moves to `src/data/famousGames.ts`. The tests replay every record. Let an engine check the moves to guess, and stop the guessing before a move that has a better alternative.
 
 ## Tech Stack
 
