@@ -54,10 +54,13 @@ export function locateReviewPosition(
   return fenPly(selected.fen) < fenPly(fens[0]) ? 0 : null;
 }
 
+/** Play one move from the selected position, or keep playing until the end. */
+type Replay = 'move' | 'game';
+
 interface Selection {
   index: number;
   fen: string;
-  replay: boolean;
+  replay?: Replay;
 }
 
 // Index 0 is the initial position of this history window. The final index is live.
@@ -72,7 +75,7 @@ export function useGameReview(fens: readonly string[]) {
   const index = frame && found !== null ? found : end;
   const active = frame !== null;
   const live = useCallback(() => setSelection(null), []);
-  const go = useCallback((target: number, replay = false) => {
+  const go = useCallback((target: number, replay?: Replay) => {
     const ply = Math.max(0, target);
     setSelection(ply >= end ? null : { index: ply, fen: fens[ply], replay });
   }, [end, fens]);
@@ -85,8 +88,9 @@ export function useGameReview(fens: readonly string[]) {
       return;
     }
     if (!selection.replay) return;
-    // If another move arrives during playback, finish at the requested move.
-    const timer = window.setTimeout(() => go(selection.index + 1), 500);
+    // If another move arrives while one move is replayed, finish at the requested move.
+    const wholeGame = selection.replay === 'game';
+    const timer = window.setTimeout(() => go(selection.index + 1, wholeGame ? 'game' : undefined), wholeGame ? 1000 : 500);
     return () => window.clearTimeout(timer);
   }, [selection, active, fens, index, go, live]);
 

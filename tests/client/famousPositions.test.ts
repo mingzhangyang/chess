@@ -6,13 +6,14 @@ import {
   FAMOUS_POSITION_CATEGORIES,
   getFamousPosition,
 } from '../../src/data/famousPositions';
+import { FAMOUS_GAMES } from '../../src/data/famousGames';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n/language';
 import { isGameOver } from '../../src/utils/gameResult';
 
 const standardFen = new Chess().fen();
 
-test('the library has 10 to 15 positions covering every category', () => {
-  assert.ok(FAMOUS_POSITIONS.length >= 10 && FAMOUS_POSITIONS.length <= 15, `${FAMOUS_POSITIONS.length} positions`);
+test('the library has 10 to 20 positions covering every category', () => {
+  assert.ok(FAMOUS_POSITIONS.length >= 10 && FAMOUS_POSITIONS.length <= 20, `${FAMOUS_POSITIONS.length} positions`);
   for (const category of FAMOUS_POSITION_CATEGORIES) {
     assert.ok(FAMOUS_POSITIONS.some((position) => position.category === category), category);
   }
@@ -82,21 +83,10 @@ test('every position names its players and year or theory, and a checkable sourc
   }
 });
 
-// Each game and tactic position below is the board after the moves of a published record
-// (Wikipedia article in the comment); the library's FEN must be exactly that position.
+// Each game and tactic position is the board after the moves of a published record: the
+// opening stored with the famous game, or the line in the Wikipedia article named here.
 const RECORDS: Record<string, string> = {
-  // Wikipedia: Game of the Century (chess), Donald Byrne – Robert J. Fischer, position after 17.Kf1.
-  'byrne-fischer-1956': 'Nf3 Nf6 c4 g6 Nc3 Bg7 d4 O-O Bf4 d5 Qb3 dxc4 Qxc4 c6 e4 Nbd7 Rd1 Nb6 Qc5 Bg4 Bg5 Na4 Qa3 Nxc3 bxc3 Nxe4 Bxe7 Qb6 Bc4 Nxc3 Bc5 Rfe8+ Kf1',
-  // Wikipedia: Immortal Game, Anderssen – Kieseritzky, position after 21...Kd8.
-  'immortal-1851': 'e4 e5 f4 exf4 Bc4 Qh4+ Kf1 b5 Bxb5 Nf6 Nf3 Qh6 d3 Nh5 Nh4 Qg5 Nf5 c6 g4 Nf6 Rg1 cxb5 h4 Qg6 h5 Qg5 Qf3 Ng8 Bxf4 Qf6 Nc3 Bc5 Nd5 Qxb2 Bd6 Bxg1 e5 Qxa1+ Ke2 Na6 Nxg7+ Kd8',
-  // Wikipedia: Evergreen Game, Anderssen – Dufresne, position after 19...Qxf3.
-  'evergreen-1852': 'e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O d3 Qb3 Qf6 e5 Qg6 Re1 Nge7 Ba3 b5 Qxb5 Rb8 Qa4 Bb6 Nbd2 Bb7 Ne4 Qf5 Bxd3 Qh5 Nf6+ gxf6 exf6 Rg8 Rad1 Qxf3',
-  // Wikipedia: Opera Game, Morphy – Duke of Brunswick and Count Isouard, position after 15...Nxd7.
-  'opera-1858': 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7',
-  // Wikipedia: Lasker versus Bauer, Amsterdam, 1889, position after 14...Nxh5.
-  'lasker-bauer-1889': 'f4 d5 e3 Nf6 b3 e6 Bb2 Be7 Bd3 b6 Nc3 Bb7 Nf3 Nbd7 O-O O-O Ne2 c5 Ng3 Qc7 Ne5 Nxe5 Bxe5 Qc6 Qe2 a6 Nh5 Nxh5',
-  // Wikipedia: Légal trap, Légal – Saint Brie, Paris 1750, position after 5...Bxd1.
-  'legal-mate': 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1',
+  ...Object.fromEntries(FAMOUS_GAMES.flatMap(({ id, opening }) => (opening ? [[id, opening]] : []))),
   // Wikipedia: Greek gift sacrifice, position after 1.e4 e6 2.d4 d5 3.Nc3 Nf6 4.e5 Nfd7 5.Nf3 Bb4 6.Bd3 O-O.
   'greek-gift': 'e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 Nf3 Bb4 Bd3 O-O',
 };

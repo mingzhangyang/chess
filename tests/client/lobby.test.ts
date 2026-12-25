@@ -12,6 +12,7 @@ function render(props: Partial<ComponentProps<typeof Lobby>> = {}): string {
   return renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
     onJoinMultiplayer: () => undefined,
     onJoinSinglePlayer: () => undefined,
+    onPlayFamousGame: () => undefined,
     onLanguageChange: () => undefined,
     onResumeSinglePlayer: () => undefined,
     ...props,

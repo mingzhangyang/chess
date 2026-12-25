@@ -6,10 +6,13 @@ import { useI18n } from './i18n/I18nContext';
 import type { TimeControl } from '../shared/realtimeProtocol';
 import { getTabStorage } from './utils/resumeToken';
 import { forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom } from './utils/roomLink';
+import { FAMOUS_GAMES, type FamousGame } from './data/famousGames';
+import { getFamousPosition } from './data/famousPositions';
 import { LANGUAGE_PATHS, OG_LANGUAGE_TAGS, normalizeLanguageTag } from './i18n/language';
 
 const GameRoom = lazy(() => import('./components/GameRoom'));
 const SinglePlayerRoom = lazy(() => import('./components/SinglePlayerRoom'));
+const FamousGameRoom = lazy(() => import('./components/FamousGameRoom'));
 const APP_THEME_STORAGE_KEY = 'app-theme';
 const INSTALL_BANNER_HANDLED_STORAGE_KEY = 'install-banner-handled';
 
@@ -55,6 +58,13 @@ export default function App() {
   const leaveSinglePlayer = useCallback(() => {
     setSavedSinglePlayerGame(readSavedSinglePlayerGame(getBrowserStorage()));
     setSinglePlayerMode(null);
+  }, []);
+  const [famousGame, setFamousGame] = useState<FamousGame | null>(null);
+  // The lobby reopens on the tab the player came from.
+  const [openFamousGames, setOpenFamousGames] = useState(false);
+  const playFamousGame = useCallback((game: FamousGame) => {
+    setFamousGame(game);
+    setOpenFamousGames(true);
   }, []);
   const [isDark, setIsDark] = useState(() => {
     if (typeof window === 'undefined') {
@@ -121,6 +131,10 @@ export default function App() {
       const difficultyLabel = t(`difficulty.${singlePlayerMode.difficulty}`);
       title = t('app.aiTitle', { difficulty: difficultyLabel });
       description = t('app.aiDescription', { difficulty: difficultyLabel });
+    } else if (famousGame) {
+      const name = getFamousPosition(famousGame.id)?.name[language] ?? '';
+      title = t('app.famousTitle', { name });
+      description = t('app.famousDescription', { name });
     }
 
     document.title = title;
@@ -128,7 +142,7 @@ export default function App() {
     if (metaDescription) {
       metaDescription.content = description;
     }
-  }, [roomData, singlePlayerMode, baseTitle, baseDescription, t, language]);
+  }, [roomData, singlePlayerMode, famousGame, baseTitle, baseDescription, t, language]);
 
   useEffect(() => {
     const canonicalHref = new URL(LANGUAGE_PATHS[language], window.location.origin).toString();
@@ -228,7 +242,7 @@ export default function App() {
   }, [setLanguage]);
 
   const canInstall = !!installPromptEvent && !isAppInstalled;
-  const showInstallBanner = canInstall && !hasHandledInstallBanner && !roomData && !singlePlayerMode;
+  const showInstallBanner = canInstall && !hasHandledInstallBanner && !roomData && !singlePlayerMode && !famousGame;
 
   return (
     <div className="app-shell transition-colors duration-300">
@@ -278,13 +292,21 @@ export default function App() {
       </div>
 
       <main className="portrait-app-content relative z-10 min-h-dvh">
-        {!roomData && !singlePlayerMode ? (
+        {!roomData && !singlePlayerMode && !famousGame ? (
           <Lobby
             onJoinMultiplayer={enterRoom}
             invitedRoomId={invitedRoomId}
-            onJoinSinglePlayer={(difficulty, start) => setSinglePlayerMode({ difficulty, savedGame: null, start })}
+            onJoinSinglePlayer={(difficulty, start) => {
+              setOpenFamousGames(false);
+              setSinglePlayerMode({ difficulty, savedGame: null, start });
+            }}
+            onPlayFamousGame={playFamousGame}
+            openFamousGames={openFamousGames}
             savedGame={savedSinglePlayerGame}
-            onResumeSinglePlayer={(savedGame) => setSinglePlayerMode({ difficulty: savedGame.difficulty, savedGame })}
+            onResumeSinglePlayer={(savedGame) => {
+              setOpenFamousGames(false);
+              setSinglePlayerMode({ difficulty: savedGame.difficulty, savedGame });
+            }}
             onLanguageChange={handleLanguageChange}
             hasInstallBanner={showInstallBanner}
           />
@@ -313,6 +335,15 @@ export default function App() {
               isSoundEnabled={isSoundEnabled}
               onToggleTheme={handleToggleTheme}
               onToggleSound={handleToggleSound}
+            />
+          </Suspense>
+        ) : famousGame ? (
+          <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingPracticeBoard')}</div>}>
+            <FamousGameRoom
+              key={famousGame.id}
+              game={famousGame}
+              onLeave={() => setFamousGame(null)}
+              onNext={() => setFamousGame(FAMOUS_GAMES[(FAMOUS_GAMES.indexOf(famousGame) + 1) % FAMOUS_GAMES.length])}
             />
           </Suspense>
         ) : null}

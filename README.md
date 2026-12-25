@@ -7,6 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
+- Famous games: guess the moves of twelve real games from 1750 to 1999, then replay the game
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
@@ -25,6 +26,15 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - During the opponent’s turn, select a piece and its destination to queue one premove. Cancel with the premove button or Escape. The move plays only if it is legal after the reply.
 - Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
 - Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
+
+## Famous games
+
+- The **Famous Games** tab in the lobby lists the games. Each opens at its key position, and the moves before it can be reviewed.
+- Play the moves of the winning side. The recorded replies follow by themselves. A different legal move is turned down and costs the first-try point.
+- The first hint marks the piece and the second plays the move.
+- Afterwards the room shows the idea behind the combination and can replay the game from the start. In long games only the decisive part is guessed and the rest can be watched.
+- The browser remembers finished games and the best score.
+- To add a game, add its position to `src/data/famousPositions.ts` and its moves to `src/data/famousGames.ts`. The tests replay every record. Let an engine check the moves to guess, and stop the guessing before a move that has a better alternative.
 
 ## Tech Stack
 

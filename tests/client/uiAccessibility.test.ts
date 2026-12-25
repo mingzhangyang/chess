@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import Lobby from '../../src/components/Lobby';
+import { I18nProvider } from '../../src/i18n/I18nContext';
 
 const gameRoomPath = path.resolve(process.cwd(), 'src/components/GameRoom.tsx');
 const gameRoomBoardPanelPath = path.resolve(process.cwd(), 'src/components/game-room/BoardPanel.tsx');
@@ -30,9 +34,21 @@ test('mic and camera toggles expose labels, pressed state, and touch targets', (
 });
 
 test('mode switch buttons expose pressed state semantics', () => {
-  const source = readFileSync(lobbyPath, 'utf8');
-  assert.match(source, /onClick=\{\(\) => setMode\('multi'\)\}[\s\S]*?aria-pressed=\{mode === 'multi'\}/);
-  assert.match(source, /onClick=\{\(\) => setMode\('single'\)\}[\s\S]*?aria-pressed=\{mode === 'single'\}/);
+  const pressedTabs = (openFamousGames: boolean) => {
+    const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
+      onJoinMultiplayer: () => undefined,
+      onJoinSinglePlayer: () => undefined,
+      onPlayFamousGame: () => undefined,
+      onLanguageChange: () => undefined,
+      openFamousGames,
+    })));
+    return ['Play Online', 'vs Computer', 'Famous Games'].map((label) => {
+      const button = html.match(/<button\b(?:(?!<\/button>).)*<\/button>/g)?.find((tag) => tag.endsWith(`${label}</button>`));
+      return button?.match(/aria-pressed="(true|false)"/)?.[1];
+    });
+  };
+  assert.deepEqual(pressedTabs(false), ['true', 'false', 'false']);
+  assert.deepEqual(pressedTabs(true), ['false', 'false', 'true']);
 });
 
 test('game room avoids extra-small text classes', () => {
