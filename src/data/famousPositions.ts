@@ -7,7 +7,7 @@ import type { AppLanguage } from '../i18n/language';
 export const FAMOUS_POSITION_CATEGORIES = ['endgame', 'tactic', 'game'] as const;
 export type FamousPositionCategory = (typeof FAMOUS_POSITION_CATEGORIES)[number];
 
-type LocalizedText = Record<AppLanguage, string>;
+export type LocalizedText = Record<AppLanguage, string>;
 
 export interface FamousPosition {
   /** Stable key stored in saved games: never rename or reuse one. */
@@ -190,7 +190,7 @@ export const FAMOUS_POSITIONS: readonly FamousPosition[] = [
     },
     fen: '4r2k/2pRP1pp/2p5/p4pN1/2Q3n1/q5P1/P3PP1P/6K1 w - - 0 27',
     playerColor: 'w',
-    source: 'Smothered mate (Philidor\'s legacy pattern); diagram in "Smothered mate", Wikipedia',
+    source: 'Jan Timman – Nigel Short, Tilburg 1990 (before 27.Nf7+); "Smothered mate", Wikipedia',
   },
   {
     id: 'byrne-fischer-1956',

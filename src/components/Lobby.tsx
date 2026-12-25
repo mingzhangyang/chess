@@ -1,13 +1,15 @@
 import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishSkill, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
 import React, { useState } from 'react';
-import { ChevronDown, History, Play, User, Users } from 'lucide-react';
+import { BookOpen, CircleCheck, ChevronDown, History, Play, User, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
 import type { TimeControl } from '../../shared/realtimeProtocol';
 import { TIME_CONTROLS, parseTimeControl } from '../utils/clock';
 import { readPlayerName, storePlayerName } from '../utils/playerName';
 import { createRoomId, isValidRoomId } from '../utils/roomId';
-import { getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
+import { getBrowserStorage, getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
+import { FAMOUS_GAMES, type FamousGame } from '../data/famousGames';
+import { readFamousProgress } from '../utils/famousProgress';
 import {
   FAMOUS_POSITIONS,
   FAMOUS_POSITION_CATEGORIES,
@@ -26,6 +28,9 @@ interface LobbyProps {
   /** The room from an invite link. */
   invitedRoomId?: string | null;
   onJoinSinglePlayer: (difficulty: string, start?: SinglePlayerStart) => void;
+  onPlayFamousGame: (game: FamousGame) => void;
+  /** Open on the famous games tab, for example after leaving one. */
+  openFamousGames?: boolean;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
@@ -36,6 +41,8 @@ export default function Lobby({
   onJoinMultiplayer,
   invitedRoomId = null,
   onJoinSinglePlayer,
+  onPlayFamousGame,
+  openFamousGames = false,
   onLanguageChange,
   hasInstallBanner = false,
   savedGame = null,
@@ -43,7 +50,11 @@ export default function Lobby({
 }: LobbyProps) {
   const { t, language } = useI18n();
   // Open on the vs-computer tab when there is a game to continue.
-  const [mode, setMode] = useState<'multi' | 'single'>(() => (savedGame && !invitedRoomId ? 'single' : 'multi'));
+  const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
+    if (openFamousGames) return 'famous';
+    return savedGame && !invitedRoomId ? 'single' : 'multi';
+  });
+  const [famousProgress] = useState(() => readFamousProgress(getBrowserStorage()));
   const [userName, setUserName] = useState(readPlayerName);
   const [roomId, setRoomId] = useState(invitedRoomId ?? '');
   const [timeControl, setTimeControl] = useState('');
@@ -104,25 +115,23 @@ export default function Lobby({
           </p>
         </div>
 
-        <div className="enter-fade enter-delay-1 grid grid-cols-2 gap-2 rounded-2xl bg-[var(--accent-soft)] p-1.5">
-          <button
-            type="button"
-            onClick={() => setMode('multi')}
-            aria-pressed={mode === 'multi'}
-            className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${mode === 'multi' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
-          >
-            <Users className="w-4 h-4" />
-            {t('lobby.playOnline')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('single')}
-            aria-pressed={mode === 'single'}
-            className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${mode === 'single' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
-          >
-            <User className="w-4 h-4" />
-            {t('lobby.vsComputer')}
-          </button>
+        <div className="enter-fade enter-delay-1 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
+          {([
+            { value: 'multi', Icon: Users, label: t('lobby.playOnline') },
+            { value: 'single', Icon: User, label: t('lobby.vsComputer') },
+            { value: 'famous', Icon: BookOpen, label: t('famous.gamesTab') },
+          ] as const).map(({ value, Icon, label }) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setMode(value)}
+              aria-pressed={mode === value}
+              className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-semibold leading-tight transition-all duration-200 sm:flex-row sm:gap-2 sm:px-2 sm:py-2.5 sm:text-sm ${mode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+            >
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              {label}
+            </button>
+          ))}
         </div>
 
         {mode === 'multi' ? (
@@ -218,6 +227,38 @@ export default function Lobby({
               {roomId.trim() ? t('lobby.joinRoom') : t('lobby.createRoom')}
             </button>
           </form>
+        ) : mode === 'famous' ? (
+          <div className="enter-fade enter-delay-2 space-y-4">
+            <p className="text-sm leading-relaxed text-[var(--text-muted)]">{t('famous.gamesIntro')}</p>
+            <ul className="space-y-2">
+              {FAMOUS_GAMES.map((game) => {
+                const score = famousProgress[game.id];
+                const finished = score !== undefined;
+                return (
+                  <li key={game.id}>
+                    <button
+                      type="button"
+                      data-famous-game={game.id}
+                      onClick={() => onPlayFamousGame(game)}
+                      className="button-neutral flex w-full min-h-14 items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold">{getFamousPosition(game.id)?.name[language]}</span>
+                        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                          {finished
+                            ? t('famous.bestScore', { score, count: game.guesses })
+                            : t('famous.movesToFind', { count: game.guesses })}
+                        </span>
+                      </span>
+                      {finished
+                        ? <CircleCheck aria-hidden="true" className="h-5 w-5 shrink-0 text-[var(--accent)]" />
+                        : <Play aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : (
           <form onSubmit={handleJoinSingle} className="enter-fade enter-delay-2 space-y-6">
             <div>

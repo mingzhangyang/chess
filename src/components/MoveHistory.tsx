@@ -21,7 +21,7 @@ export function ReviewControls({ review }: { review: GameReview }) {
         { title: text.previous, Icon: ChevronLeft, action: () => go(index - 1), disabled: index === 0, shortcut: 'ArrowLeft' },
         { title: text.next, Icon: ChevronRight, action: () => go(index + 1), disabled: !active, shortcut: 'ArrowRight' },
         { title: text.live, Icon: SkipForward, action: live, disabled: !active, shortcut: 'End' },
-        { title: text.replay, Icon: RotateCcw, action: () => go(end - 1, true), disabled: false, shortcut: undefined },
+        { title: text.replay, Icon: RotateCcw, action: () => go(end - 1, 'move'), disabled: false, shortcut: undefined },
       ].map(({ title, Icon, action, disabled, shortcut }) => (
         <button key={title} type="button" title={title} aria-label={title} aria-keyshortcuts={shortcut}
           onClick={action} disabled={disabled}
