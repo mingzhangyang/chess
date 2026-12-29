@@ -11,6 +11,10 @@ test('opponent names are unique, non-empty and short enough for the status bar',
   }
 });
 
+test('OnlineBob is one of the opponent names', () => {
+  assert.ok((OPPONENT_NAMES as readonly string[]).includes('OnlineBob'));
+});
+
 test('pickOpponentName maps the random source onto the list, including both ends', () => {
   assert.equal(pickOpponentName(() => 0), OPPONENT_NAMES[0]);
   assert.equal(pickOpponentName(() => 0.999999), OPPONENT_NAMES[OPPONENT_NAMES.length - 1]);

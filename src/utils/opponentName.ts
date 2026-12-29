@@ -3,6 +3,7 @@ export const OPPONENT_NAMES = [
   'Bob',
   'HeyBob',
   'BobLovesFishing',
+  'OnlineBob',
   'SirKnightsALot',
   'PawnStar',
   'CaptainCastle',
