@@ -54,7 +54,7 @@ export function locateReviewPosition(
   return fenPly(selected.fen) < fenPly(fens[0]) ? 0 : null;
 }
 
-/** Play one move from the selected position, or keep playing until the end. */
+/** Play the last move again, or keep playing until the end. */
 type Replay = 'move' | 'game';
 
 interface Selection {
@@ -88,9 +88,11 @@ export function useGameReview(fens: readonly string[]) {
       return;
     }
     if (!selection.replay) return;
-    // If another move arrives while one move is replayed, finish at the requested move.
-    const wholeGame = selection.replay === 'game';
-    const timer = window.setTimeout(() => go(selection.index + 1, wholeGame ? 'game' : undefined), wholeGame ? 1000 : 500);
+    // One replayed move always ends in the live game, even if another move
+    // arrived meanwhile: a review that nobody asked for would lock the board.
+    const timer = selection.replay === 'game'
+      ? window.setTimeout(() => go(selection.index + 1, 'game'), 1000)
+      : window.setTimeout(live, 500);
     return () => window.clearTimeout(timer);
   }, [selection, active, fens, index, go, live]);
 

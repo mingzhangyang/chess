@@ -242,6 +242,7 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
         <BoardStage
           reviewLabel={review.label}
           reviewControls={review.end > 0 ? <ReviewControls review={review} /> : null}
+          exitReview={complete ? undefined : review.live}
           fen={fen}
           bottom={guess.playerColor}
           names={game.players}

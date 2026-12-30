@@ -1,5 +1,6 @@
 import { BoardViewContext } from './BoardTools';
 import { useBoardMarks } from '../hooks/useBoardMarks';
+import { useDragRecovery } from '../hooks/useDragRecovery';
 import { adjacentSquare } from '../utils/boardNavigation';
 import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
@@ -32,6 +33,8 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
   const orientation = bottom === 'w' ? 'white' : 'black';
   const drawing = !!view?.drawing;
   const locked = drawing || !!view?.reviewing;
+  const exitReview = !drawing && view?.reviewing ? view.exitReview : undefined;
+  const { boardKey, dragStarted, dragEnded } = useDragRecovery();
   const { arrows, circles, handlers, selectMark } = useBoardMarks(bottom, drawing, options.position, view?.cleared ?? 0);
 
   const [activeSquare, setActiveSquare] = React.useState(orientation === 'black' ? 'e7' : 'e2');
@@ -74,6 +77,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       }
       event.preventDefault();
       if (drawing) selectMark(square);
+      else if (exitReview) exitReview();
       else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
@@ -93,7 +97,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
       </div>
     );
-  }, [activeSquare, orientation, drawing, locked, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, orientation, drawing, locked, exitReview, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo((): ChessboardOptions => ({
     ...options,
@@ -103,7 +107,14 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     allowDragging: locked ? false : options.allowDragging,
     onSquareClick: locked ? undefined : options.onSquareClick,
     onPieceClick: locked ? undefined : options.onPieceClick,
-    onPieceDrop: locked ? undefined : options.onPieceDrop,
+    onPieceDrag: args => {
+      dragStarted();
+      options.onPieceDrag?.(args);
+    },
+    onPieceDrop: args => {
+      dragEnded();
+      return !locked && !!options.onPieceDrop?.(args);
+    },
     // Offset only the preview. The highlighted square under the finger remains the drop target.
     allowDragOffBoard: true,
     dragActivationDistance: 5,
@@ -119,7 +130,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
     numericNotationStyle: { ...notation, top: 2, left: 2 },
     squareRenderer,
-  }), [options, pieces, squareRenderer, orientation, locked, arrows]);
+  }), [options, pieces, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
 
   return (
     <div
@@ -132,6 +143,11 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
           event.currentTarget.style.setProperty('--drag-lift', event.pointerType === 'touch' ? 'max(-36px, -70%)' : '0px');
         }
       }}
+      onPointerUp={event => {
+        handlers.onPointerUp(event);
+        // Also ends a drag that the review did not allow.
+        if (event.isPrimary && event.button === 0) exitReview?.();
+      }}
       data-board-theme={palette}
       role="region"
       aria-label={t('game.boardLabel')}
@@ -141,7 +157,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}
       </p>
-      <Chessboard options={accessibleOptions} />
+      <Chessboard key={boardKey} options={accessibleOptions} />
     </div>
   );
 });

@@ -387,6 +387,7 @@ export default function GameRoom({
     },
     reviewLabel: review.label,
     reviewControls: review.end > 0 ? <ReviewControls review={review} /> : null,
+    exitReview: isGameFinished || !myColor ? undefined : review.live,
     captures: review.frame?.captures ?? capturesFromFens(fenHistory),
     inCheck: statusAlert,
     finished: isGameFinished && !review.active,
@@ -394,7 +395,7 @@ export default function GameRoom({
       w: <PlayerClock clock={clock} color="w" />,
       b: <PlayerClock clock={clock} color="b" />,
     } : undefined,
-  }), [users, t, fenHistory, review, statusAlert, isGameFinished, clock]);
+  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock]);
 
   const colorLabel = myColor === 'w' ? t('common.white') : myColor === 'b' ? t('common.black') : t('common.spectator');
 

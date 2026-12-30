@@ -14,6 +14,8 @@ const labels = {
 interface BoardView {
   bottom: Color;
   reviewing: boolean;
+  /** Set when there is a live game to return to by touching the board. */
+  exitReview?: () => void;
   drawing: boolean;
   cleared: number;
 }

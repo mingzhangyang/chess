@@ -81,10 +81,13 @@
   background: var(--accent-soft);
   color: var(--text-primary);
 }
-.board-review-strip:has(strong),
+.board-review-strip:has(strong, .board-notice),
 [data-board-focus] .board-review-strip:has(button),
 .board-stage[data-expanded] .board-review-strip:has(button) { display: flex; }
 .board-review-strip strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-review-strip:has(.board-notice) { color: var(--danger); background: var(--danger-soft); }
+.board-notice { display: flex; align-items: center; gap: 0.5rem; line-height: 1.25; }
+.board-notice button { flex: none; min-height: 2rem; border-radius: 0.5rem; padding-inline: 0.75rem; font-weight: 600; }
 .board-review-strip > div { display: none; }
 [data-board-focus] .board-review-strip > div,
 .board-stage[data-expanded] .board-review-strip > div { display: block; }

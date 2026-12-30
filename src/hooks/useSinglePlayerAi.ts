@@ -363,13 +363,9 @@ export function useSinglePlayerAi({
     }
   }, [aiComputeError, game, isThinking, makeComputerMove, playerColor, workerPoolVersion]);
 
-
-  const clearAiError = useCallback(() => setAiComputeError(false), []);
-
   return {
     isThinking,
     aiComputeError,
-    clearAiError,
     cancelComputerMove,
     retryComputerMove,
   };
