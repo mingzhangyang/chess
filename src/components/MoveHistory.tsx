@@ -101,20 +101,24 @@ export const MoveHistory = React.memo(function MoveHistory({
     <button type="button" data-ply={ply} onClick={() => review.go(ply)}
       tabIndex={review.index === ply ? 0 : -1}
       aria-current={review.index === ply ? 'step' : undefined}
-      className="min-h-8 rounded px-1.5 hover:bg-[var(--accent-soft)] aria-[current=step]:bg-[var(--accent)] aria-[current=step]:text-[var(--accent-contrast)]"
+      className={`rounded-md font-medium hover:bg-[var(--accent-soft)] aria-[current=step]:bg-[var(--accent)] aria-[current=step]:text-[var(--accent-contrast)] ${compact ? 'min-h-8 px-1.5' : ''}`}
     >{san}</button>
   ) : <span>{san}</span>;
 
   return (
     <section aria-label={t('single.moveHistory')} className={compact
       ? 'mx-2 mt-1 flex min-h-8 shrink-0 items-center gap-2 overflow-hidden rounded-lg bg-[var(--panel-strong)]/70 px-3 py-1.5 text-xs md:hidden'
-      : 'surface-panel w-full rounded-lg px-3 py-3'}>
-      <h2 className={compact
-        ? moves.length ? 'sr-only' : 'shrink-0 font-semibold text-[var(--text-muted)]'
-        : 'mb-2 text-sm font-semibold text-[var(--text-primary)]'}>
-        {t('single.moveHistory')}
-      </h2>
-      {!compact && review && <ReviewControls review={review} />}
+      : 'flex min-h-0 w-full flex-1 flex-col'}>
+      {compact ? (
+        <h2 className={moves.length ? 'sr-only' : 'shrink-0 font-semibold text-[var(--text-muted)]'}>
+          {t('single.moveHistory')}
+        </h2>
+      ) : (
+        <div className="mb-1 flex min-h-9 shrink-0 items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('single.moveHistory')}</h2>
+          {review && <ReviewControls review={review} />}
+        </div>
+      )}
       <div
         ref={scrollRef}
         role="log"
@@ -123,7 +127,7 @@ export const MoveHistory = React.memo(function MoveHistory({
         aria-label={t('single.moveHistory')}
         className={compact
           ? 'flex min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
-          : 'flex max-h-36 flex-wrap gap-x-3 gap-y-1 overflow-y-auto text-sm text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'}
+          : 'min-h-0 flex-1 overflow-y-auto text-sm text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'}
       >
         {rows.length === 0 ? (
           <span className="text-[var(--text-muted)]">{t('single.noMoves')}</span>
@@ -131,7 +135,9 @@ export const MoveHistory = React.memo(function MoveHistory({
           rows.map((row, index) => {
             const whitePly = index * 2 + (startsWithBlack ? 0 : 1);
             return (
-              <span key={row.moveNumber} className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
+              <span key={row.moveNumber} {...(compact
+                ? { className: 'inline-flex shrink-0 items-center gap-1.5 tabular-nums' }
+                : { className: 'move-row', 'data-move-row': '' })}>
                 <span className="text-[var(--text-muted)]">{row.moveNumber}.</span>
                 {row.white
                   ? moveButton(row.white, whitePly)

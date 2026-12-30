@@ -1,0 +1,168 @@
+/* The lobby has the layout of the game rooms: a panel on the left and a board on the right. */
+.lobby { min-height: 100dvh; background: var(--panel-strong); }
+.lobby-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 36rem;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 1.25rem max(1.25rem, env(safe-area-inset-right)) 1rem max(1.25rem, env(safe-area-inset-left));
+}
+.lobby-stage { display: none; }
+
+@media (width >= 40rem) {
+  .lobby-panel { gap: 1.75rem; padding: 2.5rem 2.5rem 1.5rem; }
+}
+@media (width >= 64rem) {
+  .lobby { display: grid; grid-template-columns: minmax(26rem, 33rem) minmax(0, 1fr); background: var(--bg-base); }
+  .lobby-panel { max-width: none; border-right: 1px solid var(--panel-border); background: var(--panel-strong); }
+  .lobby-stage {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100dvh;
+    padding: 2rem;
+  }
+}
+/* Shorter laptop screens: every way to start a game stays in view. */
+@media (width >= 40rem) and (height < 50rem) {
+  .lobby-panel { gap: 1.25rem; padding-block: 1.5rem 1rem; }
+}
+
+.lobby-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--panel-border);
+}
+.lobby-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  margin-bottom: -1px;
+  padding: 0.375rem 0.25rem;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  transition: color 160ms, border-color 160ms;
+}
+.lobby-tabs button:hover { color: var(--text-primary); }
+.lobby-tabs button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--accent); }
+.lobby-tabs button[aria-pressed="true"] svg { color: var(--accent); }
+@media (width < 26rem) {
+  .lobby-tabs button { flex-direction: column; gap: 0.25rem; font-size: 0.75rem; }
+}
+
+.lobby-footer { margin-top: auto; padding-top: 0.5rem; font-size: 0.8125rem; color: var(--text-muted); }
+.lobby-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; text-underline-offset: 0.25em; }
+.lobby-footer a:hover { color: var(--text-primary); text-decoration: underline; }
+
+/* The board that plays by itself, or shows the position about to be picked. */
+.showcase { width: min(100%, 100dvh - 11.5rem, 46rem); margin: 0; }
+.showcase-board { aspect-ratio: 1; padding: 3px; border-radius: 0.75rem; }
+.showcase-squares {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: repeating-conic-gradient(var(--board-square-dark) 0 25%, var(--board-square-light) 0 50%) 0 0 / 25% 25%;
+}
+.showcase-squares > span { position: absolute; inset: 0 auto auto 0; width: 12.5%; height: 12.5%; }
+.showcase-last-move { background: var(--board-last-move-bg); }
+.showcase-mate { background: radial-gradient(circle, var(--danger) 15%, transparent 72%); }
+.showcase-piece { transition: transform 420ms cubic-bezier(0.3, 0.7, 0.2, 1), opacity 260ms ease 200ms; }
+.showcase-piece[data-captured] { opacity: 0; }
+.showcase-piece:not([data-captured]) { z-index: 1; }
+.showcase figcaption { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; min-height: 4.5rem; margin-top: 1.25rem; }
+
+/* Shared by the lobby pages. */
+.field-label { display: block; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
+.field-help { margin-top: 0.5rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text-muted); }
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.875rem;
+  background: var(--well);
+}
+.segmented button {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.25rem;
+  border-radius: 0.625rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  transition: color 160ms, background-color 160ms;
+}
+.segmented button:hover { color: var(--text-primary); }
+.segmented button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%), 0 0 0 1px var(--panel-border);
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.25rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.75rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  transition: border-color 160ms, background-color 160ms;
+}
+/* The radio button itself covers the tile. */
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice:hover { border-color: var(--accent); }
+.choice:has(:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.list-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.5rem 1rem 0.5rem 0.5rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.875rem;
+  background: var(--raised);
+  text-align: start;
+  transition: border-color 160ms;
+}
+.list-card:hover, .list-card:focus-visible { border-color: var(--accent); }
+
+.mini-board { flex: none; border-radius: 0.5rem; }
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.75rem;
+  background: var(--raised);
+  color: var(--text-primary);
+  transition: border-color 160ms, color 160ms;
+}
+.icon-button:hover { border-color: var(--accent); color: var(--accent); }

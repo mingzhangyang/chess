@@ -1,0 +1,68 @@
+/* The panel beside the board: the game first, then its settings. */
+.action-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.375rem 0.125rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  transition: border-color 160ms, background-color 160ms;
+}
+.action-tile:disabled { cursor: not-allowed; opacity: 0.45; }
+.action-tile svg { flex: none; }
+
+.settings-list {
+  width: 100%;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.75rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+}
+.settings-list > * + * { border-top: 1px solid var(--panel-border); }
+.settings-item > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.75rem;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+.settings-item > summary::-webkit-details-marker { display: none; }
+.settings-item > summary > :first-child { flex: 1; }
+.settings-item > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.settings-item > summary::after {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: -0.25rem;
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  transition: rotate 160ms;
+}
+.settings-item[open] > summary::after { margin-top: 0.25rem; rotate: 225deg; }
+.settings-value { color: var(--text-muted); font-weight: 400; }
+
+.move-row {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  border-radius: 0.375rem;
+  font-variant-numeric: tabular-nums;
+}
+.move-row:nth-child(even) { background: var(--panel); }
+.move-row > :first-child { padding-inline-end: 0.5rem; color: var(--text-muted); font-size: 0.75rem; text-align: end; }
+.move-row > :is(button, span):not(:first-child) { min-height: 2rem; padding: 0.375rem 0.625rem; text-align: start; line-height: 1.25rem; }

@@ -178,11 +178,10 @@ test('game-room control footer aligns with single-player action layout', () => {
   const source = readFileSync(gameRoomPath, 'utf8');
   const boardPanelSource = readFileSync(gameRoomBoardPanelPath, 'utf8');
 
-  assert.match(source, /<div className="flex flex-col gap-4 border-t border-\[var\(--panel-border\)\] px-4 py-4 md:mt-auto md:p-5">/);
-  assert.match(source, /className=\{`flex w-full items-center justify-center gap-3 rounded-lg px-2 py-1 md:justify-start/);
-  assert.match(source, /<RefreshCw className="w-4 h-4" \/>[\s\S]*?t\('single\.swap'\)/);
-  assert.match(source, /<Undo2 className="w-4 h-4" \/>[\s\S]*?t\('single\.undo'\)/);
-  assert.match(source, /className=\{`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2/);
+  assert.match(source, /<div className="flex flex-col gap-3 border-t border-\[var\(--panel-border\)\] px-4 py-4 md:px-5">/);
+  assert.match(source, /className=\{`flex w-full items-center justify-center gap-3 rounded-lg py-1 md:justify-start/);
+  assert.match(source, /<Undo2 aria-hidden="true" size=\{16\} \/>\s*\{t\('single\.undo'\)\}/);
+  assert.match(source, /<RefreshCw aria-hidden="true" size=\{16\} \/>\s*\{t\('single\.swap'\)\}/);
   assert.doesNotMatch(boardPanelSource, /t\('game\.reset'\)/);
 });
 
@@ -273,8 +272,9 @@ test('move history is visible in both desktop sidebars and mobile layouts', () =
   assert.match(multi, /replayFenHistory\(fenHistory, fenReplayCache\.current\)/);
   assert.match(multi, /moves=\{replayedHistory\.moves\}/);
   assert.match(multi, /startsWithBlack=\{replayedHistory\.startsWithBlack\}/);
-  assert.match(multi, /md:order-3 md:block/);
-  assert.match(multi, /min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3/);
+  // The history takes the height that the rest of the sidebar leaves over.
+  assert.match(multi, /hidden min-h-32 [^"]*md:order-3 md:flex md:flex-1/);
+  assert.match(single, /hidden min-h-32 flex-1 [^"]*md:flex/);
   assert.match(multi, /md:order-4 md:shrink-0/);
   assert.match(history, /tabIndex=\{review\.index === ply \? 0 : -1\}/);
   assert.match(history, /new ResizeObserver/);

@@ -30,7 +30,7 @@ test('the vs-computer tab offers the level test', () => {
   }));
   assert.match(html, /aria-pressed="true"[^>]*>Level test<\/button>/);
   assert.match(html, /the panel/);
-  assert.doesNotMatch(html, /id="difficulty"/);
+  assert.doesNotMatch(html, /name="difficulty"/);
 });
 
 test('a new test starts with a self-assessment and states its rules', () => {

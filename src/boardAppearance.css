@@ -52,6 +52,7 @@
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
+.board-appearance button { background: var(--raised); }
 .board-appearance button:hover {
   border-color: var(--accent);
 }

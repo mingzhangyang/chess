@@ -1,11 +1,11 @@
 import { PremoveContext } from './PremoveButton';
 import { usePremove } from '../hooks/usePremove';
-import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
+import { FocusActions, useBoardFocus } from './BoardFocus';
 import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChessboardOptions } from 'react-chessboard';
 import { Chess, Square, type Move } from 'chess.js';
-import { ArrowRight, Flag, LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
+import { ArrowRight, Flag, LogOut, RefreshCw, Undo2, RotateCcw, Menu, X } from 'lucide-react';
 import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
 import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
@@ -15,6 +15,7 @@ import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { BoardStage } from './BoardStage';
 import { PgnExport } from './PgnExport';
+import { RoomToolbar } from './RoomToolbar';
 import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromMoves } from '../utils/boardPlayers';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
@@ -656,168 +657,211 @@ export default function SinglePlayerRoom({
         aria-hidden={!showControls && !isDesktopLayout}
         className={`surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:static md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-t-0 md:border-r md:pb-0 md:shadow-none lg:w-[21rem] xl:w-[22rem] ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-full opacity-0 pointer-events-none'} md:translate-y-0 md:opacity-100 md:pointer-events-auto`}
       >
-        <header className="flex flex-col items-center justify-between gap-3 px-4 py-3 md:items-stretch md:p-5">
-          <div className="flex items-center justify-between w-full">
-            <div className="space-y-1">
-              <h1 className="title-serif text-2xl font-semibold">{t(rated ? 'rating.tab' : 'single.title')}</h1>
-              {!rated && <p className="text-xs text-[var(--text-muted)]">{t('single.subtitle')}</p>}
+        <header className="flex shrink-0 flex-col gap-3 px-4 py-3 md:px-5 md:pb-3 md:pt-5">
+          <div className="flex w-full items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="title-serif text-2xl font-semibold leading-tight">{t(rated ? 'rating.tab' : 'single.title')}</h1>
+              {!rated && (
+                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                  {t('single.difficulty')} <strong className="font-semibold text-[var(--accent)]">{t(`difficulty.${difficulty}`)}</strong>
+                </p>
+              )}
             </div>
             <button
               ref={controlsCloseButtonRef}
               type="button"
               onClick={() => setShowControls(false)}
-              className="button-neutral rounded-lg p-2 transition-colors md:hidden"
+              className="icon-button shrink-0 md:hidden"
               title={t('common.hideControls')}
               aria-label={t('common.hideControls')}
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-          <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
+          {position && (
+            <section aria-label={position.name[language]} className="surface-panel w-full rounded-xl px-3.5 py-3 text-sm">
+              <h2 className="font-semibold text-[var(--text-primary)]">{position.name[language]}</h2>
+              <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+                <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
+                {position.goal[language]}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {t('famous.sourceLabel')}: {position.source}
+              </p>
+            </section>
+          )}
+        </header>
 
-          <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
-            {position && (
-              <section aria-label={position.name[language]} className="surface-panel w-full rounded-lg px-3 py-3 text-sm">
-                <h2 className="font-semibold text-[var(--text-primary)]">{position.name[language]}</h2>
-                <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
-                  <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
-                  {position.goal[language]}
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                  {t('famous.sourceLabel')}: {position.source}
-                </p>
-              </section>
-            )}
-            {!rated && (
-              <div className="surface-panel flex w-full flex-col gap-2 rounded-lg px-3 py-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-muted)]">{t('single.difficulty')}</span>
-                  <span className="font-semibold capitalize text-[var(--accent)]">{t(`difficulty.${difficulty}`)}</span>
-                </div>
-              </div>
-            )}
+        <div className="hidden min-h-32 flex-1 px-5 pb-3 md:flex">
+          <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
+        </div>
+        <div className="flex shrink-0 flex-col gap-3 border-t border-[var(--panel-border)] px-4 py-4 md:px-5">
+          <div role="status" aria-live="polite" className={`relative flex min-h-10 w-full items-center justify-center gap-3 overflow-hidden rounded-lg py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)] px-2' : ''}`}>
+            <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-500 bg-white' : 'border border-slate-500 bg-black'}`} />
+            <span className={`font-semibold${showAiThinking ? ' min-w-0 flex-1 truncate' : ''}`}>
+              {gameStatus}
+            </span>
+          </div>
+          <div className="flex w-full flex-col gap-3">
+            <div className="min-w-0 [overflow-wrap:anywhere] text-center text-sm text-[var(--text-muted)] md:text-left">
+              {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
+              <span aria-hidden="true"> · </span>
+              {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentLabel}</strong>
+            </div>
             {rated ? (
-              <p className="surface-panel w-full rounded-lg px-3 py-3 text-xs leading-relaxed text-[var(--text-muted)]">{t('rating.rules')}</p>
-            ) : aiBackend === 'ts' ? (
-              <div className="surface-panel w-full rounded-lg px-3 py-3">
-                <div className="space-y-3">
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-xs">
-                      <span className="font-medium text-[var(--text-primary)]">{t('aiStyle.label')}</span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['balanced', 'aggressive', 'defensive'] as const).map((style) => (
-                        <button
-                          key={style}
-                          type="button"
-                          onClick={() => setAiStyle(style)}
-                          aria-pressed={aiStyle === style}
-                          className={`flex min-h-11 min-w-0 items-center justify-center rounded-md px-2 py-2 text-sm leading-tight font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${aiStyle === style
-                            ? 'button-accent shadow-sm'
-                            : 'bg-[var(--panel-strong)] text-[var(--text-muted)] hover:bg-[var(--accent-soft)]'
-                            }`}
-                        >
-                          {t(`aiStyle.${style}`)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <details className="group rounded-lg border border-[var(--panel-border)] bg-[var(--panel-strong)]">
-                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] [&::-webkit-details-marker]:hidden">
-                      {t('single.advancedSettings')}
-                      <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
-                    </summary>
-                    <div className="space-y-4 border-t border-[var(--panel-border)] px-3 py-3">
-                      <div>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <label htmlFor="opening-variety" className="font-medium text-[var(--text-primary)]">{t('single.openingVariety')}</label>
-                          <span className="tabular-nums text-[var(--text-muted)]">{openingVarietyLevel} · {openingVariety}</span>
-                        </div>
-                        <input
-                          id="opening-variety"
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={openingVariety}
-                          onChange={(event) => setOpeningVariety(Number(event.target.value))}
-                          aria-valuetext={[openingVarietyLevel, openingVariety].join(' ')}
-                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                        />
-                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('single.openingVarietyHelp')}</p>
-                      </div>
-                      <div>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <label htmlFor="anti-shuffle" className="font-medium text-[var(--text-primary)]">{t('single.antiShuffle')}</label>
-                          <span className="tabular-nums text-[var(--text-muted)]">{antiShuffleLevel} · {antiShuffleStrength}</span>
-                        </div>
-                        <input
-                          id="anti-shuffle"
-                          type="range"
-                          min={0}
-                          max={120}
-                          step={5}
-                          value={antiShuffleStrength}
-                          onChange={(event) => setAntiShuffleStrength(Number(event.target.value))}
-                          aria-valuetext={[antiShuffleLevel, antiShuffleStrength].join(' ')}
-                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                        />
-                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('single.antiShuffleHelp')}</p>
-                      </div>
-                    </div>
-                  </details>
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={isGameFinished ? rated.onNext : () => setResignRequested(true)}
+                disabled={!isGameFinished && review.active}
+                className={`${isGameFinished ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                {isGameFinished ? <ArrowRight aria-hidden="true" className="h-4 w-4" /> : <Flag aria-hidden="true" className="h-4 w-4" />}
+                {t(isGameFinished ? 'famous.nextGame' : 'game.resign')}
+              </button>
             ) : (
-              <div className="surface-panel w-full rounded-lg px-3 py-3">
-                <div className="space-y-3">
-                  {custom ? (
-                    <>
-                      <div>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
-                          <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
-                        </div>
-                        <input
-                          id="stockfish-skill"
-                          type="range"
-                          min={0}
-                          max={20}
-                          step={1}
-                          value={stockfishSkillLevel}
-                          onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
-                          aria-label={t('single.stockfishSkillAria')}
-                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                        />
-                      </div>
-                      <div>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
-                          <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
-                        </div>
-                        <input
-                          id="stockfish-movetime"
-                          type="range"
-                          min={200}
-                          max={maxMoveTimeMs}
-                          step={100}
-                          value={stockfishMoveTimeMs}
-                          onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
-                          aria-label={t('single.stockfishMoveTimeAria')}
-                          aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
-                          className="h-11 w-full cursor-pointer accent-[var(--accent)]"
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-sm font-medium tabular-nums">
-                      {t('lobby.difficultyHelp.preset', {
-                        skill: stockfishSkillLevel,
-                        seconds: (stockfishMoveTimeMs / 1000).toLocaleString(language),
-                      })}
-                    </p>
-                  )}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={undoMove}
+                  disabled={!canUndo}
+                  className="button-neutral action-tile"
+                  title={t('single.undoMove')}
+                  aria-label={t('single.undoMove')}
+                >
+                  <Undo2 aria-hidden="true" size={16} />
+                  {t('single.undo')}
+                </button>
+                <button
+                  type="button"
+                  onClick={swapColors}
+                  disabled={review.active}
+                  className="button-neutral action-tile"
+                  title={t('single.swapColors')}
+                  aria-label={t('single.swapColors')}
+                >
+                  <RefreshCw aria-hidden="true" size={16} />
+                  {t('single.swap')}
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmResetGame}
+                  disabled={review.active}
+                  className={`button-neutral action-tile ${resetPulse ? 'reset-feedback' : ''}`}
+                >
+                  <RotateCcw aria-hidden="true" size={16} />
+                  {t('single.resetGame')}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {rated && <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t('rating.rules')}</p>}
+          <div className="settings-list">
+            {rated ? null : aiBackend === 'ts' ? (
+              <details className="settings-item">
+                <summary>
+                  <span>{t('single.advancedSettings')}</span>
+                  <span className="settings-value">{t(`aiStyle.${aiStyle}`)}</span>
+                </summary>
+                <div className="space-y-4 px-3.5 pb-3.5">
+                  <div role="group" aria-label={t('aiStyle.label')} className="segmented">
+                    {(['balanced', 'aggressive', 'defensive'] as const).map((style) => (
+                      <button
+                        key={style}
+                        type="button"
+                        onClick={() => setAiStyle(style)}
+                        aria-pressed={aiStyle === style}
+                      >
+                        {t(`aiStyle.${style}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-xs">
+                      <label htmlFor="opening-variety" className="font-medium text-[var(--text-primary)]">{t('single.openingVariety')}</label>
+                      <span className="tabular-nums text-[var(--text-muted)]">{openingVarietyLevel} · {openingVariety}</span>
+                    </div>
+                    <input
+                      id="opening-variety"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={openingVariety}
+                      onChange={(event) => setOpeningVariety(Number(event.target.value))}
+                      aria-valuetext={[openingVarietyLevel, openingVariety].join(' ')}
+                      className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                    />
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('single.openingVarietyHelp')}</p>
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-xs">
+                      <label htmlFor="anti-shuffle" className="font-medium text-[var(--text-primary)]">{t('single.antiShuffle')}</label>
+                      <span className="tabular-nums text-[var(--text-muted)]">{antiShuffleLevel} · {antiShuffleStrength}</span>
+                    </div>
+                    <input
+                      id="anti-shuffle"
+                      type="range"
+                      min={0}
+                      max={120}
+                      step={5}
+                      value={antiShuffleStrength}
+                      onChange={(event) => setAntiShuffleStrength(Number(event.target.value))}
+                      aria-valuetext={[antiShuffleLevel, antiShuffleStrength].join(' ')}
+                      className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                    />
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('single.antiShuffleHelp')}</p>
+                  </div>
                 </div>
+              </details>
+            ) : (
+              <div className="space-y-3 px-3.5 py-3">
+                {custom ? (
+                  <>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <label htmlFor="stockfish-skill" className="font-medium text-[var(--text-primary)]">{t('single.stockfishSkill')}</label>
+                        <span className="tabular-nums text-[var(--text-muted)]">{stockfishSkillLevel}</span>
+                      </div>
+                      <input
+                        id="stockfish-skill"
+                        type="range"
+                        min={0}
+                        max={20}
+                        step={1}
+                        value={stockfishSkillLevel}
+                        onChange={(event) => setStockfishSkillSlider(Number(event.target.value))}
+                        aria-label={t('single.stockfishSkillAria')}
+                        className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                      />
+                    </div>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <label htmlFor="stockfish-movetime" className="font-medium text-[var(--text-primary)]">{t('single.stockfishMoveTime')}</label>
+                        <span className="tabular-nums text-[var(--text-muted)]">{moveTimeSeconds}s</span>
+                      </div>
+                      <input
+                        id="stockfish-movetime"
+                        type="range"
+                        min={200}
+                        max={maxMoveTimeMs}
+                        step={100}
+                        value={stockfishMoveTimeMs}
+                        onChange={(event) => setStockfishMoveTimeSlider(Number(event.target.value))}
+                        aria-label={t('single.stockfishMoveTimeAria')}
+                        aria-valuetext={t('single.stockfishMoveTimeValue', { seconds: moveTimeSeconds })}
+                        className="h-11 w-full cursor-pointer accent-[var(--accent)]"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm font-medium tabular-nums">
+                    {t('lobby.difficultyHelp.preset', {
+                      skill: stockfishSkillLevel,
+                      seconds: (stockfishMoveTimeMs / 1000).toLocaleString(language),
+                    })}
+                  </p>
+                )}
               </div>
             )}
             <BoardAppearanceSettings />
@@ -828,98 +872,20 @@ export default function SinglePlayerRoom({
               moves={moveHistory}
               result={gameResult}
             />
-            <div className="grid w-full grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={onToggleSound}
-                className="button-neutral flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                title={isSoundEnabled ? t('common.muteMoveSound') : t('common.unmuteMoveSound')}
-                aria-label={isSoundEnabled ? t('common.muteMoveSound') : t('common.unmuteMoveSound')}
-              >
-                {isSoundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                <span>{t('common.sound')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="button-neutral flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                title={t('common.toggleTheme')}
-                aria-label={t('common.toggleColorTheme')}
-              >
-                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                <span>{t('common.theme')}</span>
-              </button>
-            </div>
           </div>
-        </header>
-
-        <div className="hidden px-4 pb-2 md:block">
-          <MoveHistory review={review} moves={moveHistory} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
-        </div>
-        <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
-          <div role="status" aria-live="polite" className={`relative flex min-h-10 w-full items-center justify-center gap-3 overflow-hidden rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
-            <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
-            <span className={`font-medium${showAiThinking ? ' min-w-0 flex-1 truncate' : ''}`}>
-              {gameStatus}
-            </span>
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
-            <div className="min-w-0 [overflow-wrap:anywhere] py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
-              {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
-              <span aria-hidden="true"> · </span>
-              {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentLabel}</strong>
-            </div>
-            {rated ? (
-              <button
-                type="button"
-                onClick={isGameFinished ? rated.onNext : () => setResignRequested(true)}
-                disabled={!isGameFinished && review.active}
-                className={`${isGameFinished ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
-              >
-                {isGameFinished ? <ArrowRight aria-hidden="true" className="h-4 w-4" /> : <Flag aria-hidden="true" className="h-4 w-4" />}
-                {t(isGameFinished ? 'famous.nextGame' : 'game.resign')}
-              </button>
-            ) : (<>
-            <div className="flex w-full gap-2">
-              <button
-                type="button"
-                onClick={swapColors}
-                disabled={review.active}
-                className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                title={t('single.swapColors')}
-                aria-label={t('single.swapColors')}
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span className="hidden sm:inline md:inline">{t('single.swap')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={undoMove}
-                disabled={!canUndo}
-                className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                title={t('single.undoMove')}
-                aria-label={t('single.undoMove')}
-              >
-                <Undo2 className="w-4 h-4" />
-                <span className="hidden sm:inline md:inline">{t('single.undo')}</span>
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={confirmResetGame}
-              disabled={review.active}
-              className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 ${resetPulse ? 'reset-feedback' : ''}`}
-              aria-label={t('single.resetGame')}
-            >
-              {t('single.resetGame')}
-            </button>
-            </>)}
-          </div>
+          <RoomToolbar
+            focusRef={entryRef}
+            onFocus={() => { setShowControls(false); setFocused(true); }}
+            isSoundEnabled={isSoundEnabled}
+            onToggleSound={onToggleSound}
+            isDark={isDark}
+            onToggleTheme={onToggleTheme}
+          />
           {saved && <p className="text-center text-xs text-[var(--text-muted)]">{t('single.savedLocally')}</p>}
           <button
             type="button"
             onClick={onLeave}
-            className="button-danger flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+            className="button-danger flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
             aria-label={t('single.leaveGame')}
           >
             <LogOut className="w-4 h-4" />

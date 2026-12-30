@@ -18,8 +18,8 @@ export function BoardAppearanceSettings() {
   const label = labels[language];
   const appearance = useBoardAppearance();
   return (
-    <details className="board-appearance rounded-lg border border-[var(--panel-border)] bg-[var(--panel-strong)] text-sm">
-      <summary className="cursor-pointer px-3 py-3 font-medium">{label.title}</summary>
+    <details className="settings-item board-appearance">
+      <summary><span>{label.title}</span></summary>
       <fieldset className="min-w-0 px-3 pb-3">
         <legend className="mb-1 text-xs text-[var(--text-muted)]">{label.palette}</legend>
         <div className="grid grid-cols-3 gap-1">

@@ -1,12 +1,13 @@
 import { PremoveContext } from './PremoveButton';
 import { usePremove } from '../hooks/usePremove';
-import { FocusActions, FocusButton, useBoardFocus } from './BoardFocus';
+import { FocusActions, useBoardFocus } from './BoardFocus';
 import { PgnExport } from './PgnExport';
+import { RoomToolbar } from './RoomToolbar';
 import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
+import { LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
 import { CLAIM_WAIT_MS, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import type { LiveClock } from '../utils/clock';
@@ -571,88 +572,51 @@ export default function GameRoom({
           aria-hidden={!showControls && !isDesktopLayout}
           className={`surface-panel-strong enter-fade-up fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[78dvh] w-full shrink-0 flex-col overflow-y-auto rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl transition-[opacity,transform] duration-300 ease-out md:contents ${showControls ? 'mobile-drawer-open translate-y-0 opacity-100 pointer-events-auto' : 'mobile-drawer-closed translate-y-full opacity-0 pointer-events-none'}`}
         >
-          <header className="flex flex-col items-center justify-between gap-3 px-4 py-3 md:order-1 md:shrink-0 md:items-stretch md:border-b md:border-[var(--panel-border)] md:p-5">
-            <div className="flex items-center justify-between w-full">
-              <div className="space-y-1">
-                <h1 className="title-serif text-2xl font-semibold">{t('game.title')}</h1>
-                <p className="text-xs text-[var(--text-muted)]">{t('game.subtitle')}</p>
-              </div>
+          <header className="flex flex-col gap-3 px-4 py-3 md:order-1 md:shrink-0 md:border-b md:border-[var(--panel-border)] md:px-5 md:py-4">
+            <div className="flex w-full items-center justify-between gap-3">
+              <h1 className="title-serif text-2xl font-semibold leading-tight">{t('game.title')}</h1>
               <button
                 ref={controlsCloseButtonRef}
                 type="button"
                 onClick={() => setShowControls(false)}
-                className="button-neutral rounded-lg p-2 transition-colors md:hidden"
+                className="icon-button shrink-0 md:hidden"
                 title={t('common.hideControls')}
                 aria-label={t('common.hideControls')}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
-
-            <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
-              {!isMatched && <div className="surface-panel flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm">
+            {!isMatched && (
+              <div className="flex w-full items-center justify-between gap-2 text-sm">
                 <span className="text-[var(--text-muted)]">{t('game.room')}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold tracking-[0.08em] text-[var(--accent)]">{roomId}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void copyRoomId();
-                    }}
-                    className="button-neutral inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-1 transition-colors"
-                    title={t('game.copyRoomId')}
-                    aria-label={t('game.copyRoomId')}
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>}
-              <button
-                type="button"
-                onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
-                disabled={isMatched && !canReplaceOpponent}
-                className={`${opponentMissing && !canClaimWin && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
-              >
-                {isMatched
-                  ? <UserSearch aria-hidden="true" className="h-4 w-4" />
-                  : <UserPlus aria-hidden="true" className="h-4 w-4" />}
-                <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
-              </button>
-              <div className="grid w-full grid-cols-2 gap-2">
+                <span className="ml-auto font-mono font-bold tracking-[0.08em] text-[var(--text-primary)]">{roomId}</span>
                 <button
                   type="button"
-                  onClick={onToggleSound}
-                  className="button-neutral flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                  title={isSoundEnabled ? t('common.muteMoveSound') : t('common.unmuteMoveSound')}
-                  aria-label={isSoundEnabled ? t('common.muteMoveSound') : t('common.unmuteMoveSound')}
+                  onClick={() => {
+                    void copyRoomId();
+                  }}
+                  className="icon-button shrink-0"
+                  title={t('game.copyRoomId')}
+                  aria-label={t('game.copyRoomId')}
                 >
-                  {isSoundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                  <span>{t('common.sound')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  className="button-neutral flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                  title={t('common.toggleTheme')}
-                  aria-label={t('common.toggleColorTheme')}
-                >
-                  {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                  <span>{t('common.theme')}</span>
+                  <Copy className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-            <div className="w-full"><BoardAppearanceSettings /></div>
-            <PgnExport
-              names={players.names}
-              startFen={fenHistory[0]}
-              endFen={game.fen()}
-              moves={replayedHistory.moves}
-              result={gameResult}
-            />
+            )}
+            <button
+              type="button"
+              onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
+              disabled={isMatched && !canReplaceOpponent}
+              className={`${opponentMissing && !canClaimWin && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+            >
+              {isMatched
+                ? <UserSearch aria-hidden="true" className="h-4 w-4" />
+                : <UserPlus aria-hidden="true" className="h-4 w-4" />}
+              <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
+            </button>
           </header>
 
-          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block md:shrink-0 md:pt-4">
+          <div className="hidden min-h-32 px-5 pb-3 pt-3 md:order-3 md:flex md:flex-1 md:shrink-0">
             <MoveHistory
               review={review}
               moves={replayedHistory.moves}
@@ -662,10 +626,10 @@ export default function GameRoom({
           </div>
 
           <div className="md:order-4 md:shrink-0">
-            <div className="flex flex-col gap-4 border-t border-[var(--panel-border)] px-4 py-4 md:mt-auto md:p-5">
-              <div role="status" aria-live="polite" className={`flex w-full items-center justify-center gap-3 rounded-lg px-2 py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)]' : ''}`}>
-                <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-300 bg-white' : 'border border-slate-800 bg-black'}`} />
-                <span className="font-medium">
+            <div className="flex flex-col gap-3 border-t border-[var(--panel-border)] px-4 py-4 md:px-5">
+              <div role="status" aria-live="polite" className={`flex w-full items-center justify-center gap-3 rounded-lg py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)] px-2' : ''}`}>
+                <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-500 bg-white' : 'border border-slate-500 bg-black'}`} />
+                <span className="font-semibold">
                   {gameStatus}
                 </span>
               </div>
@@ -673,73 +637,88 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={claimWin}
-                  className="button-accent flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors"
+                  className="button-accent flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors"
                 >
                   <Trophy aria-hidden="true" className="h-4 w-4" />
                   <span>{t('game.claimWin')}</span>
                 </button>
               )}
-              <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
-                <div className="py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
-                  {t('game.playingAsLabel')} <strong className="text-[var(--text-primary)]">{colorLabel}</strong>
-                </div>
-                <div className="flex w-full gap-2">
-                  <button
-                    type="button"
-                    onClick={requestSwap}
-                    disabled={!canRequestRoomAction}
-                    className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                    title={t('single.swapColors')}
-                    aria-label={t('single.swapColors')}
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    <span className="hidden sm:inline md:inline">{t('single.swap')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={requestUndo}
-                    disabled={!canRequestRoomAction}
-                    className="button-neutral flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                    title={t('single.undoMove')}
-                    aria-label={t('single.undoMove')}
-                  >
-                    <Undo2 className="w-4 h-4" />
-                    <span className="hidden sm:inline md:inline">{t('single.undo')}</span>
-                  </button>
-                </div>
-                <div className="flex w-full gap-2">
-                  <button
-                    type="button"
-                    onClick={offerDraw}
-                    disabled={!canEndGame}
-                    className="button-neutral flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Handshake aria-hidden="true" className="h-4 w-4" />
-                    <span>{t('game.offerDraw')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setResignRequested(true)}
-                    disabled={!canEndGame}
-                    className="button-neutral flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Flag aria-hidden="true" className="h-4 w-4" />
-                    <span>{t('game.resign')}</span>
-                  </button>
-                </div>
+              <div className="text-center text-sm text-[var(--text-muted)] md:text-left">
+                {t('game.playingAsLabel')} <strong className="text-[var(--text-primary)]">{colorLabel}</strong>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
                 <button
                   type="button"
-                  onClick={handleResetGame}
-                  disabled={!canRestart}
-                  className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 disabled:cursor-not-allowed disabled:opacity-45 ${resetPulse ? 'reset-feedback' : ''}`}
+                  onClick={requestUndo}
+                  disabled={!canRequestRoomAction}
+                  className="button-neutral action-tile"
+                  title={t('single.undoMove')}
+                  aria-label={t('single.undoMove')}
                 >
-                  {t(isGameFinished ? 'game.rematch' : 'single.resetGame')}
+                  <Undo2 aria-hidden="true" size={16} />
+                  {t('single.undo')}
+                </button>
+                <button
+                  type="button"
+                  onClick={requestSwap}
+                  disabled={!canRequestRoomAction}
+                  className="button-neutral action-tile"
+                  title={t('single.swapColors')}
+                  aria-label={t('single.swapColors')}
+                >
+                  <RefreshCw aria-hidden="true" size={16} />
+                  {t('single.swap')}
+                </button>
+                <button
+                  type="button"
+                  onClick={offerDraw}
+                  disabled={!canEndGame}
+                  className="button-neutral action-tile"
+                >
+                  <Handshake aria-hidden="true" size={16} />
+                  {t('game.offerDraw')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResignRequested(true)}
+                  disabled={!canEndGame}
+                  className="button-neutral action-tile"
+                >
+                  <Flag aria-hidden="true" size={16} />
+                  {t('game.resign')}
                 </button>
               </div>
               <button
                 type="button"
+                onClick={handleResetGame}
+                disabled={!canRestart}
+                className={`${isGameFinished ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${resetPulse ? 'reset-feedback' : ''}`}
+              >
+                <RotateCcw aria-hidden="true" className="h-4 w-4" />
+                {t(isGameFinished ? 'game.rematch' : 'single.resetGame')}
+              </button>
+              <div className="settings-list">
+                <BoardAppearanceSettings />
+                <PgnExport
+                  names={players.names}
+                  startFen={fenHistory[0]}
+                  endFen={game.fen()}
+                  moves={replayedHistory.moves}
+                  result={gameResult}
+                />
+              </div>
+              <RoomToolbar
+                focusRef={entryRef}
+                onFocus={() => { setShowControls(false); setFocused(true); }}
+                isSoundEnabled={isSoundEnabled}
+                onToggleSound={onToggleSound}
+                isDark={isDark}
+                onToggleTheme={onToggleTheme}
+              />
+              <button
+                type="button"
                 onClick={() => (leavingLoses ? setLeaveRequested(true) : onLeave())}
-                className="button-danger flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+                className="button-danger flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
                 aria-label={t('game.leaveRoom')}
               >
                 <LogOut className="w-4 h-4" />

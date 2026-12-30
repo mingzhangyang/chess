@@ -372,6 +372,8 @@ export default function App() {
             }}
             onLanguageChange={handleLanguageChange}
             hasInstallBanner={showInstallBanner}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
           />
         ) : roomData ? (
           <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingMatchRoom')}</div>}>

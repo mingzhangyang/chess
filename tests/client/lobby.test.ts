@@ -23,7 +23,7 @@ function render(props: Partial<ComponentProps<typeof Lobby>> = {}): string {
 }
 
 test('a saved game opens the vs-computer tab', () => {
-  assert.match(render({ savedGame }), /id="difficulty"/);
+  assert.match(render({ savedGame }), /name="difficulty"/);
   assert.match(render(), /id="userName"/);
 });
 
@@ -37,12 +37,12 @@ test('an invite wins over a saved game and fills in the room', () => {
 });
 
 test('creating a room offers a time control', () => {
-  assert.match(render(), /<select id="time-control"[\s\S]*?No time limit[\s\S]*?5 \+ 3/);
+  assert.match(render(), /name="time-control"[\s\S]*?No time limit[\s\S]*?5 \+ 3/);
 });
 
 test('creating a room and finding an opponent are offered side by side, ahead of joining by id', () => {
   const html = render();
-  const order = ['id="userName"', 'id="time-control"', 'Create Room', 'Find an opponent', 'I have a room ID'];
+  const order = ['id="userName"', 'name="time-control"', 'Create Room', 'Find an opponent', 'I have a room ID'];
   const positions = order.map((part) => html.indexOf(part));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   assert.ok(order.every((part) => html.includes(part)));

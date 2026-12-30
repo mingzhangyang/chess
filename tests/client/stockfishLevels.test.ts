@@ -131,8 +131,8 @@ test('every language labels Grand Master and describes each Stockfish level', ()
 });
 
 test('the lobby lists Grand Master between expert and WCD', () => {
-  const lobby = read('src/components/Lobby.tsx');
-  assert.match(lobby, /<option value="expert">[^\n]*\n\s*<option value="grandmaster">\{t\('difficulty\.grandmaster'\)\}<\/option>\n\s*<option value="wcd">/);
+  const levels = [...read('src/components/DifficultyLadder.tsx').matchAll(/\{ value: '(\w+)'/g)].map(([, value]) => value);
+  assert.deepEqual(levels, ['easy', 'medium', 'hard', 'expert', 'grandmaster', 'wcd', 'custom']);
 });
 
 test('no module compares against a single Stockfish difficulty any more', () => {

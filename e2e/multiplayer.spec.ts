@@ -1,9 +1,9 @@
 import { devices, expect, test } from '@playwright/test';
-import { expectPiece, joinAs, move } from './helpers';
+import { expectPiece, joinAs, move, pickTimeControl } from './helpers';
 
 test('two players meet through an invite link and play a timed game', async ({ page: alice, browser }) => {
   await alice.goto('/');
-  await alice.getByLabel('Time control').selectOption('5+3');
+  await pickTimeControl(alice, '5+3');
   await joinAs(alice, 'Alice');
   await expect(alice).toHaveURL(/\?room=[A-Z0-9]{10}$/);
 

@@ -23,8 +23,9 @@ test('every language labels the WCD difficulty', () => {
 });
 
 test('the lobby offers WCD after Grand Master', () => {
-  const lobby = read('src/components/Lobby.tsx');
-  assert.match(lobby, /<option value="grandmaster">[^\n]*\n\s*<option value="wcd">\{t\('difficulty\.wcd'\)\}<\/option>/);
+  const ladder = read('src/components/DifficultyLadder.tsx');
+  assert.match(ladder, /value: 'grandmaster'[^\n]*\n\s*\{ value: 'wcd'/);
+  assert.match(read('src/components/Lobby.tsx'), /<DifficultyLadder value=\{difficulty\}/);
 });
 
 test('WCD pins full strength even after changing Custom', () => {

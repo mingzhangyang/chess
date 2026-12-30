@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectPiece, joinAs, move } from './helpers';
+import { expectPiece, joinAs, move, pickTimeControl } from './helpers';
 
 test('the computer answers a move', async ({ page }) => {
   await page.goto('/');
@@ -47,7 +47,7 @@ test('a name is required, and a room can be joined by its id', async ({ page: al
   await bob.goto('/');
   await bob.getByRole('button', { name: 'I have a room ID' }).click();
   await expect(bob.getByLabel('Room ID')).toBeFocused();
-  await expect(bob.getByLabel('Time control')).toHaveCount(0);
+  await expect(bob.locator('input[name="time-control"]')).toHaveCount(0);
   await bob.keyboard.type(roomId.toLowerCase());
   await joinAs(bob, 'Bob');
   expect(new URL(bob.url()).searchParams.get('room')).toBe(roomId);
@@ -75,7 +75,7 @@ test('licenses of third-party software are published', async ({ page }) => {
 
 test('a crash shows a way out and is reported without the room id', async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('Time control').selectOption('3+2');
+  await pickTimeControl(page, '3+2');
   await joinAs(page, 'Alice');
   const roomId = new URL(page.url()).searchParams.get('room')!;
 

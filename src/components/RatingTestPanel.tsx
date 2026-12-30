@@ -88,7 +88,7 @@ export function RatingTestPanel({ test, onStart, onPlay, onClear }: RatingTestPa
               <h2 className="mb-2 text-sm font-medium text-[var(--text-primary)]">{t('rating.recent')}</h2>
               <ol className="flex flex-wrap gap-2">
                 {test.results.slice(-SHOWN_RESULTS).map(({ opponent, score }, index) => (
-                  <li key={index} className="rounded-lg bg-[var(--panel-strong)] px-2.5 py-1 text-xs font-medium tabular-nums text-[var(--text-primary)]">
+                  <li key={index} className="rounded-lg bg-[var(--well)] px-2.5 py-1 text-xs font-medium tabular-nums text-[var(--text-primary)]">
                     {opponent} · {t(`rating.${RESULT_KEYS[score]}`)}
                   </li>
                 ))}

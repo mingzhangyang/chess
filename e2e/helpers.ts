@@ -14,3 +14,8 @@ export async function joinAs(page: Page, name: string): Promise<void> {
   await page.locator('form button[type=submit]').click();
   await expect(page.locator('[data-board-cell="e2"]')).toBeVisible();
 }
+
+/** One of `TIME_CONTROLS`, or empty for no time limit. */
+export async function pickTimeControl(page: Page, timeControl: string): Promise<void> {
+  await page.locator(`input[name="time-control"][value="${timeControl}"]`).check();
+}
