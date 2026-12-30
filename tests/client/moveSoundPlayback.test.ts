@@ -5,7 +5,7 @@ import path from 'node:path';
 import { playMoveSound, setMoveSoundEnabled } from '../../src/utils/moveSound';
 
 test('all new effects are short, valid PCM WAV files and unused tracks are removed', () => {
-  for (const name of ['capture', 'check', 'game-over']) {
+  for (const name of ['capture', 'check', 'game-over', 'match-found']) {
     const file = readFileSync(path.resolve(process.cwd(), 'public', `${name}.wav`));
     assert.equal(file.toString('ascii', 0, 4), 'RIFF', name);
     assert.equal(file.toString('ascii', 8, 12), 'WAVE', name);
@@ -59,8 +59,10 @@ test('playback reuses audio objects, stops overlapping cues, and respects mute',
     playMoveSound('game-over');
     assert.equal(sounds[2].pauses, 1);
     assert.equal(sounds[3].src, '/game-over.wav');
+    playMoveSound('match-found');
+    assert.equal(sounds[4].src, '/match-found.wav');
     playMoveSound('capture');
-    assert.equal(sounds.length, 4, 'repeat playback reuses an audio element');
+    assert.equal(sounds.length, 5, 'repeat playback reuses an audio element');
     assert.equal(sounds[1].plays, 2);
     setMoveSoundEnabled(false);
     assert.equal(sounds[1].pauses, 2);

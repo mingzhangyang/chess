@@ -15,6 +15,10 @@ export interface BoardPlayers {
   finished: boolean;
   thinking?: boolean;
   clocks?: Record<Color, React.ReactNode>;
+  /** Clocks start after both first moves. Until then they do not show whose turn it is. */
+  clockRunning?: boolean;
+  /** The side of the person at this screen. */
+  you?: Color | null;
   reviewLabel?: string;
   reviewControls?: React.ReactNode;
   /** Lets a touch of the board leave the review; omit it when no move can be played. */
@@ -56,7 +60,7 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
 }
 
 export function BoardStage({
-  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, children, reviewLabel, reviewControls, exitReview, notice,
+  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, clockRunning, you, children, reviewLabel, reviewControls, exitReview, notice,
 }: BoardStageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
@@ -78,6 +82,7 @@ export function BoardStage({
     const ahead = color === 'w' ? balance : -balance;
     const side = t(color === 'w' ? 'common.white' : 'common.black');
     const check = active && inCheck;
+    const markTurn = active && (!clockRunning || check);
     return (
       <div data-player={color} className={`board-player ${color === bottom ? 'top-full' : 'bottom-full'}`}>
         <span aria-hidden="true" className="size-6 shrink-0"><BoardPiece color={color} type="k" /></span>
@@ -90,20 +95,20 @@ export function BoardStage({
           </span>
         )}
         {!reviewLabel && <PremoveButton color={color} />}
-        {active && clocks && !check && (
+        {active && !markTurn && (
           <span className="sr-only">{t('common.sideToMove', { side })}</span>
         )}
-        {active && (!clocks || check) && (
+        {markTurn && (
           <span className={`relative ml-auto inline-flex shrink-0 items-center gap-1 overflow-hidden rounded-full px-2 py-1 text-xs font-semibold ${check
             ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
             : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
             <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
             <span className="sr-only">{t('common.sideToMove', { side })}</span>
-            {check ? t('game.check') : !thinking && t('game.toMove')}
+            {check ? t('game.check') : !thinking && t(color === you && !reviewLabel ? 'game.yourTurn' : 'game.toMove')}
             {thinking && <AiThinkingActivity />}
           </span>
         )}
-        {clocks && <span className={check ? undefined : 'ml-auto'}>{clocks[color]}</span>}
+        {clocks && <span className={markTurn ? undefined : 'ml-auto'}>{clocks[color]}</span>}
       </div>
     );
   }

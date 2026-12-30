@@ -58,12 +58,32 @@ export function OpponentSearchView({
         </p>
       </div>
 
+      <div className={`grid gap-3 ${isUnavailable ? 'grid-cols-2' : ''}`}>
+        {isUnavailable && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="button-accent min-h-12 rounded-xl px-4 py-3 font-semibold transition-colors"
+          >
+            {t('search.retry')}
+          </button>
+        )}
+        <button
+          ref={cancelButtonRef}
+          type="button"
+          onClick={onCancel}
+          className="button-neutral min-h-12 rounded-xl px-4 py-3 font-semibold transition-colors"
+        >
+          {t('common.cancel')}
+        </button>
+      </div>
+
       {(isUnavailable || waitedMs >= SLOW_SEARCH_MS) && (
-        <div className="space-y-3">
+        <div className="enter-fade space-y-3 border-t border-[var(--panel-border)] pt-5">
           {status === 'searching' && (
             <p role="status" className="text-sm leading-relaxed text-[var(--text-muted)]">{t('search.slow')}</p>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`grid gap-3 ${isUnavailable ? '' : 'grid-cols-2'}`}>
             <button
               type="button"
               onClick={onPlayComputer}
@@ -80,27 +100,9 @@ export function OpponentSearchView({
                 {t('game.inviteOpponent')}
               </button>
             )}
-            {isUnavailable && (
-              <button
-                type="button"
-                onClick={onRetry}
-                className="button-accent min-h-12 rounded-xl px-4 py-3 text-sm font-semibold transition-colors"
-              >
-                {t('search.retry')}
-              </button>
-            )}
           </div>
         </div>
       )}
-
-      <button
-        ref={cancelButtonRef}
-        type="button"
-        onClick={onCancel}
-        className="button-neutral w-full min-h-12 rounded-xl px-4 py-3 font-semibold transition-colors"
-      >
-        {t('common.cancel')}
-      </button>
     </div>
   );
 }

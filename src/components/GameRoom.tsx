@@ -34,6 +34,7 @@ import { useGameRoomLayoutState } from './game-room/hooks/useGameRoomLayoutState
 import { useGameRoomChatScroll } from './game-room/hooks/useGameRoomChatScroll';
 import type { PendingPromotion } from './game-room/hooks/useGameRoomMoveHandlers';
 import type { PendingRoomAction } from './game-room/hooks/useGameRoomRealtime';
+import { roomStatusKey } from '../utils/roomStatus';
 
 interface GameRoomProps {
   roomId: string;
@@ -296,13 +297,26 @@ export default function GameRoom({
 
   const canRequestRoomAction = !review.active && !!myColor && !!socket && socket.connectionState === 'connected';
 
+  const opponentPresent = !!myColor && users.some((user) => user.color && user.color !== myColor);
+  const opponentMissing = !!clientId && !!myColor && !opponentPresent;
+  const [opponentSeen, setOpponentSeen] = useState(false);
+  if (opponentPresent && !opponentSeen) setOpponentSeen(true);
+  const isMatched = !!onNewOpponent;
+  const isGameStarted = positions.length > 1;
+  // The room's link is for friends, not for a game between strangers.
+  const canInvite = opponentMissing && !isMatched;
+  const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
+  // Giving up on a present opponent in mid-game takes resigning or leaving the room.
+  const canReplaceOpponent = needsNewOpponent || !isGameStarted;
+  const canRestart = canRequestRoomAction && !(isMatched && opponentMissing);
+
   const handleResetGame = useCallback(() => {
-    if (!canRequestRoomAction || !socket) return;
+    if (!canRestart || !socket) return;
     premove.cancel();
     socket.emit('request-reset');
     setPendingPromotion(null);
     setIsResultModalOpen(false);
-  }, [canRequestRoomAction, socket, premove.cancel]);
+  }, [canRestart, socket, premove.cancel]);
 
   const requestUndo = useCallback(() => {
     if (!canRequestRoomAction || !socket) {
@@ -320,7 +334,7 @@ export default function GameRoom({
     socket.emit('request-swap');
   }, [canRequestRoomAction, socket, premove.cancel]);
 
-  const canEndGame = canRequestRoomAction && !isGameFinished && positions.length > 1;
+  const canEndGame = canRequestRoomAction && !isGameFinished && isGameStarted;
 
   const offerDraw = useCallback(() => {
     if (canEndGame) socket?.emit('request-draw');
@@ -367,11 +381,6 @@ export default function GameRoom({
     respondToRoomAction(accept);
   }, [respondToRoomAction]);
 
-  const opponentMissing = !!clientId && !!myColor && !users.some((user) => user.color && user.color !== myColor);
-
-  const waitingForOpponent = opponentMissing && positions.length <= 1;
-  // Giving up on a present opponent in mid-game takes resigning or leaving the room.
-  const canReplaceOpponent = isGameFinished || opponentMissing || positions.length <= 1;
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
   const gameStatus = useMemo(() => {
@@ -384,11 +393,8 @@ export default function GameRoom({
     if (game.isStalemate()) return t('game.stalemate');
     if (gameResult) return t('game.draw');
     if (game.isCheck()) return t('game.check');
-    if (!myColor) return t('game.spectating');
-    if (waitingForOpponent) return t('game.waitingForOpponent');
-    if (game.turn() === myColor) return t('game.yourTurn');
-    return opponentMissing ? t('game.opponentOffline') : t('game.opponentTurn');
-  }, [game, gameEnd, gameResult, modalData, myColor, opponentMissing, review.label, t, waitingForOpponent]);
+    return t(roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen }));
+  }, [game, gameEnd, gameResult, isGameStarted, modalData, myColor, opponentMissing, opponentSeen, review.label, t]);
 
   const opponentName = useMemo(() => {
     const opponent = users.find((u) => {
@@ -399,6 +405,7 @@ export default function GameRoom({
     return opponent?.name || t('game.opponentFallback');
   }, [clientId, users, t]);
 
+  const emptyChatText = t(canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting');
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
   const players = useMemo(() => ({
     names: {
@@ -415,8 +422,12 @@ export default function GameRoom({
       w: <PlayerClock clock={clock} color="w" />,
       b: <PlayerClock clock={clock} color="b" />,
     } : undefined,
-  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock]);
+    clockRunning: !!clock?.snapshot.running,
+    you: opponentMissing ? null : myColor,
+  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing]);
 
+  // Only the two players can call each other. Seats are unknown until the room has answered.
+  const isSpectator = users.length > 0 && !myColor;
   const colorLabel = myColor === 'w' ? t('common.white') : myColor === 'b' ? t('common.black') : t('common.spectator');
 
   return (
@@ -445,18 +456,20 @@ export default function GameRoom({
       ) : !isAnyMobileDrawerOpen && (
         <MobileQuickActionBar
           actions={[
-            onNewOpponent && (isGameFinished || opponentMissing) ? {
+            needsNewOpponent ? {
               key: 'new-opponent',
               icon: UserSearch,
               label: t('game.newOpponentShort'),
               ariaLabel: t('game.newOpponent'),
-              onClick: onNewOpponent,
-            } : waitingForOpponent ? {
+              onClick: onNewOpponent!,
+              primary: true,
+            } : canInvite && !isGameStarted ? {
               key: 'invite',
               icon: UserPlus,
               label: t('game.invite'),
               ariaLabel: t('game.inviteOpponent'),
               onClick: () => { void invite(); },
+              primary: true,
             } : {
               key: 'undo',
               icon: Undo2,
@@ -504,12 +517,13 @@ export default function GameRoom({
 
       <div data-focus-hide className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
         <div className="md:order-2 md:shrink-0">
-          <MediaPanel
+          {!isSpectator && <MediaPanel
             remoteStream={remoteStream}
             remoteVideoRef={remoteVideoRef}
             localVideoRef={localVideoRef}
             opponentName={opponentName}
             isOpponentPresent={!opponentMissing}
+            isOpponentBlocked={isOpponentBlocked}
             userName={userName}
             mobilePrimaryView={mobilePrimaryView}
             canEnableMedia={myColor !== null}
@@ -520,7 +534,7 @@ export default function GameRoom({
             onToggleMic={toggleMic}
             onToggleVideo={toggleVideo}
             onEnableMedia={enableMedia}
-          />
+          />}
         </div>
 
         <div
@@ -548,7 +562,7 @@ export default function GameRoom({
             <FocusButton entryRef={entryRef} onClick={() => { setShowControls(false); setFocused(true); }} />
 
             <div className="flex w-full flex-col gap-3 sm:flex-row md:flex-col">
-              <div className="surface-panel flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm">
+              {!isMatched && <div className="surface-panel flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm">
                 <span className="text-[var(--text-muted)]">{t('game.room')}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-bold tracking-[0.08em] text-[var(--accent)]">{roomId}</span>
@@ -564,17 +578,17 @@ export default function GameRoom({
                     <Copy className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
+              </div>}
               <button
                 type="button"
                 onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
-                disabled={!!onNewOpponent && !canReplaceOpponent}
-                className={`${(onNewOpponent ? opponentMissing : waitingForOpponent) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+                disabled={isMatched && !canReplaceOpponent}
+                className={`${opponentMissing && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
               >
-                {onNewOpponent
+                {isMatched
                   ? <UserSearch aria-hidden="true" className="h-4 w-4" />
                   : <UserPlus aria-hidden="true" className="h-4 w-4" />}
-                <span>{t(onNewOpponent ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
+                <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
               </button>
               <div className="grid w-full grid-cols-2 gap-2">
                 <button
@@ -609,7 +623,7 @@ export default function GameRoom({
             />
           </header>
 
-          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block md:shrink-0">
+          <div className="hidden min-h-0 shrink overflow-y-auto px-4 pb-2 md:order-3 md:block md:shrink-0 md:pt-4">
             <MoveHistory
               review={review}
               moves={replayedHistory.moves}
@@ -677,10 +691,10 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={handleResetGame}
-                  disabled={!canRequestRoomAction}
+                  disabled={!canRestart}
                   className={`button-accent mt-1 w-full rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 sm:mt-0 md:mt-2 disabled:cursor-not-allowed disabled:opacity-45 ${resetPulse ? 'reset-feedback' : ''}`}
                 >
-                  {t('single.resetGame')}
+                  {t(isGameFinished ? 'game.rematch' : 'single.resetGame')}
                 </button>
               </div>
               <button
@@ -701,6 +715,7 @@ export default function GameRoom({
         <div className="surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer flex max-h-[72dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-3xl border-t border-[var(--panel-border)] pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-2xl md:hidden">
           <ChatPanel
             messages={messages}
+            emptyText={emptyChatText}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
@@ -729,6 +744,7 @@ export default function GameRoom({
         <div className="surface-panel-strong hidden h-full w-[min(23rem,30vw)] shrink-0 flex-col overflow-hidden border-l border-[var(--panel-border)] md:flex">
           <ChatPanel
             messages={messages}
+            emptyText={emptyChatText}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
@@ -770,9 +786,11 @@ export default function GameRoom({
       />
 
       <GameResultModal
-        isOpen={isResultModalOpen}
+        // Either player can start another game while the other is still reading the result.
+        isOpen={isResultModalOpen && isGameFinished}
         onClose={closeResultModal}
-        onRestart={canRequestRoomAction ? handleResetGame : undefined}
+        onRestart={canRestart ? handleResetGame : undefined}
+        restartLabel={t('game.rematch')}
         onNewOpponent={onNewOpponent}
         title={modalData.title}
         subtitle={modalData.subtitle}

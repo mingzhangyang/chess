@@ -2,15 +2,17 @@ import type { Chess, Move } from 'chess.js';
 import { describeGameResult } from './gameResult';
 
 export type MoveSoundKind = 'move' | 'capture' | 'check' | 'game-over';
+type SoundKind = MoveSoundKind | 'match-found';
 
-const SOUND_ASSETS: Record<MoveSoundKind, string> = {
+const SOUND_ASSETS: Record<SoundKind, string> = {
   move: '/move-self.mp3',
   capture: '/capture.wav',
   check: '/check.wav',
   'game-over': '/game-over.wav',
+  'match-found': '/match-found.wav',
 };
 
-const soundPlayers = new Map<MoveSoundKind, HTMLAudioElement>();
+const soundPlayers = new Map<SoundKind, HTMLAudioElement>();
 let activeSound: HTMLAudioElement | null = null;
 let cachedEnabled: boolean | null = null;
 const MOVE_SOUND_ENABLED_KEY = 'chess:move-sound-enabled';
@@ -62,7 +64,7 @@ export function setMoveSoundEnabled(enabled: boolean): void {
   }
 }
 
-export function playMoveSound(kind: MoveSoundKind = 'move'): void {
+export function playMoveSound(kind: SoundKind = 'move'): void {
   if (typeof window === 'undefined' || typeof Audio === 'undefined' || !readMoveSoundEnabled()) {
     return;
   }

@@ -22,8 +22,9 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 ## Playing and reviewing games
 
 - **Invite a friend** shares a link to the room. Reloading the page returns to the same room and color.
-- **Find an opponent** pairs you with someone who is waiting for the same time control. Colors are random. After 30 seconds without a match the lobby also offers the computer or an invite link.
-- In a game with a random opponent, **Find a new opponent** replaces the invite button. It is available before the first move, after the game and when the opponent is gone.
+- **Find an opponent** pairs you with someone who is waiting for the same time control. Colors are random, and a chime plays when the game is ready unless sound is off. After 30 seconds without a match the lobby also offers the computer or an invite link.
+- **I have a room ID** joins a room without its link.
+- In a game with a random opponent, **Find a new opponent** replaces the invite button. It is available before the first move, after the game and when the opponent is gone. **Rematch** starts another game against the same opponent.
 - Camera and microphone stay off until you turn them on, and a call starts only when both players do. **Block** in the chat hides messages, video and sound from others in the room and turns off your own camera and microphone.
 - Choose a time control when you create a room. Clocks start once both sides have moved and are kept by the server.
 - Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.

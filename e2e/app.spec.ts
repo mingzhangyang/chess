@@ -21,6 +21,40 @@ test('after one visit the app works offline', async ({ page, context }) => {
   await expect(page.locator('[data-board-cell="e2"]')).toBeVisible();
 });
 
+for (const viewport of [{ width: 360, height: 640 }, { width: 1280, height: 720 }]) {
+  test(`every way to start an online game is in view at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const path of ['/', '/zh/', '/fr/', '/es/', '/ja/']) {
+      await page.goto(path);
+      for (const button of await page.locator('form .grid button').all()) await expect(button, path).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('form .grid button')).toHaveCount(2);
+    }
+  });
+}
+
+test('a name is required, and a room can be joined by its id', async ({ page: alice, browser }) => {
+  await alice.goto('/');
+  await alice.getByRole('button', { name: 'Find an opponent' }).click();
+  await expect(alice.getByLabel('Your name')).toBeFocused();
+  await alice.getByLabel('Your name').fill('   ');
+  await alice.getByRole('button', { name: 'Create Room' }).click();
+  await expect(alice.getByLabel('Your name')).toBeVisible();
+  await joinAs(alice, 'Alice');
+  const roomId = new URL(alice.url()).searchParams.get('room')!;
+
+  const context = await browser.newContext({ locale: 'en-US' });
+  const bob = await context.newPage();
+  await bob.goto('/');
+  await bob.getByRole('button', { name: 'I have a room ID' }).click();
+  await expect(bob.getByLabel('Room ID')).toBeFocused();
+  await expect(bob.getByLabel('Time control')).toHaveCount(0);
+  await bob.keyboard.type(roomId.toLowerCase());
+  await joinAs(bob, 'Bob');
+  expect(new URL(bob.url()).searchParams.get('room')).toBe(roomId);
+  await expect(alice.locator('[data-player="b"]')).toContainText('Bob');
+  await context.close();
+});
+
 for (const [path, language] of [['/zh/', 'zh-CN'], ['/fr/', 'fr'], ['/es/', 'es'], ['/ja/', 'ja']]) {
   test(`${path} and its privacy page open in their language`, async ({ page }) => {
     await page.goto(path);

@@ -21,7 +21,7 @@ test('validates room ids without accepting ambiguous or unsafe input', () => {
 
 test('the lobby input pattern compiles the way browsers compile it', () => {
   const lobby = readFileSync(new URL('../../src/components/Lobby.tsx', import.meta.url), 'utf8');
-  const source = lobby.match(/pattern="([^"]+)"/)![1];
+  const source = lobby.match(/id="roomId"[\s\S]*?pattern="([^"]+)"/)![1];
   // HTML pattern attributes use the v flag, which rejects a bare trailing hyphen.
   const pattern = new RegExp(`^(?:${source})$`, 'v');
   assert.ok(pattern.test('ab12-CD_3456'));

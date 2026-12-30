@@ -95,3 +95,13 @@ test('difficulty help, save status and board instructions are localized', () => 
     }
   }
 });
+
+test('a quick action can be marked as the main one', () => {
+  const html = renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(MobileQuickActionBar, { actions: [{ ...actions[0], disabled: false, primary: true }, actions[1], actions[2]] }),
+  ));
+  assert.equal(html.match(/button-accent/g)?.length, 1);
+  assert.match(html, /aria-label="Undo move"[^>]*button-accent/);
+});

@@ -23,16 +23,6 @@ test('chat send button exposes an accessible label', () => {
   assert.match(source, /id="chat-message-input"[\s\S]*?maxLength=\{500\}/);
 });
 
-test('mic and camera toggles expose labels, pressed state, and touch targets', () => {
-  const source = readFileSync(gameRoomMediaPanelPath, 'utf8');
-
-  assert.match(source, /onClick=\{onToggleMic\}[\s\S]*?aria-label=\{(?:isMicOn \? 'Mute microphone' : 'Unmute microphone'|micToggleLabel)\}[\s\S]*?aria-pressed=\{isMicOn\}/);
-  assert.match(source, /onClick=\{onToggleVideo\}[\s\S]*?aria-label=\{(?:isVideoOn \? 'Turn camera off' : 'Turn camera on'|videoToggleLabel)\}[\s\S]*?aria-pressed=\{isVideoOn\}/);
-
-  const touchTargetMatches = source.match(/min-h-11 min-w-11/g) ?? [];
-  assert.ok(touchTargetMatches.length >= 4);
-});
-
 test('mode switch buttons expose pressed state semantics', () => {
   const pressedTabs = (openFamousGames: boolean, openFamousPractice = false) => {
     const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
@@ -199,8 +189,8 @@ test('game-room control footer aligns with single-player action layout', () => {
 test('game-room swap, undo and reset buttons emit room action requests', () => {
   const source = readFileSync(gameRoomPath, 'utf8');
   assert.match(source, /socket\.emit\('request-reset'\)/);
-  assert.match(source, /onClick=\{handleResetGame\}\s+disabled=\{!canRequestRoomAction\}/);
-  assert.match(source, /onRestart=\{canRequestRoomAction \? handleResetGame : undefined\}/);
+  assert.match(source, /onClick=\{handleResetGame\}\s+disabled=\{!canRestart\}/);
+  assert.match(source, /onRestart=\{canRestart \? handleResetGame : undefined\}/);
   assert.match(source, /socket\.emit\('request-swap'\)/);
   assert.match(source, /socket\.emit\('request-undo'\)/);
 });

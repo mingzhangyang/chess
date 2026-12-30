@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import Lobby, { type OpponentSearchRequest, type SinglePlayerStart } from './components/Lobby';
-import { isMoveSoundEnabled, setMoveSoundEnabled } from './utils/moveSound';
+import { isMoveSoundEnabled, playMoveSound, setMoveSoundEnabled } from './utils/moveSound';
 import { getBrowserStorage, readSavedSinglePlayerGame, type SavedSinglePlayerGame } from './utils/singlePlayerSavedGame';
 import { useI18n } from './i18n/I18nContext';
 import type { MatchFoundPayload, PlayerColor, TimeControl } from '../shared/realtimeProtocol';
@@ -57,6 +57,8 @@ export default function App() {
     setRoomData(room);
   }, []);
   const enterMatch = useCallback(({ roomId, color }: MatchFoundPayload, { userName, timeControl }: OpponentSearchRequest) => {
+    // The player may have looked away while waiting.
+    playMoveSound('match-found');
     enterRoom({ roomId, userName, color, timeControl: parseTimeControl(timeControl), matchedTimeControl: timeControl });
   }, [enterRoom]);
   const leaveRoom = useCallback(() => {
@@ -168,8 +170,12 @@ export default function App() {
     let description = baseDescription;
 
     if (roomData) {
-      title = t('app.roomTitle', { roomId: roomData.roomId });
+      title = roomData.matchedTimeControl === undefined
+        ? t('app.roomTitle', { roomId: roomData.roomId })
+        : t('app.matchTitle');
       description = t('app.roomDescription', { roomId: roomData.roomId });
+    } else if (search) {
+      title = `${t('search.searching')} | ${t('lobby.title')}`;
     } else if (singlePlayerMode) {
       const difficultyLabel = t(`difficulty.${singlePlayerMode.difficulty}`);
       title = t('app.aiTitle', { difficulty: difficultyLabel });
@@ -185,7 +191,7 @@ export default function App() {
     if (metaDescription) {
       metaDescription.content = description;
     }
-  }, [roomData, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
+  }, [roomData, search, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
 
   useEffect(() => {
     const canonicalHref = new URL(LANGUAGE_PATHS[language], window.location.origin).toString();

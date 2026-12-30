@@ -26,7 +26,10 @@ test('two strangers are matched, play, and look for someone new', async ({ page:
   const bob = await openPlayer(browser);
   await lookForOpponent(alice, 'Alice', '5+3');
   await expect(alice.getByText('Looking for an opponent…')).toBeVisible();
+  await expect(alice).toHaveTitle(/^Looking for an opponent…/);
+  const chime = alice.waitForRequest('**/match-found.wav');
   await lookForOpponent(bob, 'Bob', '5+3');
+  await chime;
 
   await expect(board(alice)).toBeVisible();
   await expect(board(bob)).toBeVisible();
@@ -34,8 +37,16 @@ test('two strangers are matched, play, and look for someone new', async ({ page:
   // The camera is off until both turn it on, and a stranger's room has no invite link.
   await expect(alice.getByText('Camera and microphone are off')).toBeVisible();
   await expect(alice.getByRole('button', { name: 'Invite a friend' })).toHaveCount(0);
+  await expect(alice.getByRole('button', { name: 'Copy Room ID' })).toHaveCount(0);
+  await expect(alice).toHaveTitle(/^Online game/);
 
+  // The clocks do not run yet, so the board has to say who begins.
   const [white, black] = await byColor(alice, bob);
+  const turn = (page: Page, color: 'w' | 'b') => page.locator(`[data-player="${color}"]`);
+  await expect(turn(white, 'w')).toContainText('Your turn');
+  await expect(turn(black, 'w')).toContainText('To move');
+  await expect(white.getByText('You play White. Make the first move.').first()).toBeVisible();
+  await expect(black.getByText('You play Black. White moves first.').first()).toBeVisible();
   await move(white, 'e2', 'e4');
   await expectPiece(black, 'e4');
   await move(black, 'e7', 'e5');
@@ -48,8 +59,21 @@ test('two strangers are matched, play, and look for someone new', async ({ page:
   await expectPiece(white, 'e5');
   await expect(white.getByRole('button', { name: 'Invite a friend' })).toHaveCount(0);
 
-  await black.getByRole('button', { name: 'Resign' }).click();
-  await black.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  const resign = async () => {
+    await black.getByRole('button', { name: 'Resign' }).click();
+    await black.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  };
+  await resign();
+  await white.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
+  // The result of the old game does not stay open on either side.
+  for (const page of [white, black]) {
+    await expectPiece(page, 'e2');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+
+  await move(white, 'e2', 'e4');
+  await expectPiece(black, 'e4');
+  await resign();
   const firstRoom = white.url();
   await white.getByRole('dialog').getByRole('button', { name: 'Find a new opponent' }).click();
   await expect(white.getByText('Looking for an opponent…')).toBeVisible();
@@ -99,6 +123,8 @@ test('an opponent who leaves can be replaced', async ({ page: alice, browser }) 
   await expect(board(alice)).toBeVisible();
   await expect(board(bob)).toBeVisible();
   await bob.context().close();
+  await expect(alice.getByText('Opponent disconnected. Waiting for them to return…').first()).toBeVisible();
+  await expect(alice.getByRole('button', { name: 'Reset Game' })).toBeDisabled();
   await alice.getByRole('button', { name: 'Find a new opponent' }).click();
   await expect(alice.getByText('Looking for an opponent…')).toBeVisible();
 });

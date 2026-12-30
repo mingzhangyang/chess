@@ -43,6 +43,8 @@ test('alternatives appear only after half a minute', () => {
   assert.match(slow, /Play the computer/);
   assert.match(slow, /Invite a friend/);
   assert.match(slow, /Looking for an opponent…/);
+  // They appear below, so that Cancel does not move away from the pointer.
+  assert.ok(slow.indexOf('Cancel') < slow.indexOf('Play the computer'));
 });
 
 test('without a connection the search says so instead of pretending to look', () => {
@@ -62,17 +64,26 @@ test('a finished match offers a new opponent; other games do not', () => {
   assert.doesNotMatch(modal(), /Find a new opponent/);
 });
 
+test('once the opponent has gone, a new one is the main choice', () => {
+  const modal = (onRestart?: () => void) => render(createElement(GameResultModal, {
+    isOpen: true, onClose: noop, onRestart, restartLabel: 'Rematch', onNewOpponent: noop, title: 'You won!', subtitle: 'Resignation',
+  }));
+  const accent = (html: string) => html.match(/<button[^>]*button-accent[^>]*>(?:(?!<\/button>).)*<\/button>/g)?.map((tag) => tag.replace(/<[^>]*>/g, ''));
+  assert.deepEqual(accent(modal(noop)), ['Rematch']);
+  assert.deepEqual(accent(modal()), ['Find a new opponent']);
+});
+
 test('blocking hides what others write and says so', () => {
   const messages = [
     { id: '1', senderId: 'me', senderName: 'Alice', text: 'hello', timestamp: 0, own: true },
     { id: '2', senderId: 'other', senderName: 'Bob', text: 'rude words', timestamp: 0, own: false },
   ];
   const chat = (isBlocked: boolean) => render(createElement(ChatPanel, {
-    messages, chatInput: '', onChatInputChange: noop, onSendMessage: noop, isBlocked, onToggleBlock: noop,
+    messages, emptyText: '', chatInput: '', onChatInputChange: noop, onSendMessage: noop, isBlocked, onToggleBlock: noop,
     messagesContainerRef: createRef<HTMLDivElement>(), messagesEndRef: createRef<HTMLDivElement>(),
   }));
   assert.match(chat(false), /rude words/);
-  assert.match(chat(false), /aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Block</);
+  assert.match(chat(false), /<button[^>]*min-h-11[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Block</);
   assert.doesNotMatch(chat(true), /rude words|Bob/);
   assert.match(chat(true), /hello/);
   assert.match(chat(true), /Messages, video and sound from others are hidden/);
@@ -81,11 +92,15 @@ test('blocking hides what others write and says so', () => {
 test('matching is translated into every language', () => {
   type Section = Record<string, unknown>;
   const pick = (language: (typeof SUPPORTED_LANGUAGES)[number]) => {
-    const { lobby, search, game } = TRANSLATIONS[language] as unknown as Record<string, Section>;
+    const { app, lobby, search, game } = TRANSLATIONS[language] as unknown as Record<string, Section>;
     return {
       ...search,
-      ...Object.fromEntries(['findOpponent', 'findOpponentHelp'].map((key) => [key, lobby[key]])),
-      ...Object.fromEntries(['newOpponent', 'newOpponentShort', 'block', 'unblock', 'blockHelp', 'blocked'].map((key) => [key, game[key]])),
+      ...Object.fromEntries(['findOpponent', 'startHelp', 'haveRoomId', 'startNew'].map((key) => [key, lobby[key]])),
+      ...Object.fromEntries([
+        'newOpponent', 'newOpponentShort', 'block', 'unblock', 'blockHelp', 'blocked', 'startAsWhite', 'startAsBlack',
+        'rematch', 'emptyChatGreeting', 'enable', 'mediaDisabled',
+      ].map((key) => [key, game[key]])),
+      matchTitle: app.matchTitle,
     };
   };
   const english = pick('en');

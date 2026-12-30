@@ -168,7 +168,7 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
                 type="button"
                 data-dialog-focusable="true"
                 onClick={onNewOpponent}
-                className="button-neutral flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold transition-all"
+                className={`${onRestart ? 'button-neutral' : 'button-accent'} flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold transition-all`}
               >
                 <UserSearch aria-hidden="true" className="h-4 w-4" />
                 {t('game.newOpponent')}

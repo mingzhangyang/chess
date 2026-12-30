@@ -959,6 +959,7 @@ export default function SinglePlayerRoom({
           )}
           fen={displayedFen}
           bottom={playerColor}
+          you={playerColor}
           names={playerColor === 'w' ? { w: t('game.you'), b: opponentLabel } : { w: opponentLabel, b: t('game.you') }}
           captures={review.frame?.captures ?? captures}
           inCheck={statusAlert}

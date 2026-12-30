@@ -10,6 +10,8 @@ export interface RoomChatMessage extends ChatMessage {
 
 interface ChatPanelProps {
   messages: RoomChatMessage[];
+  /** Shown until someone writes. */
+  emptyText: string;
   chatInput: string;
   onChatInputChange: (value: string) => void;
   onSendMessage: (event: React.FormEvent) => void;
@@ -23,6 +25,7 @@ interface ChatPanelProps {
 
 export const ChatPanel = React.memo(function ChatPanel({
   messages: allMessages,
+  emptyText,
   chatInput,
   onChatInputChange,
   onSendMessage,
@@ -44,14 +47,14 @@ export const ChatPanel = React.memo(function ChatPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--panel-border)] px-3 py-2 text-xs uppercase tracking-[0.1em] text-[var(--text-muted)]">
+      <div className="flex items-center justify-between border-b border-[var(--panel-border)] px-3 py-1 text-xs uppercase tracking-[0.1em] text-[var(--text-muted)]">
         <span>{t('game.teamChat')}</span>
         <div className="flex items-center gap-2">
           <span>{t('game.messagesCount', { count: messages.length })}</span>
           <button
             type="button"
             onClick={onToggleBlock}
-            className="button-neutral inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold normal-case tracking-normal"
+            className="button-neutral inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold normal-case tracking-normal"
             title={t('game.blockHelp')}
             aria-pressed={isBlocked}
           >
@@ -62,7 +65,7 @@ export const ChatPanel = React.memo(function ChatPanel({
             <button
               type="button"
               onClick={onClose}
-              className="button-neutral rounded-md p-1"
+              className="button-neutral inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg"
               title={t('game.closeChat')}
               aria-label={t('game.closeChat')}
             >
@@ -79,7 +82,7 @@ export const ChatPanel = React.memo(function ChatPanel({
         )}
         {!isBlocked && messages.length === 0 && (
           <p className="rounded-xl border border-dashed border-[var(--panel-border)] p-3 text-center text-xs text-[var(--text-muted)]">
-            {t('game.emptyChatState')}
+            {emptyText}
           </p>
         )}
         {messages.map((msg) => {
