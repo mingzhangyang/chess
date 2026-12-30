@@ -29,8 +29,8 @@ import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 
 const REPLY_DELAY_MS = 700;
-const panelButton = 'flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45';
-const finishButton = 'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-2 py-1.5 font-semibold leading-tight transition-colors';
+const panelButton = 'flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45';
+const finishButton = 'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-2 py-1.5 font-semibold leading-tight transition-colors';
 const finishIcon = 'hidden h-4 w-4 shrink-0 md:block';
 
 interface FamousGameRoomProps {
@@ -172,16 +172,16 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
       />
 
       <div className="mx-2 mt-1 flex max-h-[34dvh] min-h-0 shrink-0 flex-col rounded-lg bg-[var(--panel-strong)]/70 landscape:max-h-none landscape:shrink md:m-0 md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-r md:border-[var(--panel-border)] md:bg-[var(--panel-strong)] lg:w-[21rem] xl:w-[22rem]">
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 md:space-y-4 md:p-5">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 md:flex md:flex-col md:gap-4 md:space-y-0 md:p-5">
           <div className="flex items-baseline justify-between gap-3">
-            <h1 className="title-serif text-sm font-semibold leading-snug md:text-xl">{position.name[language]}</h1>
+            <h1 className="title-serif text-sm font-semibold leading-snug md:text-2xl md:leading-tight">{position.name[language]}</h1>
             {!complete && (
               <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--text-muted)]">
                 {t('famous.progress', { move: guessNumber, count: game.guesses })}
               </span>
             )}
           </div>
-          <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-sm font-semibold ${state.wrongMove
+          <p role="status" aria-live="polite" className={`rounded-xl px-3.5 py-2.5 text-sm font-semibold ${state.wrongMove
             ? 'bg-[var(--danger-soft)]'
             : 'bg-[var(--accent-soft)]'}`}>
             {status}
@@ -213,7 +213,7 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
             {t('famous.sourceLabel')}: {position.source}
           </p>
 
-          <div className="hidden md:block">
+          <div className="hidden min-h-48 flex-1 md:flex">
             <MoveHistory review={review} moves={history} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
           </div>
         </div>

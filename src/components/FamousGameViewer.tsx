@@ -18,7 +18,7 @@ import { BoardStage } from './BoardStage';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 
-const panelButton = 'flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45';
+const panelButton = 'flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45';
 const noSquareClick = () => undefined;
 
 interface FamousGameViewerProps {
@@ -91,8 +91,8 @@ export default function FamousGameViewer({ game, onLeave, onNext }: FamousGameVi
       />
 
       <div className="mx-2 mt-1 flex max-h-[34dvh] min-h-0 shrink-0 flex-col rounded-lg bg-[var(--panel-strong)]/70 landscape:max-h-none landscape:shrink md:m-0 md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-r md:border-[var(--panel-border)] md:bg-[var(--panel-strong)] lg:w-[21rem] xl:w-[22rem]">
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 md:space-y-4 md:p-5">
-          <h1 className="title-serif text-sm font-semibold leading-snug md:text-xl">{position.name[language]}</h1>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 md:flex md:flex-col md:gap-4 md:space-y-0 md:p-5">
+          <h1 className="title-serif text-sm font-semibold leading-snug md:text-2xl md:leading-tight">{position.name[language]}</h1>
 
           <div className="flex gap-2">
             {record.startPly > 0 && (
@@ -115,7 +115,7 @@ export default function FamousGameViewer({ game, onLeave, onNext }: FamousGameVi
             {t('famous.sourceLabel')}: {position.source}
           </p>
 
-          <div className="hidden md:block">
+          <div className="hidden min-h-48 flex-1 md:flex">
             <MoveHistory review={review} moves={history} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
           </div>
         </div>

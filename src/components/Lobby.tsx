@@ -1,15 +1,19 @@
-import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishSkill, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
-import React, { useRef, useState } from 'react';
-import { BookOpen, CircleCheck, ChevronDown, History, Play, User, UserSearch, Users } from 'lucide-react';
+import React, { lazy, Suspense, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, Cpu, History, Moon, Play, Sun, UserSearch, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
 import { TIME_CONTROLS, type MatchFoundPayload, type TimeControl } from '../../shared/realtimeProtocol';
 import { parseTimeControl } from '../utils/clock';
+import { DifficultyLadder } from './DifficultyLadder';
+import { FamousGameList } from './FamousGameList';
+import { MiniBoard } from './MiniBoard';
 import { OpponentSearch } from './OpponentSearch';
+import { useBoardAppearance } from '../hooks/useBoardAppearance';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { readPlayerName, storePlayerName } from '../utils/playerName';
 import { createRoomId, isValidRoomId } from '../../shared/roomId';
 import { getBrowserStorage, getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
-import { FAMOUS_GAMES, type FamousGame } from '../data/famousGames';
+import type { FamousGame } from '../data/famousGames';
 import { readFamousProgress } from '../utils/famousProgress';
 import { famousGameLength } from '../utils/famousGameLength';
 import {
@@ -18,6 +22,9 @@ import {
   getFamousPosition,
   type FamousPosition,
 } from '../data/famousPositions';
+
+// Only wide screens have room for the board, so phones never load it.
+const LobbyShowcase = lazy(() => import('./LobbyShowcase'));
 
 /** A famous position to practice from, and the side the player takes. */
 export interface SinglePlayerStart {
@@ -59,6 +66,8 @@ interface LobbyProps {
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
   onResumeSinglePlayer?: (savedGame: SavedSinglePlayerGame) => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
 }
 
 export default function Lobby({
@@ -78,6 +87,8 @@ export default function Lobby({
   hasInstallBanner = false,
   savedGame = null,
   onResumeSinglePlayer,
+  isDark = false,
+  onToggleTheme,
 }: LobbyProps) {
   const { t, language } = useI18n();
   // Open on the vs-computer tab when there is a game to continue.
@@ -100,6 +111,10 @@ export default function Lobby({
   const [positionId, setPositionId] = useState('');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [formError, setFormError] = useState<string | null>(null);
+  const { palette } = useBoardAppearance();
+  const hasShowcase = useMediaQuery('(min-width: 1024px)');
+  // The famous game under the pointer or focus, drawn large beside the list.
+  const [previewed, setPreviewed] = useState<FamousPosition>();
 
   const handleJoinMulti = (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,20 +164,19 @@ export default function Lobby({
     onJoinSinglePlayer(difficulty, selectedPosition ? { position: selectedPosition, playerColor } : undefined);
   };
 
+  const listsFamousGames = mode === 'famous' || (mode === 'single' && singleMode === 'practice');
+  const showcased = search || mode === 'multi' ? undefined
+    : listsFamousGames ? previewed
+      : singleMode === 'game' && selectedPosition ? { ...selectedPosition, playerColor } : undefined;
+
   const singleModeSwitch = (
-    <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
+    <div className="segmented">
       {([
         { value: 'game', label: t('famous.playGame') },
         { value: 'rating', label: t('rating.tab') },
         { value: 'practice', label: t('famous.practiceTab') },
       ] as const).map(({ value, label }) => (
-        <button
-          key={value}
-          type="button"
-          onClick={() => setSingleMode(value)}
-          aria-pressed={singleMode === value}
-          className={`min-h-11 min-w-0 rounded-xl px-1 py-2 text-xs font-semibold leading-tight transition-all duration-200 [overflow-wrap:anywhere] sm:px-3 sm:text-sm ${singleMode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
-        >
+        <button key={value} type="button" onClick={() => { setSingleMode(value); setPreviewed(undefined); }} aria-pressed={singleMode === value}>
           {label}
         </button>
       ))}
@@ -170,38 +184,32 @@ export default function Lobby({
   );
 
   return (
-    <div className={`flex min-h-dvh items-center justify-center px-4 pt-4 sm:px-6 sm:pt-8 ${hasInstallBanner ? 'pb-32' : 'pb-4 sm:pb-8'}`}>
-      <div className="surface-panel enter-fade-up w-full max-w-xl space-y-5 rounded-3xl p-5 sm:space-y-7 sm:p-9">
-        <div className="enter-fade space-y-2 text-center sm:space-y-3">
-          <div className="flex items-center justify-center gap-3 sm:flex-col">
+    <div className="lobby">
+      <div className={`lobby-panel ${hasInstallBanner ? 'pb-32' : ''}`}>
+        <header className="enter-fade">
+          <div className="flex items-center gap-3">
             <img
               src="/logo.svg"
               alt={t('lobby.logoAlt')}
-              width={84}
-              height={84}
-              className="h-11 w-11 shrink-0 rounded-xl border border-[var(--panel-border)] bg-[var(--panel-strong)] p-1 shadow-lg sm:h-16 sm:w-16 sm:rounded-2xl sm:p-1.5"
+              width={48}
+              height={48}
+              className="h-10 w-10 shrink-0 rounded-xl sm:h-12 sm:w-12"
             />
-            <h1 className="title-serif text-2xl font-bold sm:text-5xl">{t('lobby.title')}</h1>
+            <h1 className="title-serif text-2xl font-bold leading-tight sm:text-4xl">{t('lobby.title')}</h1>
           </div>
-          <p className="mx-auto max-w-md text-sm text-[var(--text-muted)] sm:text-base">
+          <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)] sm:mt-3 sm:text-base">
             {t('lobby.subtitle')}
           </p>
-        </div>
+        </header>
 
         {!search && (
-          <div className="enter-fade enter-delay-1 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
+          <div className="enter-fade enter-delay-1 lobby-tabs">
             {([
               { value: 'multi', Icon: Users, label: t('lobby.playOnline') },
-              { value: 'single', Icon: User, label: t('lobby.vsComputer') },
+              { value: 'single', Icon: Cpu, label: t('lobby.vsComputer') },
               { value: 'famous', Icon: BookOpen, label: t('famous.gamesTab') },
             ] as const).map(({ value, Icon, label }) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setMode(value)}
-                aria-pressed={mode === value}
-                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-semibold leading-tight transition-all duration-200 sm:flex-row sm:gap-2 sm:px-2 sm:py-2.5 sm:text-sm ${mode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
-              >
+              <button key={value} type="button" onClick={() => { setMode(value); setPreviewed(undefined); }} aria-pressed={mode === value}>
                 <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {label}
               </button>
@@ -229,7 +237,7 @@ export default function Lobby({
               </p>
             )}
             <div>
-              <label htmlFor="userName" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+              <label htmlFor="userName" className="field-label">
                 {t('lobby.yourName')}
               </label>
               <input
@@ -249,7 +257,7 @@ export default function Lobby({
             {isJoining ? (
               <>
                 <div>
-                  <label htmlFor="roomId" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+                  <label htmlFor="roomId" className="field-label">
                     {t('lobby.roomId')}
                   </label>
                   <input
@@ -292,30 +300,24 @@ export default function Lobby({
               </>
             ) : (
               <>
-                <div>
-                  <label htmlFor="time-control" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
-                    {t('lobby.timeControl')}
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="time-control"
-                      aria-describedby="time-control-help"
-                      value={timeControl}
-                      onChange={(event) => setTimeControl(event.target.value)}
-                      className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
-                    >
-                      <option value="">{t('lobby.noTimeLimit')}</option>
-                      {TIME_CONTROLS.map((option) => (
-                        <option key={option} value={option}>{option.replace('+', ' + ')}</option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-                    />
+                <fieldset aria-describedby="time-control-help">
+                  <legend className="field-label">{t('lobby.timeControl')}</legend>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['', ...TIME_CONTROLS].map((option) => (
+                      <label key={option} className="choice tabular-nums">
+                        <input
+                          type="radio"
+                          name="time-control"
+                          value={option}
+                          checked={timeControl === option}
+                          onChange={() => setTimeControl(option)}
+                        />
+                        {option ? option.replace('+', ' + ') : t('lobby.noTimeLimit')}
+                      </label>
+                    ))}
                   </div>
-                  <p id="time-control-help" className="mt-2 text-sm text-[var(--text-muted)]">{t('lobby.timeControlHelp')}</p>
-                </div>
+                  <p id="time-control-help" className="field-help">{t('lobby.timeControlHelp')}</p>
+                </fieldset>
 
                 <div>
                   <div className="grid grid-cols-2 gap-3">
@@ -328,7 +330,7 @@ export default function Lobby({
                       {t('lobby.findOpponent')}
                     </button>
                   </div>
-                  <p id="start-help" className="mt-2 text-sm text-[var(--text-muted)]">{t('lobby.startHelp')}</p>
+                  <p id="start-help" className="field-help">{t('lobby.startHelp')}</p>
                 </div>
               </>
             )}
@@ -344,26 +346,12 @@ export default function Lobby({
         ) : mode === 'famous' ? (
           <div className="enter-fade enter-delay-2 space-y-4">
             <p className="text-sm leading-relaxed text-[var(--text-muted)]">{t('famous.gamesIntro')}</p>
-            <ul className="space-y-2">
-              {FAMOUS_GAMES.map((game) => (
-                <li key={game.id}>
-                  <button
-                    type="button"
-                    data-famous-game={game.id}
-                    onClick={() => onWatchFamousGame(game)}
-                    className="button-neutral flex w-full min-h-14 items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">{getFamousPosition(game.id)?.name[language]}</span>
-                      <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
-                        {t('famous.gameLength', { count: famousGameLength(game) })}
-                      </span>
-                    </span>
-                    <Play aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <FamousGameList
+              kind="watch"
+              detail={(game) => t('famous.gameLength', { count: famousGameLength(game) })}
+              onSelect={onWatchFamousGame}
+              onPreview={setPreviewed}
+            />
           </div>
         ) : singleMode === 'rating' ? (
           <div className="enter-fade enter-delay-2 space-y-4">
@@ -374,40 +362,24 @@ export default function Lobby({
           <div className="enter-fade enter-delay-2 space-y-4">
             {singleModeSwitch}
             <p className="text-sm leading-relaxed text-[var(--text-muted)]">{t('famous.practiceIntro')}</p>
-            <ul className="space-y-2">
-              {FAMOUS_GAMES.map((game) => {
+            <FamousGameList
+              kind="practice"
+              detail={(game) => {
                 const score = famousProgress[game.id];
-                const finished = score !== undefined;
-                return (
-                  <li key={game.id}>
-                    <button
-                      type="button"
-                      data-famous-practice={game.id}
-                      onClick={() => onPlayFamousGame(game)}
-                      className="button-neutral flex w-full min-h-14 items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">{getFamousPosition(game.id)?.name[language]}</span>
-                        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
-                          {finished
-                            ? t('famous.bestScore', { score, count: game.guesses })
-                            : t('famous.movesToFind', { count: game.guesses })}
-                        </span>
-                      </span>
-                      {finished
-                        ? <CircleCheck aria-hidden="true" className="h-5 w-5 shrink-0 text-[var(--accent)]" />
-                        : <Play aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                return score === undefined
+                  ? t('famous.movesToFind', { count: game.guesses })
+                  : t('famous.bestScore', { score, count: game.guesses });
+              }}
+              isFinished={(game) => famousProgress[game.id] !== undefined}
+              onSelect={onPlayFamousGame}
+              onPreview={setPreviewed}
+            />
           </div>
         ) : (
           <form onSubmit={handleJoinSingle} className="enter-fade enter-delay-2 space-y-4 sm:space-y-6">
             {singleModeSwitch}
             <div>
-              <label htmlFor="famous-position" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+              <label htmlFor="famous-position" className="field-label">
                 {t('famous.title')}
               </label>
               <div className="relative">
@@ -431,25 +403,28 @@ export default function Lobby({
                   className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
                 />
               </div>
-              {selectedPosition && (
-                <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">
-                  <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
-                  {selectedPosition.goal[language]}
-                </p>
+              {/* A wide screen shows both beside the lobby. */}
+              {selectedPosition && !hasShowcase && (
+                <div className="mt-3 flex items-center gap-3" data-board-theme={palette}>
+                  <MiniBoard fen={selectedPosition.fen} bottom={playerColor} className="size-28" />
+                  <p className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--text-muted)]">
+                    <strong className="font-semibold text-[var(--text-primary)]">{t('famous.goalLabel')}:</strong>{' '}
+                    {selectedPosition.goal[language]}
+                  </p>
+                </div>
               )}
             </div>
 
             {selectedPosition && (
               <div role="group" aria-labelledby="famous-play-as">
-                <span id="famous-play-as" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
+                <span id="famous-play-as" className="field-label">
                   {t('famous.playAs')}
                 </span>
-                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--accent-soft)] p-1.5">
+                <div className="segmented">
                   <button
                     type="button"
                     onClick={() => setPlayerColor('w')}
                     aria-pressed={playerColor === 'w'}
-                    className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${playerColor === 'w' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
                   >
                     {t('common.white')}
                   </button>
@@ -457,7 +432,6 @@ export default function Lobby({
                     type="button"
                     onClick={() => setPlayerColor('b')}
                     aria-pressed={playerColor === 'b'}
-                    className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${playerColor === 'b' ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
                   >
                     {t('common.black')}
                   </button>
@@ -465,40 +439,7 @@ export default function Lobby({
               </div>
             )}
 
-            <div>
-              <label htmlFor="difficulty" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
-                {t('lobby.difficulty')}
-              </label>
-              <div className="relative">
-                <select
-                  id="difficulty"
-                  aria-describedby="difficulty-help"
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value)}
-                  className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
-                >
-                  <option value="easy">{t('difficulty.easy')}</option>
-                  <option value="medium">{t('difficulty.medium')}</option>
-                  <option value="hard">{t('difficulty.hard')}</option>
-                  <option value="expert">{t('difficulty.expert')}</option>
-                  <option value="grandmaster">{t('difficulty.grandmaster')}</option>
-                  <option value="wcd">{t('difficulty.wcd')}</option>
-                  <option value="custom">{t('difficulty.custom')}</option>
-                </select>
-                <ChevronDown
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-                />
-              </div>
-              <p id="difficulty-help" className="mt-2 text-sm text-[var(--text-muted)]">
-                {isStockfishDifficulty(difficulty) && !isStockfishSkillAdjustable(difficulty)
-                  ? t('lobby.difficultyHelp.preset', {
-                      skill: resolveStockfishSkill(difficulty),
-                      seconds: (resolveStockfishDefaultMoveTimeMs(difficulty) / 1000).toLocaleString(language),
-                    })
-                  : t(`lobby.difficultyHelp.${difficulty}`)}
-              </p>
-            </div>
+            <DifficultyLadder value={difficulty} onChange={setDifficulty} />
 
             {savedGame && onResumeSinglePlayer && (
               <button
@@ -530,43 +471,52 @@ export default function Lobby({
           </form>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-          <a
-            href={PRIVACY_PATHS[language]}
-            className="surface-panel-strong inline-flex h-11 items-center justify-center rounded-lg border border-[var(--panel-border)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
-          >
+        <div className="lobby-footer flex flex-wrap items-center gap-x-4 gap-y-1">
+          <a href={PRIVACY_PATHS[language]}>
             {t('lobby.privacyPolicy')}
           </a>
-          <a
-            href="/third-party-notices.txt"
-            className="surface-panel-strong inline-flex h-11 items-center justify-center rounded-lg border border-[var(--panel-border)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
-          >
+          <a href="/third-party-notices.txt">
             {t('lobby.licenses')}
           </a>
-          <label htmlFor="language-switcher" className="sr-only">
-            {t('language.label')}
-          </label>
-          <div className="relative">
-            <select
-              id="language-switcher"
-              value={language}
-              onChange={(event) => onLanguageChange(event.target.value)}
-              className="surface-panel-strong h-11 cursor-pointer appearance-none rounded-lg border border-[var(--panel-border)] pl-3 pr-9 text-xs font-semibold leading-none text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
-              aria-label={t('language.label')}
-            >
-              {LANGUAGE_OPTIONS.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-            />
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <label htmlFor="language-switcher" className="sr-only">
+              {t('language.label')}
+            </label>
+            <div className="relative">
+              <select
+                id="language-switcher"
+                value={language}
+                onChange={(event) => onLanguageChange(event.target.value)}
+                className="input-control h-11 cursor-pointer appearance-none rounded-xl pl-3 pr-9 text-sm font-medium leading-none"
+                aria-label={t('language.label')}
+              >
+                {LANGUAGE_OPTIONS.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+              />
+            </div>
+            {onToggleTheme && (
+              <button type="button" onClick={onToggleTheme} className="icon-button" title={t('common.toggleTheme')} aria-label={t('common.toggleColorTheme')}>
+                {isDark ? <Sun aria-hidden="true" className="h-5 w-5" /> : <Moon aria-hidden="true" className="h-5 w-5" />}
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {hasShowcase && (
+        <div className="lobby-stage">
+          <Suspense fallback={null}>
+            <LobbyShowcase position={showcased} />
+          </Suspense>
+        </div>
+      )}
     </div>
   );
 }

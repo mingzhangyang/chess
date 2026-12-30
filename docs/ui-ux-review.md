@@ -2,6 +2,15 @@
 
 Revised from PR #38. The lobby and single-player controls are the primary scope. The board is shared with online play.
 
+## Layout and hierarchy
+
+- The lobby and every game room share one layout: a panel on the left and a board on the right. Below 64rem the lobby is the panel alone and does not load the board.
+- The lobby board plays the Opera Game. It shows the famous game under the pointer or focus and the chosen starting position. It can be paused, and it stands still with reduced motion. Its moves live in `src/data/showcaseGame.ts` as squares, so the lobby needs no chess.js. A test checks them against the record.
+- Each lobby page has at most one accented button, the next step. In a room the accent marks inviting, claiming a win or a rematch, never a reset of a running game.
+- A room’s sidebar puts the game first: move list, status, actions, then settings. The move list has a column for each side and takes the height that is left. The whole single-player sidebar fits at 1280 × 720.
+- Difficulty is a row of radio buttons from pawn to king. The line below spells out the selected level. Time controls are radio buttons too, so every choice is one tap away.
+- Panels are flat. Only drawers, dialogs and the board cast a shadow.
+
 ## Entering a game
 
 - Remove the “Live Matchmaking” badge. Online players create or join rooms by ID. The computer tab does not use a matchmaking queue.
@@ -11,7 +20,7 @@ Revised from PR #38. The lobby and single-player controls are the primary scope.
 
 ## Playing and navigating
 
-- Use the shared accent button for the selected AI style. White on the dark theme’s teal had only 1.86:1 contrast. Use the existing strong panel and soft accent tokens for other styles and advanced settings.
+- The AI style is a segmented control under Advanced AI settings, whose row shows the current style. White on the dark theme’s teal had only 1.86:1 contrast, so a selected segment is raised instead of tinted.
 - Keep one Tab stop across the whole board, including the drag handles injected by react-chessboard. Arrow keys follow the displayed orientation and stop at edges. Enter or Space selects a piece and then its destination. Tab leaves the board. Keep pointer dragging available.
 - While the computer is thinking, Undo cancels the outstanding request and retracts the player’s move. After a reply it retracts both plies. A computer opening alone cannot be undone. This uses the existing cancellation path. Forcing an immediate engine reply would require a separate contract for partial search results.
 - Keep elapsed time and promotion labels at least 0.75rem. Retain reduced motion, safe-area padding and the elapsed-time cue.

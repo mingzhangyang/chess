@@ -22,7 +22,7 @@ type OutcomeBadge = { Icon: typeof Trophy; className: string; iconClassName: str
 
 const WIN_BADGE: OutcomeBadge = {
   Icon: Trophy,
-  className: 'bg-gradient-to-br from-[var(--accent)] to-[var(--accent-strong)] shadow-lg shadow-[var(--accent-soft)]',
+  className: 'bg-[var(--accent)]',
   iconClassName: 'text-[var(--accent-contrast)]',
 };
 

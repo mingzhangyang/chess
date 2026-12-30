@@ -35,7 +35,7 @@ export function FocusButton({ onClick, entryRef }: { onClick: () => void; entryR
   const { language } = useI18n();
   return (
     <button type="button" ref={entryRef} onClick={onClick}
-      className="button-neutral flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium">
+      className="button-neutral action-tile">
       <Maximize aria-hidden="true" size={16} />
       {labels[language].enter}
     </button>

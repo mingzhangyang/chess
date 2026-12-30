@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { expectPiece, joinAs, move } from './helpers';
+import { expectPiece, joinAs, move, pickTimeControl } from './helpers';
 
 async function openPlayer(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ locale: 'en-US' });
@@ -9,7 +9,7 @@ async function openPlayer(browser: Browser): Promise<Page> {
 async function lookForOpponent(page: Page, name: string, timeControl: string): Promise<void> {
   await page.goto('/');
   await page.getByLabel('Your name').fill(name);
-  await page.getByLabel('Time control').selectOption(timeControl);
+  await pickTimeControl(page, timeControl);
   await page.getByRole('button', { name: 'Find an opponent' }).click();
 }
 
@@ -108,7 +108,7 @@ test('someone who cancelled or chose another time is not matched', async ({ page
   await alice.getByRole('button', { name: 'Cancel' }).click();
   // The form is as it was.
   await expect(alice.getByLabel('Your name')).toHaveValue('Alice');
-  await expect(alice.getByLabel('Time control')).toHaveValue('10+5');
+  await expect(alice.getByRole('radio', { name: '10 + 5' })).toBeChecked();
 
   await lookForOpponent(carol, 'Carol', '15+10');
   await lookForOpponent(bob, 'Bob', '10+5');

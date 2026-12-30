@@ -45,9 +45,9 @@ export function PgnExport({ names: { w, b }, moves, startFen, endFen, result }: 
 
   const action = 'button-neutral flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-xs [overflow-wrap:anywhere]';
   return (
-    <details className="w-full rounded-lg border border-[var(--panel-border)] bg-[var(--panel-strong)] text-sm"
+    <details className="settings-item"
       onToggle={event => { setOpen(event.currentTarget.open); setFeedback(null); }}>
-      <summary className="cursor-pointer px-3 py-3 font-medium">{text.title}</summary>
+      <summary><span>{text.title}</span></summary>
       {open && (
         <div className="space-y-2 px-3 pb-3">
           {pgn ? <>
