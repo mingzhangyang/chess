@@ -13,6 +13,7 @@ function render(props: Partial<ComponentProps<typeof Lobby>> = {}): string {
     onJoinMultiplayer: () => undefined,
     onJoinSinglePlayer: () => undefined,
     onPlayFamousGame: () => undefined,
+    onWatchFamousGame: () => undefined,
     onLanguageChange: () => undefined,
     onResumeSinglePlayer: () => undefined,
     ...props,

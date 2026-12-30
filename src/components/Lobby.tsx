@@ -10,6 +10,7 @@ import { createRoomId, isValidRoomId } from '../utils/roomId';
 import { getBrowserStorage, getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
 import { FAMOUS_GAMES, type FamousGame } from '../data/famousGames';
 import { readFamousProgress } from '../utils/famousProgress';
+import { famousGameLength } from '../utils/famousGameLength';
 import {
   FAMOUS_POSITIONS,
   FAMOUS_POSITION_CATEGORIES,
@@ -28,9 +29,14 @@ interface LobbyProps {
   /** The room from an invite link. */
   invitedRoomId?: string | null;
   onJoinSinglePlayer: (difficulty: string, start?: SinglePlayerStart) => void;
+  /** Practice a famous game: find the moves that were played. */
   onPlayFamousGame: (game: FamousGame) => void;
+  /** Watch a famous game move by move. */
+  onWatchFamousGame: (game: FamousGame) => void;
   /** Open on the famous games tab, for example after leaving one. */
   openFamousGames?: boolean;
+  /** Open on famous game practice in the vs-computer tab, for example after leaving one. */
+  openFamousPractice?: boolean;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
@@ -42,7 +48,9 @@ export default function Lobby({
   invitedRoomId = null,
   onJoinSinglePlayer,
   onPlayFamousGame,
+  onWatchFamousGame,
   openFamousGames = false,
+  openFamousPractice = false,
   onLanguageChange,
   hasInstallBanner = false,
   savedGame = null,
@@ -52,8 +60,11 @@ export default function Lobby({
   // Open on the vs-computer tab when there is a game to continue.
   const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
     if (openFamousGames) return 'famous';
+    if (openFamousPractice) return 'single';
     return savedGame && !invitedRoomId ? 'single' : 'multi';
   });
+  // The vs-computer tab plays a game, or practices finding the moves of a famous one.
+  const [singleMode, setSingleMode] = useState<'game' | 'practice'>(openFamousPractice ? 'practice' : 'game');
   const [famousProgress] = useState(() => readFamousProgress(getBrowserStorage()));
   const [userName, setUserName] = useState(readPlayerName);
   const [roomId, setRoomId] = useState(invitedRoomId ?? '');
@@ -97,6 +108,25 @@ export default function Lobby({
     e.preventDefault();
     onJoinSinglePlayer(difficulty, selectedPosition ? { position: selectedPosition, playerColor } : undefined);
   };
+
+  const singleModeSwitch = (
+    <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--accent-soft)] p-1.5">
+      {([
+        { value: 'game', label: t('famous.playGame') },
+        { value: 'practice', label: t('famous.practiceTab') },
+      ] as const).map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => setSingleMode(value)}
+          aria-pressed={singleMode === value}
+          className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${singleMode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className={`flex min-h-dvh items-center justify-center px-4 py-10 sm:px-6 ${hasInstallBanner ? 'pb-32' : ''}`}>
@@ -231,6 +261,31 @@ export default function Lobby({
           <div className="enter-fade enter-delay-2 space-y-4">
             <p className="text-sm leading-relaxed text-[var(--text-muted)]">{t('famous.gamesIntro')}</p>
             <ul className="space-y-2">
+              {FAMOUS_GAMES.map((game) => (
+                <li key={game.id}>
+                  <button
+                    type="button"
+                    data-famous-game={game.id}
+                    onClick={() => onWatchFamousGame(game)}
+                    className="button-neutral flex w-full min-h-14 items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{getFamousPosition(game.id)?.name[language]}</span>
+                      <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                        {t('famous.gameLength', { count: famousGameLength(game) })}
+                      </span>
+                    </span>
+                    <Play aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : singleMode === 'practice' ? (
+          <div className="enter-fade enter-delay-2 space-y-4">
+            {singleModeSwitch}
+            <p className="text-sm leading-relaxed text-[var(--text-muted)]">{t('famous.practiceIntro')}</p>
+            <ul className="space-y-2">
               {FAMOUS_GAMES.map((game) => {
                 const score = famousProgress[game.id];
                 const finished = score !== undefined;
@@ -238,7 +293,7 @@ export default function Lobby({
                   <li key={game.id}>
                     <button
                       type="button"
-                      data-famous-game={game.id}
+                      data-famous-practice={game.id}
                       onClick={() => onPlayFamousGame(game)}
                       className="button-neutral flex w-full min-h-14 items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors"
                     >
@@ -261,6 +316,7 @@ export default function Lobby({
           </div>
         ) : (
           <form onSubmit={handleJoinSingle} className="enter-fade enter-delay-2 space-y-6">
+            {singleModeSwitch}
             <div>
               <label htmlFor="famous-position" className="mb-2 block text-sm font-medium text-[var(--text-primary)]">
                 {t('famous.title')}

@@ -1,9 +1,41 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { expectPiece, move } from './helpers';
+
+async function openPractice(page: Page) {
+  await page.getByRole('button', { name: 'vs Computer' }).click();
+  await page.getByRole('button', { name: 'Famous game practice' }).click();
+}
+
+test('a famous game is only watched from the famous games tab', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Famous Games' }).click();
+  await expect(page.getByRole('button', { name: /Opera Game/ })).toContainText('17 moves');
+  await page.getByRole('button', { name: /Opera Game/ }).click();
+  // It opens at the first move, with nothing to find.
+  await expect(page.getByText('Review · 0/33')).toBeVisible();
+  await expect(page.getByText('Find Morphy’s move')).toHaveCount(0);
+  await expectPiece(page, 'e2');
+
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByText('Review · 2/33')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Key position' }).click();
+  await expect(page.getByText('Review · 30/33')).toBeVisible();
+  // The board takes no moves.
+  await move(page, 'b3', 'b8');
+  await expectPiece(page, 'b8', false);
+  await expectPiece(page, 'b3');
+
+  await page.getByRole('button', { name: 'Back to the start' }).click();
+  await expect(page.getByText('Review · 0/33')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave Game' }).click();
+  await expect(page.getByRole('button', { name: /Opera Game/ })).toContainText('17 moves');
+});
 
 test('a famous game can be guessed, watched to the end and is marked as finished', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Famous Games' }).click();
+  await openPractice(page);
   await page.getByRole('button', { name: /Opera Game/ }).click();
   await expect(page.getByText('Find Morphy’s move')).toBeVisible();
   await expect(page.getByText('Move 1 of 2')).toBeVisible();
@@ -31,13 +63,13 @@ test('a famous game can be guessed, watched to the end and is marked as finished
   await page.getByRole('button', { name: 'Leave Game' }).click();
   await expect(page.getByRole('button', { name: /Opera Game/ })).toContainText('Finished · 0 of 2 at the first try');
   await page.reload();
-  await page.getByRole('button', { name: 'Famous Games' }).click();
+  await openPractice(page);
   await expect(page.getByRole('button', { name: /Opera Game/ })).toContainText('Finished');
 });
 
 test('the rest of a long game plays on from the last guess', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Famous Games' }).click();
+  await openPractice(page);
   await page.getByRole('button', { name: /Game of the Century/ }).click();
   for (let count = 1; count <= 9; count += 1) {
     await expect(page.getByText(`Move ${count} of 9`)).toBeVisible();

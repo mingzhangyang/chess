@@ -34,13 +34,15 @@ test('mic and camera toggles expose labels, pressed state, and touch targets', (
 });
 
 test('mode switch buttons expose pressed state semantics', () => {
-  const pressedTabs = (openFamousGames: boolean) => {
+  const pressedTabs = (openFamousGames: boolean, openFamousPractice = false) => {
     const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
       onJoinMultiplayer: () => undefined,
       onJoinSinglePlayer: () => undefined,
       onPlayFamousGame: () => undefined,
+      onWatchFamousGame: () => undefined,
       onLanguageChange: () => undefined,
       openFamousGames,
+      openFamousPractice,
     })));
     return ['Play Online', 'vs Computer', 'Famous Games'].map((label) => {
       const button = html.match(/<button\b(?:(?!<\/button>).)*<\/button>/g)?.find((tag) => tag.endsWith(`${label}</button>`));
@@ -49,6 +51,7 @@ test('mode switch buttons expose pressed state semantics', () => {
   };
   assert.deepEqual(pressedTabs(false), ['true', 'false', 'false']);
   assert.deepEqual(pressedTabs(true), ['false', 'false', 'true']);
+  assert.deepEqual(pressedTabs(false, true), ['false', 'true', 'false']);
 });
 
 test('game room avoids extra-small text classes', () => {

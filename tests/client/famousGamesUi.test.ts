@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createElement, type ComponentProps, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FamousGameRoom from '../../src/components/FamousGameRoom';
+import FamousGameViewer from '../../src/components/FamousGameViewer';
 import Lobby from '../../src/components/Lobby';
 import { FAMOUS_GAMES, getFamousGame } from '../../src/data/famousGames';
 import { I18nProvider } from '../../src/i18n/I18nContext';
@@ -15,23 +16,64 @@ const renderLobby = (props: Partial<ComponentProps<typeof Lobby>> = {}) => rende
   onJoinMultiplayer: noop,
   onJoinSinglePlayer: noop,
   onPlayFamousGame: noop,
+  onWatchFamousGame: noop,
   onLanguageChange: noop,
   ...props,
 }));
 const renderRoom = (id: string) => render(createElement(FamousGameRoom, {
   game: getFamousGame(id)!, onLeave: noop, onNext: noop,
 }));
+const renderViewer = (id: string) => render(createElement(FamousGameViewer, {
+  game: getFamousGame(id)!, onLeave: noop, onNext: noop,
+}));
+const pressed = (html: string, label: string) => html.match(/<button\b(?:(?!<\/button>).)*<\/button>/g)
+  ?.find((tag) => tag.endsWith(`${label}</button>`))?.match(/aria-pressed="(true|false)"/)?.[1];
 
 test('famous games have their own lobby tab, whichever tab is open', () => {
   assert.match(renderLobby(), /aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Famous Games<\/button>/);
   assert.doesNotMatch(renderLobby(), /Opera Game/);
 });
 
-test('the famous games tab lists every game with the number of moves to find', () => {
+test('the famous games tab lists every game to watch, with its length', () => {
   const html = renderLobby({ openFamousGames: true });
   assert.match(html, /aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Famous Games<\/button>/);
   assert.equal(html.match(/data-famous-game=/g)?.length, FAMOUS_GAMES.length);
-  assert.match(html, /data-famous-game="byrne-fischer-1956"(?:(?!<\/button>).)*Byrne vs Fischer(?:(?!<\/button>).)*9 moves to find/);
+  assert.match(html, /data-famous-game="byrne-fischer-1956"(?:(?!<\/button>).)*Byrne vs Fischer(?:(?!<\/button>).)*41 moves/);
+  // Watching only: nothing to find here.
+  assert.doesNotMatch(html, /moves to find/);
+  assert.doesNotMatch(html, /data-famous-practice=/);
+});
+
+test('famous game practice is chosen in the vs-computer tab', () => {
+  const plain = renderLobby({ savedGame: null });
+  assert.equal(pressed(renderLobby({ openFamousPractice: true }), 'vs Computer'), 'true');
+  const html = renderLobby({ openFamousPractice: true });
+  assert.equal(pressed(html, 'Famous game practice'), 'true');
+  assert.equal(pressed(html, 'Play a game'), 'false');
+  assert.equal(html.match(/data-famous-practice=/g)?.length, FAMOUS_GAMES.length);
+  assert.match(html, /data-famous-practice="byrne-fischer-1956"(?:(?!<\/button>).)*Byrne vs Fischer(?:(?!<\/button>).)*9 moves to find/);
+  assert.doesNotMatch(html, /id="difficulty"/);
+  assert.doesNotMatch(plain, /data-famous-practice=/);
+});
+
+test('a famous game to watch shows every move and takes no moves from the player', () => {
+  const html = renderViewer('byrne-fischer-1956');
+  assert.match(html, /<h1[^>]*>Byrne vs Fischer, 1956/);
+  assert.match(html, /data-ply="1"[^>]*>Nf3<\/button>/);
+  assert.match(html, /data-ply="82"/);
+  assert.doesNotMatch(html, /data-ply="83"/);
+  assert.match(html, /aria-label="Play"/);
+  assert.match(html, /Key position/);
+  assert.match(html, /Discovered checks/);
+  assert.doesNotMatch(html, /Find Fischer’s move/);
+  assert.doesNotMatch(html, />Hint</);
+  assert.doesNotMatch(html, /moves to find|Move 1 of 9/);
+});
+
+test('a game known only from a diagram is watched from the diagram', () => {
+  const html = renderViewer('smothered-mate');
+  assert.match(html, /data-ply=/);
+  assert.doesNotMatch(html, /Find Timman’s move/);
 });
 
 test('a famous game opens at its key position without giving the next move away', () => {
@@ -55,9 +97,10 @@ test('a game known only from a diagram starts its move list at the diagram', () 
 
 test('famous game strings exist in all five languages', () => {
   const keys = ['gamesTab', 'gamesIntro', 'movesToFind', 'bestScore', 'progress', 'findMove', 'replying', 'wrongMove',
-    'hinted', 'complete', 'hint', 'showMove', 'restart', 'watchRest', 'watchGame', 'nextGame'].map((key) => `famous.${key}`);
+    'hinted', 'complete', 'hint', 'showMove', 'restart', 'watchRest', 'watchGame', 'nextGame', 'gameLength',
+    'playGame', 'practiceTab', 'practiceIntro', 'play', 'pause', 'fromStart', 'keyPosition'].map((key) => `famous.${key}`);
   for (const language of SUPPORTED_LANGUAGES) {
-    for (const key of [...keys, 'app.famousTitle', 'app.famousDescription']) {
+    for (const key of [...keys, 'app.famousTitle', 'app.famousDescription', 'app.famousWatchDescription']) {
       assert.notEqual(translate(language, key), key, `${language} is missing ${key}`);
       if (language !== 'en' && key !== 'app.famousTitle') {
         assert.notEqual(translate(language, key), translate('en', key), `${language} reuses the English ${key}`);
