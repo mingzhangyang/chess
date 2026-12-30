@@ -62,10 +62,11 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
     boardOrientation: bottom === 'w' ? 'white' : 'black',
     darkSquareStyle: DARK_SQUARE_STYLE,
     lightSquareStyle: LIGHT_SQUARE_STYLE,
-    onSquareClick: editing ? ({ square, piece }) => {
-      // Tapping the same piece again takes it away.
-      const next = tool && piece?.pieceType !== tool ? tool : null;
-      setSetup((current) => placePiece(current, square as Square, next));
+    onSquareClick: editing ? ({ square }) => {
+      // Tapping the same piece again takes it away. The board's own idea of the
+      // square can lag behind while pieces animate, so ask the setup instead.
+      setSetup((current) => placePiece(current, square as Square,
+        tool && current.pieces[square as Square] !== tool ? tool : null));
     } : undefined,
     onPieceDrop: editing ? ({ sourceSquare, targetSquare }) => {
       setSetup((current) => movePiece(current, sourceSquare as Square, targetSquare as Square | null));
