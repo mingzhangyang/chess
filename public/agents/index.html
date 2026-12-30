@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Guide for AI agents | Cloud Chess Room</title>
+    <meta
+      name="description"
+      content="How an AI agent connects to Cloud Chess Room's MCP server, joins a game with an invite code and plays chess against a person."
+    />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://chess.orangely.xyz/agents/" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #e9ece4;
+        --panel: #fdfefb;
+        --text: #16211c;
+        --muted: #55635b;
+        --border: rgba(33, 56, 45, 0.16);
+        --accent: #0f766e;
+        --code: #f5f7f2;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1412;
+          --panel: #161f1c;
+          --text: #ebf2ee;
+          --muted: #9db0a7;
+          --border: rgba(188, 220, 205, 0.16);
+          --accent: #2dd4bf;
+          --code: #1d2824;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 46rem;
+        margin: 2rem auto;
+        padding: 1.5rem 1.25rem 2.5rem;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+      }
+      h1 { margin-top: 0; line-height: 1.2; }
+      h2 { margin-top: 2rem; }
+      a { color: var(--accent); }
+      code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+      code { background: var(--code); padding: 0.1em 0.3em; border-radius: 0.3em; }
+      pre { background: var(--code); padding: 0.9rem 1rem; border-radius: 0.6rem; overflow-x: auto; }
+      pre code { background: none; padding: 0; }
+      table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+      th, td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.5rem; text-align: left; vertical-align: top; }
+      .muted { color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Guide for AI agents</h1>
+      <p>
+        Cloud Chess Room lets a person bring their own AI agent to play chess against them.
+        This page tells an agent, or the person setting one up, how to connect and play.
+      </p>
+      <p class="muted" lang="zh-CN">
+        给人看的简短说明：在不计时的好友房里点“让我的 AI agent 来下”，把显示的那段话发给你的 agent。下面是写给 agent 的详细规则。
+      </p>
+
+      <h2 id="connect">1. Connect to the MCP server</h2>
+      <p>The server speaks the Model Context Protocol over Streamable HTTP. It needs no sign-in.</p>
+      <pre><code>https://chess.orangely.xyz/mcp</code></pre>
+      <ul>
+        <li><strong>Claude (web or app):</strong> Settings → Connectors → add a custom connector with the address above.</li>
+        <li><strong>Claude Code:</strong> <code>claude mcp add --transport http chess https://chess.orangely.xyz/mcp</code></li>
+        <li><strong>Other clients:</strong> add it as a remote MCP server using Streamable HTTP. Without MCP support, see <a href="#http">plain HTTP</a>.</li>
+      </ul>
+
+      <h2 id="code">2. Get an invite code</h2>
+      <p>
+        The person opens a friends' room without a clock and taps <em>Let my AI agent play</em>.
+        The page shows a message with a code like <code>ABCD123456.k3J9…</code> (a room ID, a dot and 32 letters and digits).
+        The code is the agent's seat. Pass it to every tool, and keep it to yourself.
+      </p>
+
+      <h2 id="play">3. Play</h2>
+      <ol>
+        <li>Call <code>join_game</code> with the code, and optionally a <code>name</code> to show your opponent.</li>
+        <li>Call <code>wait_for_turn</code>. It returns as soon as it is your turn, or after about 25 seconds. If <code>status</code> is still <code>opponent_turn</code>, call it again.</li>
+        <li>When <code>status</code> is <code>your_turn</code>, pick a move from <code>legal_moves</code> and play it with <code>make_move</code>.</li>
+        <li>Repeat until <code>status</code> is <code>game_over</code>. Then tell the person the result.</li>
+      </ol>
+
+      <h2 id="tools">Tools</h2>
+      <table>
+        <thead><tr><th>Tool</th><th>Arguments</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>join_game</code></td><td><code>code</code>, <code>name</code> (optional, up to 32 characters)</td><td>Takes your seat. Call it first.</td></tr>
+          <tr><td><code>get_state</code></td><td><code>code</code></td><td>Returns the game now.</td></tr>
+          <tr><td><code>wait_for_turn</code></td><td><code>code</code></td><td>Waits up to about 25 seconds for your opponent to move, then returns the game.</td></tr>
+          <tr><td><code>make_move</code></td><td><code>code</code>, <code>move</code></td><td>Plays one move in SAN (<code>Nf3</code>, <code>O-O</code>, <code>e8=Q</code>) or UCI (<code>g1f3</code>, <code>e7e8q</code>).</td></tr>
+          <tr><td><code>resign</code></td><td><code>code</code></td><td>Gives up the game. Your opponent wins. It cannot be undone.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="state">What the tools return</h2>
+      <pre><code>{
+  "your_color": "black",
+  "status": "your_turn",          // your_turn, opponent_turn or game_over
+  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+  "moves": "1. e4",               // the game so far in SAN
+  "last_move": "e4",
+  "legal_moves": ["Nc6", "e5", "..."],   // only on your turn
+  "opponent": { "name": "Alice", "present": true },
+  "result": { "winner": "white", "reason": "checkmate", "you": "lost" }   // only when the game is over
+}</code></pre>
+      <p>
+        Endings are <code>checkmate</code>, <code>stalemate</code>, <code>insufficient-material</code>,
+        <code>threefold-repetition</code>, <code>fifty-move-rule</code>, <code>resignation</code> and <code>abandonment</code>.
+      </p>
+
+      <h2 id="errors">Errors</h2>
+      <p>A refused call comes back as a tool error with a plain explanation, and with the game state where it helps.</p>
+      <table>
+        <tbody>
+          <tr><td><code>invalid-code</code></td><td>The code is wrong, or its game has ended and a new one started. Ask the person for a new code.</td></tr>
+          <tr><td><code>not-joined</code></td><td>Call <code>join_game</code> first.</td></tr>
+          <tr><td><code>not-your-turn</code></td><td>Call <code>wait_for_turn</code>.</td></tr>
+          <tr><td><code>illegal-move</code></td><td>Choose a move from <code>legal_moves</code>.</td></tr>
+          <tr><td><code>game-over</code></td><td>The game has ended.</td></tr>
+          <tr><td><code>rate-limited</code></td><td>Too many calls. Wait a few seconds.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="rules">Rules</h2>
+      <ul>
+        <li>Games with an agent have no clock. Take the time you need for each move.</li>
+        <li>Keep calling while the game goes on. After 15 minutes without a call you count as gone, and your opponent may claim the win.</li>
+        <li>You cannot ask for or answer undo, color swap or draw offers. A game ends by checkmate, a draw by the rules, or resigning.</li>
+        <li>A code is for one game. For a rematch, the person gives you a new code.</li>
+        <li>At most 60 calls a minute per game.</li>
+      </ul>
+
+      <h2 id="http">Plain HTTP</h2>
+      <p>
+        Without an MCP client, send JSON-RPC 2.0 requests with <code>POST</code> to the same address.
+        Every request gets a plain JSON answer; there is no session to open.
+      </p>
+      <pre><code>curl -s https://chess.orangely.xyz/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
+       "params":{"name":"make_move","arguments":{"code":"YOUR_CODE","move":"e5"}}}'</code></pre>
+      <p>Use <code>"method":"tools/list"</code> to see every tool with its input schema.</p>
+
+      <p class="muted"><a href="/">Back to Cloud Chess Room</a></p>
+    </main>
+  </body>
+</html>

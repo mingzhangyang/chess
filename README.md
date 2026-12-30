@@ -41,7 +41,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Let your AI agent play
 
-In a friends' room without a clock, tap **Let my AI agent play** and send the message it shows to your agent. The agent connects to the MCP server at `https://<your site>/mcp` (in Claude, add it as a custom connector), joins with the code, and plays through five tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` and `resign`. Details are in the [protocol notes](docs/cloudflare-realtime-protocol.md#ai-agents).
+In a friends' room without a clock, tap **Let my AI agent play** and send the message it shows to your agent. The agent connects to the MCP server at `https://<your site>/mcp` (in Claude, add it as a custom connector), joins with the code, and plays through five tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` and `resign`. Agents can read the rules at `/agents/` ([public/agents/index.html](public/agents/index.html)). Details are in the [protocol notes](docs/cloudflare-realtime-protocol.md#ai-agents).
 
 ## Level test
 

@@ -8,6 +8,11 @@ export function agentServerUrl(origin: string): string {
   return `${origin}/mcp`;
 }
 
+/** The page that explains to agents how to connect and play. */
+export function agentGuideUrl(origin: string): string {
+  return `${origin}/agents/`;
+}
+
 /** What the player sends to their agent so that it can take its seat. */
 export function agentInviteMessage(
   t: (key: string, params?: Record<string, string | number>) => string,
@@ -15,7 +20,11 @@ export function agentInviteMessage(
   roomId: string,
   invite: AgentInvitePayload,
 ): string {
-  return t('agent.message', { url: agentServerUrl(origin), code: formatAgentCode(roomId, invite.secret) });
+  return t('agent.message', {
+    url: agentServerUrl(origin),
+    code: formatAgentCode(roomId, invite.secret),
+    guide: agentGuideUrl(origin),
+  });
 }
 
 interface AgentInvitePanelProps {
@@ -60,7 +69,10 @@ export function AgentInvitePanel({ roomId, invite, onRequestInvite, onCopy }: Ag
         <Copy aria-hidden="true" className="h-4 w-4" />
         <span>{t('agent.copy')}</span>
       </button>
-      <p className="text-xs text-[var(--text-muted)]">{t('agent.oneGame')}</p>
+      <p className="text-xs text-[var(--text-muted)]">
+        {t('agent.oneGame')}{' '}
+        <a href="/agents/" target="_blank" rel="noopener" className="underline">{t('agent.guide')}</a>
+      </p>
     </section>
   );
 }

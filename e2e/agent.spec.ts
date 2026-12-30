@@ -19,6 +19,7 @@ test('a player brings their own AI agent, which plays through the MCP server', a
   const code = /code ([A-Z0-9]{10}\.[A-Za-z0-9]{32})/.exec(message ?? '')?.[1];
   expect(message).toContain('/mcp');
   expect(code).toBeTruthy();
+  await expect(page.getByRole('link', { name: 'Guide for agents' })).toHaveAttribute('href', '/agents/');
 
   const tools = await request.post('/mcp', { data: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
   expect((await tools.json()).result.tools).toHaveLength(5);
@@ -35,4 +36,10 @@ test('a player brings their own AI agent, which plays through the MCP server', a
   expect(played.isError).toBeUndefined();
   await expectPiece(page, 'e5');
   await expect(page.getByRole('button', { name: 'Offer draw' })).toBeDisabled();
+});
+
+test('the guide for agents is served', async ({ page }) => {
+  await page.goto('/agents/');
+  await expect(page.getByRole('heading', { name: 'Guide for AI agents' })).toBeVisible();
+  await expect(page.getByText('https://chess.orangely.xyz/mcp').first()).toBeVisible();
 });

@@ -67,6 +67,7 @@ A seated player can bring their own AI agent (Claude, ChatGPT and others) to the
 - `wait_for_turn` holds the call up to 25 seconds and returns as soon as it is the agent's turn or the game is over.
 - An agent cannot answer undo, swap or draw requests, and its opponent cannot restart mid-game. After the game, restarting clears the seat: the next game needs a new invite.
 - 60 agent calls per room per minute; more get `rate-limited`.
+- The guide for agents is the static page `/agents/` (`public/agents/index.html`). The invite message and the MCP server's instructions link to it. Keep it in step with the tools and errors here.
 
 ## Connections and seats
 
