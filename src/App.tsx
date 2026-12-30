@@ -13,6 +13,7 @@ import { LANGUAGE_PATHS, OG_LANGUAGE_TAGS, normalizeLanguageTag } from './i18n/l
 const GameRoom = lazy(() => import('./components/GameRoom'));
 const SinglePlayerRoom = lazy(() => import('./components/SinglePlayerRoom'));
 const FamousGameRoom = lazy(() => import('./components/FamousGameRoom'));
+const FamousGameViewer = lazy(() => import('./components/FamousGameViewer'));
 const APP_THEME_STORAGE_KEY = 'app-theme';
 const INSTALL_BANNER_HANDLED_STORAGE_KEY = 'install-banner-handled';
 
@@ -60,11 +61,20 @@ export default function App() {
     setSinglePlayerMode(null);
   }, []);
   const [famousGame, setFamousGame] = useState<FamousGame | null>(null);
-  // The lobby reopens on the tab the player came from.
+  // Famous games are watched from their own tab and practiced from the vs-computer tab.
+  const [famousMode, setFamousMode] = useState<'watch' | 'practice'>('watch');
+  // The lobby reopens where the player came from.
   const [openFamousGames, setOpenFamousGames] = useState(false);
-  const playFamousGame = useCallback((game: FamousGame) => {
+  const [openFamousPractice, setOpenFamousPractice] = useState(false);
+  const openFamousGame = useCallback((game: FamousGame, mode: 'watch' | 'practice') => {
     setFamousGame(game);
-    setOpenFamousGames(true);
+    setFamousMode(mode);
+    setOpenFamousGames(mode === 'watch');
+    setOpenFamousPractice(mode === 'practice');
+  }, []);
+  const leaveLobbyTabs = useCallback(() => {
+    setOpenFamousGames(false);
+    setOpenFamousPractice(false);
   }, []);
   const [isDark, setIsDark] = useState(() => {
     if (typeof window === 'undefined') {
@@ -134,7 +144,7 @@ export default function App() {
     } else if (famousGame) {
       const name = getFamousPosition(famousGame.id)?.name[language] ?? '';
       title = t('app.famousTitle', { name });
-      description = t('app.famousDescription', { name });
+      description = t(famousMode === 'watch' ? 'app.famousWatchDescription' : 'app.famousDescription', { name });
     }
 
     document.title = title;
@@ -142,7 +152,7 @@ export default function App() {
     if (metaDescription) {
       metaDescription.content = description;
     }
-  }, [roomData, singlePlayerMode, famousGame, baseTitle, baseDescription, t, language]);
+  }, [roomData, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
 
   useEffect(() => {
     const canonicalHref = new URL(LANGUAGE_PATHS[language], window.location.origin).toString();
@@ -297,14 +307,16 @@ export default function App() {
             onJoinMultiplayer={enterRoom}
             invitedRoomId={invitedRoomId}
             onJoinSinglePlayer={(difficulty, start) => {
-              setOpenFamousGames(false);
+              leaveLobbyTabs();
               setSinglePlayerMode({ difficulty, savedGame: null, start });
             }}
-            onPlayFamousGame={playFamousGame}
+            onPlayFamousGame={(game) => openFamousGame(game, 'practice')}
+            onWatchFamousGame={(game) => openFamousGame(game, 'watch')}
             openFamousGames={openFamousGames}
+            openFamousPractice={openFamousPractice}
             savedGame={savedSinglePlayerGame}
             onResumeSinglePlayer={(savedGame) => {
-              setOpenFamousGames(false);
+              leaveLobbyTabs();
               setSinglePlayerMode({ difficulty: savedGame.difficulty, savedGame });
             }}
             onLanguageChange={handleLanguageChange}
@@ -339,12 +351,21 @@ export default function App() {
           </Suspense>
         ) : famousGame ? (
           <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingPracticeBoard')}</div>}>
-            <FamousGameRoom
-              key={famousGame.id}
-              game={famousGame}
-              onLeave={() => setFamousGame(null)}
-              onNext={() => setFamousGame(FAMOUS_GAMES[(FAMOUS_GAMES.indexOf(famousGame) + 1) % FAMOUS_GAMES.length])}
-            />
+            {famousMode === 'watch' ? (
+              <FamousGameViewer
+                key={famousGame.id}
+                game={famousGame}
+                onLeave={() => setFamousGame(null)}
+                onNext={() => setFamousGame(FAMOUS_GAMES[(FAMOUS_GAMES.indexOf(famousGame) + 1) % FAMOUS_GAMES.length])}
+              />
+            ) : (
+              <FamousGameRoom
+                key={famousGame.id}
+                game={famousGame}
+                onLeave={() => setFamousGame(null)}
+                onNext={() => setFamousGame(FAMOUS_GAMES[(FAMOUS_GAMES.indexOf(famousGame) + 1) % FAMOUS_GAMES.length])}
+              />
+            )}
           </Suspense>
         ) : null}
       </main>

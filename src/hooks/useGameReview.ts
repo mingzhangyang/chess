@@ -113,10 +113,12 @@ export function useGameReview(fens: readonly string[]) {
     return () => document.removeEventListener('keydown', handleKey);
   }, [end, go, index, live]);
 
+  // True while the moves play on by themselves to the end.
+  const replaying = active && selection?.replay === 'game';
   return useMemo(() => ({
-    active, frame, index, end, go, live, text,
+    active, frame, index, end, go, live, text, replaying,
     label: active ? `${text.review} · ${index}/${end}` : undefined,
-  }), [active, frame, index, end, go, live, text]);
+  }), [active, frame, index, end, go, live, text, replaying]);
 }
 
 export type GameReview = ReturnType<typeof useGameReview>;
