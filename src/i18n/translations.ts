@@ -62,7 +62,7 @@ const en = {
     cancel: 'Cancel',
   },
   famous: {
-    title: 'Famous positions & endgames',
+    title: 'Starting position',
     standardGame: 'Standard game',
     category: {
       endgame: 'Basic endgames',
@@ -92,7 +92,7 @@ const en = {
     nextGame: 'Next game',
     gameLength: '{count} moves',
     playGame: 'Play a game',
-    practiceTab: 'Famous game practice',
+    practiceTab: 'Guess the moves',
     play: 'Play',
     pause: 'Pause',
     fromStart: 'Back to the start',
@@ -387,7 +387,7 @@ const zh = {
     cancel: '取消',
   },
   famous: {
-    title: '名局与残局练习',
+    title: '起始局面',
     standardGame: '标准对局（完整棋盘）',
     category: {
       endgame: '基础残局',
@@ -398,7 +398,7 @@ const zh = {
     goalLabel: '目标',
     sourceLabel: '出处',
     resumeDetail: '{position} · {difficulty} · 第 {moveNumber} 回合',
-    gamesTab: '名局',
+    gamesTab: '名局欣赏',
     gamesIntro: '一步一步看名局是怎么走的，从第一步到最后一步。',
     practiceIntro: '走进一盘名局，找出当年的着法，再回看整盘棋。',
     movesToFind: '需找出 {count} 步',
@@ -417,7 +417,7 @@ const zh = {
     nextGame: '下一局',
     gameLength: '共 {count} 回合',
     playGame: '对局',
-    practiceTab: '名局练习',
+    practiceTab: '猜着法',
     play: '播放',
     pause: '暂停',
     fromStart: '回到开头',
@@ -711,7 +711,7 @@ const fr = {
     cancel: 'Annuler',
   },
   famous: {
-    title: 'Positions célèbres et finales',
+    title: 'Position de départ',
     standardGame: 'Partie standard',
     category: {
       endgame: 'Finales de base',
@@ -741,7 +741,7 @@ const fr = {
     nextGame: 'Partie suivante',
     gameLength: '{count} coups',
     playGame: 'Jouer une partie',
-    practiceTab: 'Exercice : parties célèbres',
+    practiceTab: 'Deviner les coups',
     play: 'Lire',
     pause: 'Mettre en pause',
     fromStart: 'Revenir au début',
@@ -1036,7 +1036,7 @@ const es = {
     cancel: 'Cancelar',
   },
   famous: {
-    title: 'Posiciones famosas y finales',
+    title: 'Posición inicial',
     standardGame: 'Partida estándar',
     category: {
       endgame: 'Finales básicos',
@@ -1066,7 +1066,7 @@ const es = {
     nextGame: 'Siguiente partida',
     gameLength: '{count} jugadas',
     playGame: 'Jugar una partida',
-    practiceTab: 'Práctica de partidas célebres',
+    practiceTab: 'Adivinar jugadas',
     play: 'Reproducir',
     pause: 'Pausar',
     fromStart: 'Volver al inicio',
@@ -1361,7 +1361,7 @@ const ja = {
     cancel: 'キャンセル',
   },
   famous: {
-    title: '名局・終盤の練習',
+    title: '開始局面',
     standardGame: '通常の対局',
     category: {
       endgame: '基本の終盤',
@@ -1372,7 +1372,7 @@ const ja = {
     goalLabel: '目標',
     sourceLabel: '出典',
     resumeDetail: '{position}・{difficulty}・{moveNumber}手目',
-    gamesTab: '名局',
+    gamesTab: '名局鑑賞',
     gamesIntro: '名局を最初の一手から最後の一手まで、一手ずつ見られます。',
     practiceIntro: '名局の中に入り、実際に指された手を見つけてから、対局全体を振り返りましょう。',
     movesToFind: '見つける手：{count}手',
@@ -1391,7 +1391,7 @@ const ja = {
     nextGame: '次の対局',
     gameLength: '全{count}手',
     playGame: '対局',
-    practiceTab: '名局練習',
+    practiceTab: '次の一手',
     play: '再生',
     pause: '一時停止',
     fromStart: '最初に戻る',

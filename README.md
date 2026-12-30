@@ -40,7 +40,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 ## Famous games
 
 - The **Famous Games** tab in the lobby lists the games with their length. A game opens at the first move and only plays back: Play/Pause, step forward and back, **Key position**, **Back to the start** and **Next game**. The board takes no moves.
-- To play a famous game yourself, open the **vs Computer** tab and choose **Famous game practice** instead of **Play a game**. Each game opens at its key position, and the moves before it can be reviewed.
+- To play a famous game yourself, open the **vs Computer** tab and choose **Guess the moves** instead of **Play a game**. Each game opens at its key position, and the moves before it can be reviewed.
 - In practice, play the moves of the winning side. The recorded replies follow by themselves. A different legal move is turned down and costs the first-try point. The first hint marks the piece and the second plays the move.
 - Afterwards the room shows the idea behind the combination and can replay the game from the start. In long games only the decisive part is guessed and the rest can be watched.
 - The browser remembers finished games and the best score.
