@@ -125,7 +125,8 @@ test('single-player mobile controls use the quick action bar and existing drawer
   const source = readFileSync(singlePlayerPath, 'utf8');
   assert.match(source, /<MobileQuickActionBar/);
   assert.match(source, /onClick: undoMove/);
-  assert.match(source, /onClick: confirmResetGame/);
+  assert.match(source, /buttonRef: quickFocusRef/);
+  assert.match(source, /onClick=\{confirmResetGame\}/);
   assert.match(source, /buttonRef: controlsToggleButtonRef/);
   assert.doesNotMatch(source, /fixed bottom-4 right-4 z-50/);
   assert.match(source, /fixed inset-x-0 bottom-0 z-40[^"]*max-h-\[78dvh\][^"]*overflow-y-auto[^"]*rounded-t-3xl[^"]*md:static/);

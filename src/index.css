@@ -444,3 +444,14 @@ body {
   .portrait-app-content > .h-dvh > section [role="log"] { flex: none; }
   .portrait-app-content > .h-dvh > p { max-height: 50dvh; overflow-y: auto; }
 }
+
+/* Subordinate settings to game actions without shrinking the touch targets. */
+.room-tools .action-tile {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.room-tools .action-tile:hover, .room-tools .action-tile:focus-visible {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}

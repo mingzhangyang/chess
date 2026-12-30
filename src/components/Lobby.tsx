@@ -123,7 +123,8 @@ export default function Lobby({
   const [difficulty, setDifficulty] = useState('easy');
   const [positionId, setPositionId] = useState(openCustomPosition && customPosition ? 'custom' : '');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(() => (openCustomPosition && customPosition ? sideToMove(customPosition) : 'w'));
-  const [formError, setFormError] = useState<string | null>(null);
+  const [validateLength, setValidateLength] = useState(false);
+  const roomIdError = /[^A-Z0-9_-]/i.test(roomId) || (validateLength && !isValidRoomId(roomId));
   const { palette } = useBoardAppearance();
   const hasShowcase = useMediaQuery('(min-width: 1024px)');
   // The famous game under the pointer or focus, drawn large beside the list.
@@ -135,11 +136,11 @@ export default function Lobby({
     const normalizedRoomId = roomId.trim().toUpperCase();
 
     if (isJoining && !isValidRoomId(normalizedRoomId)) {
-      setFormError(t('lobby.invalidRoomId'));
+      setValidateLength(true);
       return;
     }
 
-    setFormError(null);
+    setValidateLength(false);
     storePlayerName(normalizedName);
     if (isJoining) {
       onJoinMultiplayer(normalizedRoomId, normalizedName);
@@ -151,7 +152,7 @@ export default function Lobby({
   const toggleJoining = () => {
     setIsJoining(!isJoining);
     setRoomId('');
-    setFormError(null);
+    setValidateLength(false);
   };
 
   const findOpponent = () => {
@@ -209,11 +210,11 @@ export default function Lobby({
               alt={t('lobby.logoAlt')}
               width={48}
               height={48}
-              className="h-10 w-10 shrink-0 rounded-xl sm:h-12 sm:w-12"
+              className="lobby-logo shrink-0 rounded-xl"
             />
-            <h1 className="title-serif text-2xl font-bold leading-tight sm:text-4xl">{t('lobby.title')}</h1>
+            <h1 className="lobby-title title-serif font-bold leading-tight">{t('lobby.title')}</h1>
           </div>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)] sm:mt-3 sm:text-base">
+          <p className="lobby-subtitle mt-2 text-sm leading-relaxed text-[var(--text-muted)] sm:mt-3 sm:text-base">
             {t('lobby.subtitle')}
           </p>
         </header>
@@ -246,7 +247,7 @@ export default function Lobby({
             onCreateRoom={() => onJoinMultiplayer(createRoomId(), search.userName, parseTimeControl(search.timeControl))}
           />
         ) : mode === 'multi' ? (
-          <form ref={formRef} onSubmit={handleJoinMulti} className="enter-fade enter-delay-2 space-y-4 sm:space-y-5">
+          <form ref={formRef} onSubmit={handleJoinMulti} className="online-form enter-fade enter-delay-2">
             {isJoining && invitedRoomId && roomId === invitedRoomId && (
               <p role="status" className="rounded-xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {t('lobby.invited', { roomId: invitedRoomId })}
@@ -290,24 +291,24 @@ export default function Lobby({
                     spellCheck={false}
                     value={roomId}
                     onChange={(e) => {
-                      const nextRoomId = e.target.value.toUpperCase();
-                      setRoomId(nextRoomId);
-                      setFormError(nextRoomId && !isValidRoomId(nextRoomId) ? t('lobby.invalidRoomId') : null);
+                      setRoomId(e.target.value.toUpperCase());
+                      setValidateLength(false);
                     }}
+                    onBlur={() => setValidateLength(!!roomId)}
+                    onInvalid={() => setValidateLength(true)}
                     className="input-control w-full rounded-xl px-4 py-3 uppercase transition-colors"
-                    aria-invalid={!!formError}
-                    aria-describedby={formError ? 'room-id-error' : undefined}
+                    aria-invalid={roomIdError}
+                    aria-describedby="room-id-help"
                   />
-                  {formError && (
-                    <p id="room-id-error" role="alert" className="mt-2 text-sm text-[var(--danger)]">
-                      {formError}
-                    </p>
-                  )}
+                  <p id="room-id-help" role={roomIdError ? 'alert' : undefined}
+                    className={`mt-2 text-sm ${roomIdError ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>
+                    {t('lobby.invalidRoomId')}
+                  </p>
                 </div>
 
                 <button
                   type="submit"
-                  disabled={!!formError}
+                  disabled={roomIdError}
                   className="button-accent flex w-full min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Play className="w-5 h-5" />
@@ -392,12 +393,24 @@ export default function Lobby({
             />
           </div>
         ) : (
-          <form onSubmit={handleJoinSingle} className="enter-fade enter-delay-2 space-y-4 sm:space-y-6">
+          <form onSubmit={handleJoinSingle} className="computer-form enter-fade enter-delay-2">
             {singleModeSwitch}
             <div>
-              <label htmlFor="famous-position" className="field-label">
-                {t('famous.title')}
-              </label>
+              <div className="position-header">
+                <label htmlFor="famous-position" className="field-label">
+                  {t('famous.title')}
+                </label>
+                {onSetUpPosition && (
+                  <button
+                    type="button"
+                    onClick={() => onSetUpPosition(selectedCustom)}
+                    className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
+                  >
+                    <LayoutGrid aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    {t(selectedCustom ? 'setup.edit' : 'setup.setUp')}
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <select
                   id="famous-position"
@@ -437,16 +450,6 @@ export default function Lobby({
                     {t('common.sideToMove', { side: t(sideToMove(selectedCustom) === 'w' ? 'common.white' : 'common.black') })}
                   </p>
                 </div>
-              )}
-              {onSetUpPosition && (
-                <button
-                  type="button"
-                  onClick={() => onSetUpPosition(selectedCustom)}
-                  className="mt-2 flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
-                >
-                  <LayoutGrid aria-hidden="true" className="h-4 w-4" />
-                  {t(selectedCustom ? 'setup.edit' : 'setup.setUp')}
-                </button>
               )}
             </div>
 

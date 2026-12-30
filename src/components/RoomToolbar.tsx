@@ -19,7 +19,7 @@ export function RoomToolbar({ focusRef, onFocus, isSoundEnabled, onToggleSound, 
   const SoundIcon = isSoundEnabled ? Volume2 : VolumeX;
   const ThemeIcon = isDark ? Sun : Moon;
   return (
-    <div className="grid w-full grid-cols-3 gap-2">
+    <div className="room-tools grid w-full grid-cols-3 gap-2">
       <FocusButton entryRef={focusRef} onClick={onFocus} />
       <button type="button" onClick={onToggleSound} className="button-neutral action-tile" title={soundLabel} aria-label={soundLabel}>
         <SoundIcon aria-hidden="true" size={16} />

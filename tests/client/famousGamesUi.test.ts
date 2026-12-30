@@ -24,7 +24,7 @@ const renderRoom = (id: string) => render(createElement(FamousGameRoom, {
   game: getFamousGame(id)!, onLeave: noop, onNext: noop,
 }));
 const renderViewer = (id: string) => render(createElement(FamousGameViewer, {
-  game: getFamousGame(id)!, onLeave: noop, onNext: noop,
+  game: getFamousGame(id)!, onLeave: noop, onNext: noop, onPractice: noop,
 }));
 const pressed = (html: string, label: string) => html.match(/<button\b(?:(?!<\/button>).)*<\/button>/g)
   ?.find((tag) => tag.endsWith(`${label}</button>`))?.match(/aria-pressed="(true|false)"/)?.[1];
@@ -70,7 +70,8 @@ test('famous game practice is chosen in the vs-computer tab', () => {
 
 test('a famous game to watch shows every move and takes no moves from the player', () => {
   const html = renderViewer('byrne-fischer-1956');
-  assert.match(html, /<h1[^>]*>Byrne vs Fischer, 1956/);
+  assert.match(html, /<h1[^>]*><span[^>]*>Byrne vs Fischer, 1956/);
+  assert.match(html, /Guess the moves<\/button>/);
   assert.match(html, /data-ply="1"[^>]*>Nf3<\/button>/);
   assert.match(html, /data-ply="82"/);
   assert.doesNotMatch(html, /data-ply="83"/);

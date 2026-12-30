@@ -6,7 +6,7 @@ async function openPractice(page: Page) {
   await page.getByRole('button', { name: 'Guess the moves' }).click();
 }
 
-test('a famous game is only watched from the famous games tab', async ({ page }) => {
+test('a famous game opens for watching from the famous games tab', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Famous Games' }).click();
   await expect(page.getByRole('button', { name: /Opera Game/ })).toContainText('17 moves');
