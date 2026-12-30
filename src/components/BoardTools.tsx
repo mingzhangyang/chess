@@ -1,7 +1,8 @@
 import React, { createContext, useEffect, useRef, useState } from 'react';
-import { ArrowDownUp, Check, Ellipsis, Eraser, Expand, Pencil, Shrink } from 'lucide-react';
+import { ArrowDownUp, Check, Ellipsis, Eraser, Expand, Pencil, Share2, Shrink } from 'lucide-react';
 import type { Color } from 'chess.js';
 import { useI18n } from '../i18n/I18nContext';
+import { sharePosition, type ShareResult } from '../utils/sharePosition';
 
 const labels = {
   en: ['Board tools', 'Flip board', 'Full screen', 'Exit full screen', 'Annotate', 'Finish drawing', 'Clear annotations', 'Tap to circle, drag to draw an arrow.'],
@@ -30,10 +31,17 @@ interface ToolsProps {
   clear: () => void;
   expanded: boolean;
   setExpanded: (expanded: boolean) => void;
+  /** The position on the board, offered as a link. */
+  fen: string;
 }
 
-export function BoardTools({ stage, flipped, flip, drawing, setDrawing, clear, expanded, setExpanded }: ToolsProps) {
-  const { language } = useI18n();
+const SHARE_MESSAGES: Partial<Record<ShareResult, string>> = {
+  shared: 'setup.shared', copied: 'setup.copied', failed: 'setup.copyFailed',
+};
+
+export function BoardTools({ stage, flipped, flip, drawing, setDrawing, clear, expanded, setExpanded, fen }: ToolsProps) {
+  const { language, t } = useI18n();
+  const [shareStatus, setShareStatus] = useState<{ message: string; url?: string } | null>(null);
   const [tools, flipLabel, full, exit, draw, done, erase, hint] = labels[language];
   const menu = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -57,6 +65,19 @@ export function BoardTools({ stage, flipped, flip, drawing, setDrawing, clear, e
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, [setExpanded]);
+
+  // The link of the position shown, including one being reviewed.
+  const share = async () => {
+    close();
+    const { result, url } = await sharePosition(fen, t('setup.title'));
+    const message = SHARE_MESSAGES[result];
+    setShareStatus(message ? { message: t(message), url: result === 'failed' ? url : undefined } : null);
+  };
+  useEffect(() => {
+    if (!shareStatus || shareStatus.url) return;
+    const timer = window.setTimeout(() => setShareStatus(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [shareStatus]);
 
   useEffect(() => {
     if (!open && !expanded && !drawing) return;
@@ -91,9 +112,23 @@ export function BoardTools({ stage, flipped, flip, drawing, setDrawing, clear, e
             <Pencil size={16} />{drawing ? done : draw}
           </button>
           <button type="button" onClick={() => { clear(); close(); }}><Eraser size={16} />{erase}</button>
+          <button type="button" onClick={() => { void share(); }}><Share2 size={16} />{t('setup.sharePosition')}</button>
           <p>{hint}</p>
         </div>
       </details>
+      <div role="status" className="board-tools-status">
+        {shareStatus && (
+          <span className="surface-panel-strong">
+            {shareStatus.message}
+            {shareStatus.url && (
+              <>
+                <input readOnly value={shareStatus.url} aria-label={t('setup.shareLink')} onFocus={(event) => event.currentTarget.select()} />
+                <button type="button" onClick={() => setShareStatus(null)}>{t('common.close')}</button>
+              </>
+            )}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

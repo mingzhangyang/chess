@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, Cpu, History, Moon, Play, Sun, UserSearch, Users } from 'lucide-react';
+import { BookOpen, ChevronDown, Cpu, History, LayoutGrid, Moon, Play, Sun, UserSearch, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
 import { TIME_CONTROLS, type MatchFoundPayload, type TimeControl } from '../../shared/realtimeProtocol';
@@ -26,11 +26,15 @@ import {
 // Only wide screens have room for the board, so phones never load it.
 const LobbyShowcase = lazy(() => import('./LobbyShowcase'));
 
-/** A famous position to practice from, and the side the player takes. */
+/** A famous position, or one the player set up, to play from, and the side the player takes. */
 export interface SinglePlayerStart {
-  position: FamousPosition;
+  position?: FamousPosition;
+  /** A position the player set up or opened from a link, when there is no famous one. */
+  fen?: string;
   playerColor: 'w' | 'b';
 }
+
+const sideToMove = (fen: string): 'w' | 'b' => (fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
 /** A player looking for a random opponent. */
 export interface OpponentSearchRequest {
@@ -62,6 +66,12 @@ interface LobbyProps {
   ratingTestPanel?: React.ReactNode;
   /** Open on the level test, for example after leaving one of its games. */
   openRatingTest?: boolean;
+  /** A position the player set up, offered as a starting position. */
+  customPosition?: string | null;
+  /** Open on the vs-computer tab, with that position chosen if there is one. */
+  openCustomPosition?: boolean;
+  /** Open the page for setting up a position, starting from `fen` or the standard position. */
+  onSetUpPosition?: (fen: string | null) => void;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
@@ -83,6 +93,9 @@ export default function Lobby({
   openFamousPractice = false,
   ratingTestPanel,
   openRatingTest = false,
+  customPosition = null,
+  openCustomPosition = false,
+  onSetUpPosition,
   onLanguageChange,
   hasInstallBanner = false,
   savedGame = null,
@@ -94,7 +107,7 @@ export default function Lobby({
   // Open on the vs-computer tab when there is a game to continue.
   const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
     if (openFamousGames) return 'famous';
-    if (openFamousPractice || openRatingTest) return 'single';
+    if (openFamousPractice || openRatingTest || openCustomPosition) return 'single';
     return savedGame && !invitedRoomId && !search ? 'single' : 'multi';
   });
   // The vs-computer tab plays a game, tests the player's level, or practices finding the moves of a famous game.
@@ -108,8 +121,8 @@ export default function Lobby({
   const formRef = useRef<HTMLFormElement>(null);
   const [timeControl, setTimeControl] = useState(search?.timeControl ?? '');
   const [difficulty, setDifficulty] = useState('easy');
-  const [positionId, setPositionId] = useState('');
-  const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
+  const [positionId, setPositionId] = useState(openCustomPosition && customPosition ? 'custom' : '');
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>(() => (openCustomPosition && customPosition ? sideToMove(customPosition) : 'w'));
   const [formError, setFormError] = useState<string | null>(null);
   const { palette } = useBoardAppearance();
   const hasShowcase = useMediaQuery('(min-width: 1024px)');
@@ -150,6 +163,7 @@ export default function Lobby({
   };
 
   const selectedPosition = getFamousPosition(positionId);
+  const selectedCustom = positionId === 'custom' ? customPosition : null;
   const savedPosition = savedGame ? getFamousPosition(savedGame.positionId) : undefined;
 
   const handlePositionChange = (id: string) => {
@@ -157,11 +171,13 @@ export default function Lobby({
     const position = getFamousPosition(id);
     // Default to the side the position is set up for; the player may switch.
     if (position) setPlayerColor(position.playerColor);
+    else if (id === 'custom' && customPosition) setPlayerColor(sideToMove(customPosition));
   };
 
   const handleJoinSingle = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinSinglePlayer(difficulty, selectedPosition ? { position: selectedPosition, playerColor } : undefined);
+    onJoinSinglePlayer(difficulty, selectedPosition ? { position: selectedPosition, playerColor }
+      : selectedCustom ? { fen: selectedCustom, playerColor } : undefined);
   };
 
   const listsFamousGames = mode === 'famous' || (mode === 'single' && singleMode === 'practice');
@@ -390,6 +406,7 @@ export default function Lobby({
                   className="input-control w-full appearance-none rounded-xl py-3 pl-4 pr-12 transition-colors"
                 >
                   <option value="">{t('famous.standardGame')}</option>
+                  {customPosition && <option value="custom">{t('setup.custom')}</option>}
                   {FAMOUS_POSITION_CATEGORIES.map((category) => (
                     <optgroup key={category} label={t(`famous.category.${category}`)}>
                       {FAMOUS_POSITIONS.filter((position) => position.category === category).map((position) => (
@@ -413,9 +430,27 @@ export default function Lobby({
                   </p>
                 </div>
               )}
+              {selectedCustom && (
+                <div className="mt-3 flex items-center gap-3" data-board-theme={palette}>
+                  <MiniBoard fen={selectedCustom} bottom={playerColor} className="size-28" />
+                  <p className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--text-muted)]">
+                    {t('common.sideToMove', { side: t(sideToMove(selectedCustom) === 'w' ? 'common.white' : 'common.black') })}
+                  </p>
+                </div>
+              )}
+              {onSetUpPosition && (
+                <button
+                  type="button"
+                  onClick={() => onSetUpPosition(selectedCustom)}
+                  className="mt-2 flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
+                >
+                  <LayoutGrid aria-hidden="true" className="h-4 w-4" />
+                  {t(selectedCustom ? 'setup.edit' : 'setup.setUp')}
+                </button>
+              )}
             </div>
 
-            {selectedPosition && (
+            {(selectedPosition || selectedCustom) && (
               <div role="group" aria-labelledby="famous-play-as">
                 <span id="famous-play-as" className="field-label">
                   {t('famous.playAs')}

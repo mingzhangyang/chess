@@ -127,7 +127,7 @@ export function BoardStage({
           {player(bottom === 'w' ? 'b' : 'w')}
           <BoardTools stage={stage} flipped={flipped} flip={() => setFlipped(value => !value)}
             drawing={drawing} setDrawing={setDrawing} expanded={expanded} setExpanded={setExpanded}
-            clear={() => setCleared(value => value + 1)} />
+            clear={() => setCleared(value => value + 1)} fen={fen} />
           <div className="chess-board-frame h-full w-full overflow-hidden rounded-xl p-[3px]">
             <div className="h-full w-full overflow-hidden rounded-lg">
               <BoardViewContext.Provider value={view}>{children}</BoardViewContext.Provider>
