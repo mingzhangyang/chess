@@ -28,12 +28,16 @@ export interface AgentRoomResponse {
 
 export type RoomCaller = (roomId: string, request: AgentRoomRequest) => Promise<AgentRoomResponse>;
 
-const INSTRUCTIONS = [
-  'This server lets you play a game of chess in a room on the chess site, against a person or another agent.',
-  'The person who invited you gives you a code. Pass it to every tool.',
-  'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
-  'Stop when a tool reports that the game is over. Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
-].join(' ');
+/** `origin` is the site's own, so the guide link always points back to it. */
+function instructions(origin: string): string {
+  return [
+    'This server lets you play a game of chess in a room on the chess site, against a person or another agent.',
+    'The person who invited you gives you a code. Pass it to every tool.',
+    'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
+    'Stop when a tool reports that the game is over. Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
+    `The full guide for agents is at ${origin}/agents/.`,
+  ].join(' ');
+}
 
 const CODE_PROPERTY = {
   type: 'string',
@@ -169,7 +173,7 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
   return toolResult(JSON.stringify(state, null, 2), state);
 }
 
-async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller): Promise<JsonRpcResponse | null> {
+async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller, origin: string): Promise<JsonRpcResponse | null> {
   const { id, method, params = {} } = message;
   const isNotification = id === undefined;
 
@@ -183,7 +187,7 @@ async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller): Promise
           protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: 'chess', title: 'Chess', version: SERVER_VERSION },
-          instructions: INSTRUCTIONS,
+          instructions: instructions(origin),
         },
       };
     }
@@ -242,7 +246,7 @@ export async function handleMcpRequest(request: Request, callRoom: RoomCaller): 
       responses.push(rpcError(null, -32600, 'Invalid request'));
       continue;
     }
-    const response = await handleRpc(message, callRoom);
+    const response = await handleRpc(message, callRoom, new URL(request.url).origin);
     if (response) {
       responses.push(response);
     }

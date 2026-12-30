@@ -37,6 +37,7 @@ test('initialize answers with the tools capability and agreed protocol version',
   assert.equal(body.result.protocolVersion, '2025-06-18');
   assert.deepEqual(body.result.capabilities, { tools: {} });
   assert.match(body.result.instructions, /join_game/);
+  assert.match(body.result.instructions, /https:\/\/chess\.test\/agents\//);
 
   const unknown = await rpc({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } });
   assert.equal(unknown.body.result.protocolVersion, '2025-06-18');
