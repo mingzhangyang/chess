@@ -25,6 +25,7 @@ import { resolveHardCandidateCap } from '../utils/chess-ai/chessAITuning';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 import { useGameReview } from '../hooks/useGameReview';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import type { AiTuning, AiStyle } from '../utils/chessAI';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -519,6 +520,8 @@ export default function SinglePlayerRoom({
     ? describeGameEnd({ winner: playerColor === 'w' ? 'b' : 'w', reason: 'resignation' }, playerColor)
     : describeGameResult(game, playerColor)), [game, playerColor, resigned]);
   const isGameFinished = gameResult !== null;
+  // Keep the screen on while the game is still being played.
+  useScreenWakeLock(!isGameFinished);
   const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
 
   const gameStatus = useMemo(() => {

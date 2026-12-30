@@ -6,6 +6,7 @@ import type { FamousGame } from '../data/famousGames';
 import { getFamousPosition } from '../data/famousPositions';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { useGameReview } from '../hooks/useGameReview';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
 import { useI18n } from '../i18n/I18nContext';
 import { capturesFromMoves } from '../utils/boardPlayers';
@@ -67,6 +68,8 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
   );
   const board = useMemo(() => new Chess(positions.at(-1)), [positions]);
   const review = useGameReview(positions);
+  // On while guessing, and while the whole game plays on by itself.
+  useScreenWakeLock(!complete || review.replaying);
   const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(positions[0]);
   const history = useMemo(() => moves.map((move) => move.san), [moves]);
   const captures = useMemo(() => capturesFromMoves(moves), [moves]);
