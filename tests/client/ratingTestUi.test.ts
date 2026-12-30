@@ -8,6 +8,7 @@ import SinglePlayerRoom from '../../src/components/SinglePlayerRoom';
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n/language';
 import { TRANSLATIONS, translate } from '../../src/i18n/translations';
+import { RATED_OPPONENTS } from '../../src/utils/ratedOpponents';
 import { playRatedGame, startRatingTest, type RatedGame, type RatingTest } from '../../src/utils/ratingTest';
 
 const noop = () => undefined;
@@ -63,8 +64,8 @@ test('after six games the panel shows the range and what it is not', () => {
 test('the progress line covers every kind of result', () => {
   assert.equal(formatRatingProgress(withResults([1]), t), 'Games finished: 1 of 6');
   assert.match(formatRatingProgress(withResults([1, 0, 1, 0, 1, 0]), t), /^Your level: 1300–1700 \(80% likely after 6 games\)$/);
-  assert.match(formatRatingProgress(withResults([0, 0, 0, 0, 0, 0], 600), t), /^Your level: Below \d+ /);
-  assert.match(formatRatingProgress(withResults([1, 1, 1, 1, 1, 1], 2250), t), /^Your level: Above \d+ /);
+  assert.match(formatRatingProgress(withResults([0, 0, 0, 0, 0, 0], RATED_OPPONENTS[0].rating), t), /^Your level: Below \d+ /);
+  assert.match(formatRatingProgress(withResults([1, 1, 1, 1, 1, 1], RATED_OPPONENTS.at(-1)!.rating), t), /^Your level: Above \d+ /);
 });
 
 test('a rated room has no take-backs, restarts, color swaps or engine settings', () => {

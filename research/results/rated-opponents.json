@@ -28,5 +28,8 @@
   {"stockfishSearch": "200,000 nodes (the app)", "a": "1350:0.83", "b": "ts:1:0.5", "games": 160, "wins": 9, "draws": 8, "losses": 143, "score": 0.081, "ratingDifference": -421, "interval95": [-541, -346], "averagePlies": 110},
   {"stockfishSearch": "200,000 nodes (the app)", "a": "1350:1", "b": "ts:1:0.5", "games": 160, "wins": 1, "draws": 7, "losses": 152, "score": 0.028, "ratingDifference": -615, "interval95": [-831, -519], "averagePlies": 104},
   {"stockfishSearch": "200,000 nodes (the app)", "a": "1650:0", "b": "ts:20", "games": 100, "wins": 84, "draws": 0, "losses": 16, "score": 0.84, "ratingDifference": 288, "interval95": [208, 406], "averagePlies": 93},
-  {"stockfishSearch": "200,000 nodes (the app)", "a": "1950:0", "b": "ts:20", "games": 100, "wins": 100, "draws": 0, "losses": 0, "score": 1, "ratingDifference": 1600, "interval95": [1600, 1600], "averagePlies": 72}
+  {"stockfishSearch": "200,000 nodes (the app)", "a": "1950:0", "b": "ts:20", "games": 100, "wins": 100, "draws": 0, "losses": 0, "score": 1, "ratingDifference": 1600, "interval95": [1600, 1600], "averagePlies": 72},
+  {"stockfishSearch": "200,000 nodes (the app)", "a": "1950:0", "b": "ts:200", "games": 80, "wins": 51, "draws": 3, "losses": 26, "score": 0.656, "ratingDifference": 112, "interval95": [38, 198], "averagePlies": 119},
+  {"stockfishSearch": "200,000 nodes (the app)", "a": "2250:0", "b": "ts:200", "games": 80, "wins": 76, "draws": 4, "losses": 0, "score": 0.975, "ratingDifference": 636, "interval95": [516, 1180], "averagePlies": 109},
+  {"stockfishSearch": "200,000 nodes (the app)", "a": "1650:0", "b": "ts:200", "games": 80, "wins": 12, "draws": 5, "losses": 63, "score": 0.181, "ratingDifference": -262, "interval95": [-379, -181], "averagePlies": 103}
 ]

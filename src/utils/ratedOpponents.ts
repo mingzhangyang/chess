@@ -24,8 +24,8 @@ const weakened = (rating: number, easyMoveShare: number): RatedOpponent =>
 
 /**
  * Steps of 150. The shares are measured, not guessed: see
- * research/rated-opponents.md. Higher levels would need more search than
- * STOCKFISH_ELO_NODES allows.
+ * research/rated-opponents.md. The list ends at 1950 because Stockfish is
+ * clearly stronger than its `UCI_Elo` says at 2250.
  */
 export const RATED_OPPONENTS: readonly RatedOpponent[] = [
   weakened(300, 0.93),
@@ -35,7 +35,7 @@ export const RATED_OPPONENTS: readonly RatedOpponent[] = [
   weakened(900, 0.35),
   weakened(1050, 0.23),
   weakened(1200, 0.11),
-  ...[1350, 1500, 1650, 1800, 1950, 2100, 2250].map(stockfish),
+  ...[1350, 1500, 1650, 1800, 1950].map(stockfish),
 ];
 
 export const getRatedOpponent = (rating: unknown): RatedOpponent | undefined =>
