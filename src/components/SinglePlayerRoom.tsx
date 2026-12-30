@@ -277,7 +277,6 @@ export default function SinglePlayerRoom({
   const {
     isThinking,
     aiComputeError,
-    clearAiError,
     cancelComputerMove,
     retryComputerMove,
   } = useSinglePlayerAi({
@@ -325,7 +324,8 @@ export default function SinglePlayerRoom({
       }
 
       applyGameState(prepared.game, prepared.move);
-      clearAiError();
+      // The engine may have failed while it was the player's turn.
+      if (aiComputeError) retryComputerMove();
       setMoveFrom(null);
       setPendingPromotion(null);
       playMoveSound(getMoveSoundKind(prepared.game, prepared.move));
@@ -335,7 +335,7 @@ export default function SinglePlayerRoom({
       triggerInvalidMove(targetSquare);
       return false;
     }
-  }, [applyGameState, clearAiError, game, triggerInvalidMove]);
+  }, [aiComputeError, applyGameState, game, retryComputerMove, triggerInvalidMove]);
 
   const onSquareClick = useCallback(({ square }: { square: string }) => {
     if (game.turn() !== playerColor) return;
@@ -490,7 +490,9 @@ export default function SinglePlayerRoom({
     previousFen: moves.at(-1)?.before,
     epoch: premoveEpoch,
     thinking: isThinking,
-    blocked: isGameFinished || !!pendingPromotion || resetRequested || review.active || !!aiComputeError,
+    // Without an engine no reply will come to premove against, but the player can still move.
+    blocked: isGameFinished || !!pendingPromotion || resetRequested || review.active
+      || (aiComputeError && game.turn() !== playerColor),
     styles: currentSquareStyles,
     onSquareClick,
     onDrop,
@@ -783,18 +785,6 @@ export default function SinglePlayerRoom({
               {gameStatus}
             </span>
           </div>
-          {aiComputeError && (
-            <div role="alert" className="flex w-full items-center justify-between gap-3 rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm">
-              <span>{t('single.computerUnavailable')}</span>
-              <button
-                type="button"
-                onClick={retryComputerMove}
-                className="button-neutral shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-              >
-                {t('single.retryComputer')}
-              </button>
-            </div>
-          )}
           <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
             <div className="min-w-0 [overflow-wrap:anywhere] py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
               {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
@@ -849,7 +839,7 @@ export default function SinglePlayerRoom({
       </div>
 
       <MobileTurnStatus
-        announceOnly={!aiComputeError && !isGameFinished}
+        announceOnly={!isGameFinished}
         status={gameStatus}
         color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
@@ -868,6 +858,15 @@ export default function SinglePlayerRoom({
         <BoardStage
           reviewLabel={review.label}
           reviewControls={review.end > 0 ? <ReviewControls review={review} /> : null}
+          exitReview={isGameFinished ? undefined : review.live}
+          notice={aiComputeError && (
+            <p role="alert" className="board-notice">
+              <span>{t('single.computerUnavailable')}</span>
+              <button type="button" onClick={retryComputerMove} className="button-neutral">
+                {t('single.retryComputer')}
+              </button>
+            </p>
+          )}
           fen={displayedFen}
           bottom={playerColor}
           names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}

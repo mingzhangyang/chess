@@ -17,6 +17,10 @@ export interface BoardPlayers {
   clocks?: Record<Color, React.ReactNode>;
   reviewLabel?: string;
   reviewControls?: React.ReactNode;
+  /** Lets a touch of the board leave the review; omit it when no move can be played. */
+  exitReview?: () => void;
+  /** Why the game is held up. Stays visible in focus mode and full screen. */
+  notice?: React.ReactNode;
 }
 
 interface BoardStageProps extends BoardPlayers {
@@ -52,7 +56,7 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
 }
 
 export function BoardStage({
-  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, children, reviewLabel, reviewControls,
+  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, children, reviewLabel, reviewControls, exitReview, notice,
 }: BoardStageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
@@ -61,8 +65,8 @@ export function BoardStage({
   const [cleared, setCleared] = useState(0);
   const bottom = flipped ? (playerSide === 'w' ? 'b' : 'w') : playerSide;
   const view = React.useMemo(() => ({
-    bottom, drawing, cleared, reviewing: !!reviewLabel,
-  }), [bottom, drawing, cleared, reviewLabel]);
+    bottom, drawing, cleared, reviewing: !!reviewLabel, exitReview,
+  }), [bottom, drawing, cleared, reviewLabel, exitReview]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
   const size = useMaxSquareSize(viewport, expanded ? Infinity : undefined);
@@ -107,10 +111,10 @@ export function BoardStage({
   return (
     <div ref={stage} className="board-stage h-full w-full" data-expanded={expanded || undefined}
       data-drawing={drawing || undefined}>
-      {(reviewLabel || reviewControls) && (
+      {(reviewLabel || reviewControls || notice) && (
         <div className="board-review-strip">
-          {reviewLabel && <strong role="status">{reviewLabel}</strong>}
-          <div>{reviewControls}</div>
+          {reviewLabel ? <strong role="status">{reviewLabel}</strong> : notice}
+          {(reviewLabel || !notice) && <div>{reviewControls}</div>}
         </div>
       )}
       <div ref={viewport} className="flex h-full w-full items-center justify-center">
