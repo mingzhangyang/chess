@@ -119,8 +119,8 @@ export function useGameReview(fens: readonly string[]) {
   const replaying = active && selection?.replay === 'game';
   return useMemo(() => ({
     active, frame, index, end, go, live, text, replaying,
-    label: active ? `${text.review} · ${index}/${end}` : undefined,
-  }), [active, frame, index, end, go, live, text, replaying]);
+    label: active ? `${text.review} · ${index}/${end}${language === 'zh' ? ' 手' : ''}` : undefined,
+  }), [active, frame, index, end, go, live, text, replaying, language]);
 }
 
 export type GameReview = ReturnType<typeof useGameReview>;

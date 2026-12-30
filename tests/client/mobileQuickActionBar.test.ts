@@ -57,7 +57,9 @@ test('first-stage quick actions keep the AI hint feature out of scope', () => {
   const single = readFileSync(path.resolve(process.cwd(), 'src/components/SinglePlayerRoom.tsx'), 'utf8');
   const multi = readFileSync(path.resolve(process.cwd(), 'src/components/GameRoom.tsx'), 'utf8');
   const bar = readFileSync(path.resolve(process.cwd(), 'src/components/MobileQuickActionBar.tsx'), 'utf8');
-  assert.match(single, /key: 'restart'[\s\S]*?onClick: confirmResetGame/);
+  assert.match(single, /key: 'focus'[\s\S]*?onClick: \(\) => setFocused\(true\)/);
+  assert.doesNotMatch(single, /key: 'restart'/);
+  assert.match(single, /onClick=\{confirmResetGame\}/);
   assert.match(single, /game.history\(\).length > 0.*setResetRequested/);
   assert.doesNotMatch(single, /window\.confirm|--panel-bg-alt|--panel-bg-active|isThinking \|\| !canUndo/);
   assert.match(multi, /key: 'undo'[\s\S]*?ariaLabel: t\('game\.requestUndo'\)[\s\S]*?onClick: requestUndo/);

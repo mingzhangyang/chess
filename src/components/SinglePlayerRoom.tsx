@@ -5,7 +5,7 @@ import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChessboardOptions } from 'react-chessboard';
 import { Chess, Square, type Move } from 'chess.js';
-import { ArrowRight, Flag, LogOut, RefreshCw, Undo2, RotateCcw, Menu, X } from 'lucide-react';
+import { ArrowRight, Flag, LogOut, Maximize, ArrowLeftRight, Undo2, RotateCcw, Menu, X } from 'lucide-react';
 import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
 import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
@@ -179,7 +179,7 @@ export default function SinglePlayerRoom({
   const resetFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
-  const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
+  const { focused, setFocused, entryRef, quickFocusRef, focusLabel } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
   const aiBackend: 'ts' | 'stockfish-wasm' = isStockfishDifficulty(difficulty) ? 'stockfish-wasm' : 'ts';
 
@@ -629,12 +629,11 @@ export default function SinglePlayerRoom({
               disabled: !canUndo,
             },
             {
-              key: 'restart',
-              icon: RotateCcw,
-              label: t('game.reset'),
-              ariaLabel: t('single.resetGame'),
-              onClick: confirmResetGame,
-              disabled: review.active,
+              key: 'focus',
+              icon: Maximize,
+              label: focusLabel,
+              buttonRef: quickFocusRef,
+              onClick: () => setFocused(true),
             },
             {
               key: 'menu',
@@ -745,14 +744,14 @@ export default function SinglePlayerRoom({
                   title={t('single.swapColors')}
                   aria-label={t('single.swapColors')}
                 >
-                  <RefreshCw aria-hidden="true" size={16} />
+                  <ArrowLeftRight aria-hidden="true" size={16} />
                   {t('single.swap')}
                 </button>
                 <button
                   type="button"
                   onClick={confirmResetGame}
                   disabled={review.active}
-                  className={`button-neutral action-tile ${resetPulse ? 'reset-feedback' : ''}`}
+                  className={`button-danger action-tile ${resetPulse ? 'reset-feedback' : ''}`}
                 >
                   <RotateCcw aria-hidden="true" size={16} />
                   {t('single.resetGame')}

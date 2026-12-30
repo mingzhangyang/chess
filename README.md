@@ -10,7 +10,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Bring your own AI agent: in a friends' room without a clock, your Claude or other agent can take the empty seat through the built-in MCP server
 - Single-player mode with difficulty levels
 - Level test: play computer opponents of known strength and see your likely rating range
-- Famous games: watch twelve real games from 1750 to 1999 move by move, or practice finding their moves in the vs Computer tab
+- Famous games: watch twelve real games from 1750 to 1999 move by move, or choose **Guess the moves** from a game or the **vs Computer** tab to practice
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
@@ -25,6 +25,8 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - **Invite a friend** shares a link to the room. Reloading the page returns to the same room and color.
 - **Find an opponent** pairs you with someone who is waiting for the same time control. Colors are random, and a chime plays when the game is ready unless sound is off. After 30 seconds without a match the lobby also offers the computer or an invite link.
 - **I have a room ID** joins a room without its link.
+- On a phone, tap the game title in **Famous Games** to see the lesson and source.
+- On a phone in a regular computer game, the bottom bar offers **Undo**, **Focus mode** and **Menu**. Open **Menu** to reset the game.
 - In a game with a random opponent, **Find a new opponent** replaces the invite button. It is available before the first move, after the game and when the opponent is gone.
 - After a game **Rematch** asks the opponent for another one. It starts once they agree, or at once when both ask.
 - Camera and microphone stay off until you turn them on, and a call starts only when both players do. **Block** in the chat hides messages, video and sound from others in the room and turns off your own camera and microphone.

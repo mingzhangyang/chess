@@ -106,7 +106,7 @@ export default function App() {
     setSinglePlayerMode(null);
   }, []);
   const [famousGame, setFamousGame] = useState<FamousGame | null>(null);
-  // Famous games are watched from their own tab and practiced from the vs-computer tab.
+  // Remember which list to return to after watching or practicing.
   const [famousMode, setFamousMode] = useState<'watch' | 'practice'>('watch');
   // The lobby reopens where the player came from.
   const [openFamousGames, setOpenFamousGames] = useState(false);
@@ -457,6 +457,7 @@ export default function App() {
           <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingPracticeBoard')}</div>}>
             {famousMode === 'watch' ? (
               <FamousGameViewer
+                onPractice={() => openFamousGame(famousGame, 'practice')}
                 key={famousGame.id}
                 game={famousGame}
                 onLeave={() => setFamousGame(null)}

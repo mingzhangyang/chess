@@ -11,12 +11,15 @@ const labels = {
 };
 
 export function useBoardFocus(isDesktop: boolean, menuRef: React.RefObject<HTMLButtonElement | null>) {
+  const { language } = useI18n();
   const [focused, setFocused] = useState(false);
+  const quickFocusRef = useRef<HTMLButtonElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
   const wasFocused = useRef(false);
   useEffect(() => {
     if (wasFocused.current && !focused) {
-      (isDesktop ? entryRef : menuRef).current?.focus({ preventScroll: true });
+      const trigger = isDesktop ? entryRef.current : quickFocusRef.current ?? menuRef.current;
+      trigger?.focus({ preventScroll: true });
     }
     wasFocused.current = focused;
     if (!focused) return;
@@ -28,7 +31,7 @@ export function useBoardFocus(isDesktop: boolean, menuRef: React.RefObject<HTMLB
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, [focused, isDesktop, menuRef]);
-  return { focused, setFocused, entryRef };
+  return { focused, setFocused, entryRef, quickFocusRef, focusLabel: labels[language].enter };
 }
 
 export function FocusButton({ onClick, entryRef }: { onClick: () => void; entryRef?: React.Ref<HTMLButtonElement> }) {

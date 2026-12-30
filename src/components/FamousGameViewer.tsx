@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChessboardOptions } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { ArrowRight, Crosshair, LogOut, Pause, Play, SkipBack } from 'lucide-react';
+import { ArrowRight, ChevronDown, Crosshair, Lightbulb, LogOut, Pause, Play, SkipBack } from 'lucide-react';
 import type { FamousGame } from '../data/famousGames';
 import { getFamousPosition } from '../data/famousPositions';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
@@ -26,11 +26,13 @@ interface FamousGameViewerProps {
   game: FamousGame;
   onLeave: () => void;
   onNext: () => void;
+  onPractice: () => void;
 }
 
-/** Watch a famous game move by move. The board takes no moves: practice lives in the vs-computer tab. */
-export default function FamousGameViewer({ game, onLeave, onNext }: FamousGameViewerProps) {
+/** Watch a famous game move by move. Practice opens separately at the position to solve. */
+export default function FamousGameViewer({ game, onLeave, onNext, onPractice }: FamousGameViewerProps) {
   const { t, language } = useI18n();
+  const [showLesson, setShowLesson] = useState(false);
   const position = getFamousPosition(game.id)!;
   // The same record the practice replays, from its first recorded move.
   const record = useMemo(() => loadGuessGame(game), [game]);
@@ -87,36 +89,45 @@ export default function FamousGameViewer({ game, onLeave, onNext }: FamousGameVi
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:flex-row">
       <MobileQuickActionBar
         actions={[
-          { key: 'play', icon: PlayIcon, label: playLabel, onClick: togglePlay },
+          { key: 'play', icon: PlayIcon, label: playLabel, onClick: togglePlay, primary: true },
           { key: 'start', icon: SkipBack, label: t('famous.fromStart'), onClick: fromStart, disabled: review.active && review.index === 0 },
           { key: 'leave', icon: LogOut, label: t('single.leaveGame'), onClick: onLeave },
         ]}
       />
 
-      <div className="mx-2 mt-1 flex max-h-[34dvh] min-h-0 shrink-0 flex-col rounded-lg bg-[var(--panel-strong)]/70 landscape:max-h-none landscape:shrink md:m-0 md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-r md:border-[var(--panel-border)] md:bg-[var(--panel-strong)] lg:w-[21rem] xl:w-[22rem]">
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 md:flex md:flex-col md:gap-4 md:space-y-0 md:p-5">
-          <h1 className="title-serif text-sm font-semibold leading-snug md:text-2xl md:leading-tight">{position.name[language]}</h1>
+      <div data-focus-hide className="mx-2 mt-1 flex max-h-[38dvh] min-h-0 shrink-0 flex-col rounded-lg bg-[var(--panel-strong)]/70 landscape:max-h-none landscape:shrink md:m-0 md:h-full md:max-h-none md:w-[19rem] md:rounded-none md:border-r md:border-[var(--panel-border)] md:bg-[var(--panel-strong)] lg:w-[21rem] xl:w-[22rem]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-1 md:flex md:flex-col md:gap-4 md:p-5">
+          <h1 className="title-serif text-sm font-semibold leading-snug md:text-2xl md:leading-tight">
+            <span className="hidden md:inline">{position.name[language]}</span>
+            <button type="button" aria-expanded={showLesson} aria-controls="game-lesson"
+              onClick={() => setShowLesson(!showLesson)}
+              className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-1 text-left md:hidden">
+              <span className={showLesson ? '' : 'truncate'}>{position.name[language]}</span>
+              <ChevronDown aria-hidden="true" className={`size-4 shrink-0 ${showLesson ? 'rotate-180' : ''}`} />
+            </button>
+          </h1>
 
-          <div className="flex gap-2">
+          <div className="viewer-actions">
             {record.startPly > 0 && (
-              <button type="button" onClick={toKeyPosition} disabled={atKeyPosition}
-                className={`button-neutral ${panelButton} flex-1 text-xs md:text-sm`}>
-                <Crosshair aria-hidden="true" className="h-4 w-4" />
+              <button type="button" onClick={toKeyPosition} disabled={atKeyPosition} className="button-neutral">
+                <Crosshair aria-hidden="true" className="size-4" />
                 {t('famous.keyPosition')}
               </button>
             )}
-            <button type="button" onClick={onNext} className={`button-neutral ${panelButton} flex-1 text-xs md:hidden`}>
+            <button type="button" onClick={onPractice} className="button-neutral">
+              <Lightbulb aria-hidden="true" className="size-4" />
+              {t('famous.practiceTab')}
+            </button>
+            <button type="button" onClick={onNext} className="button-neutral md:hidden">
               {t('famous.nextGame')}
-              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              <ArrowRight aria-hidden="true" className="size-4" />
             </button>
           </div>
 
-          <p className="text-xs leading-snug text-[var(--text-muted)] md:text-sm md:leading-relaxed">
-            {game.lesson[language]}
-          </p>
-          <p className="hidden text-xs leading-relaxed text-[var(--text-muted)] md:block">
-            {t('famous.sourceLabel')}: {position.source}
-          </p>
+          <div id="game-lesson" className={`${showLesson ? 'block' : 'hidden'} space-y-2 px-1 py-2 text-sm leading-relaxed text-[var(--text-muted)] md:block md:p-0`}>
+            <p>{game.lesson[language]}</p>
+            <p className="text-xs">{t('famous.sourceLabel')}: {position.source}</p>
+          </div>
 
           <div className="hidden min-h-48 flex-1 md:flex">
             <MoveHistory review={review} moves={history} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} />
