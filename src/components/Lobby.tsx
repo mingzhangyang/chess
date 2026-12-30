@@ -37,6 +37,10 @@ interface LobbyProps {
   openFamousGames?: boolean;
   /** Open on famous game practice in the vs-computer tab, for example after leaving one. */
   openFamousPractice?: boolean;
+  /** The level test, shown under its own button in the vs-computer tab. */
+  ratingTestPanel?: React.ReactNode;
+  /** Open on the level test, for example after leaving one of its games. */
+  openRatingTest?: boolean;
   onLanguageChange: (language: string) => void;
   hasInstallBanner?: boolean;
   savedGame?: SavedSinglePlayerGame | null;
@@ -51,6 +55,8 @@ export default function Lobby({
   onWatchFamousGame,
   openFamousGames = false,
   openFamousPractice = false,
+  ratingTestPanel,
+  openRatingTest = false,
   onLanguageChange,
   hasInstallBanner = false,
   savedGame = null,
@@ -60,11 +66,13 @@ export default function Lobby({
   // Open on the vs-computer tab when there is a game to continue.
   const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
     if (openFamousGames) return 'famous';
-    if (openFamousPractice) return 'single';
+    if (openFamousPractice || openRatingTest) return 'single';
     return savedGame && !invitedRoomId ? 'single' : 'multi';
   });
-  // The vs-computer tab plays a game, or practices finding the moves of a famous one.
-  const [singleMode, setSingleMode] = useState<'game' | 'practice'>(openFamousPractice ? 'practice' : 'game');
+  // The vs-computer tab plays a game, tests the player's level, or practices finding the moves of a famous game.
+  const [singleMode, setSingleMode] = useState<'game' | 'rating' | 'practice'>(
+    openRatingTest ? 'rating' : openFamousPractice ? 'practice' : 'game',
+  );
   const [famousProgress] = useState(() => readFamousProgress(getBrowserStorage()));
   const [userName, setUserName] = useState(readPlayerName);
   const [roomId, setRoomId] = useState(invitedRoomId ?? '');
@@ -110,9 +118,10 @@ export default function Lobby({
   };
 
   const singleModeSwitch = (
-    <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--accent-soft)] p-1.5">
+    <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
       {([
         { value: 'game', label: t('famous.playGame') },
+        { value: 'rating', label: t('rating.tab') },
         { value: 'practice', label: t('famous.practiceTab') },
       ] as const).map(({ value, label }) => (
         <button
@@ -120,7 +129,7 @@ export default function Lobby({
           type="button"
           onClick={() => setSingleMode(value)}
           aria-pressed={singleMode === value}
-          className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${singleMode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+          className={`min-h-11 min-w-0 rounded-xl px-1 py-2 text-xs font-semibold leading-tight transition-all duration-200 [overflow-wrap:anywhere] sm:px-3 sm:text-sm ${singleMode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
         >
           {label}
         </button>
@@ -280,6 +289,11 @@ export default function Lobby({
                 </li>
               ))}
             </ul>
+          </div>
+        ) : singleMode === 'rating' ? (
+          <div className="enter-fade enter-delay-2 space-y-4">
+            {singleModeSwitch}
+            {ratingTestPanel}
           </div>
         ) : singleMode === 'practice' ? (
           <div className="enter-fade enter-delay-2 space-y-4">

@@ -101,7 +101,8 @@ test('Grand Master always plays the top-scored move without randomization', () =
   assert.equal(move, 'a');
 });
 
-for (const level of Object.keys(STOCKFISH_LEVELS)) test(`save and resume ${level}`, () => {
+// Games of the level test are saved with the test instead (ratingTest.test.ts).
+for (const level of Object.keys(STOCKFISH_LEVELS).filter((name) => name !== 'rated')) test(`save and resume ${level}`, () => {
   const storage = new Map<string, string>();
   const game = new Chess();
   game.move('e4');

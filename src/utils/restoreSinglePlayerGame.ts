@@ -11,7 +11,9 @@ export interface RestoredSinglePlayerGame {
 }
 
 /** Replays a saved game; null if the start FEN or any move is illegal, or the game is over. */
-export function restoreSavedSinglePlayerGame(saved: SavedSinglePlayerGame): RestoredSinglePlayerGame | null {
+export function restoreSavedSinglePlayerGame(
+  saved: Pick<SavedSinglePlayerGame, 'moves' | 'playerColor' | 'startFen'>,
+): RestoredSinglePlayerGame | null {
   let game: Chess;
   const moves: Move[] = [];
   try {

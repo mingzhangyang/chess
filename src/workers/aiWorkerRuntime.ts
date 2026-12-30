@@ -2,13 +2,15 @@ import { resolveSearchTimeLimit, type AiTuning } from '../utils/chessAI';
 import { MAX_REPETITION_HISTORY_LENGTH } from '../utils/chess-ai/chessAIRepetition';
 import { TT_BYTES } from '../utils/chess-ai/chessAITranspositionTable';
 import {
+  RATED_REPLY_MIN_MS,
   STOCKFISH_LEVELS,
   resolveStockfishMaxMoveTimeMs,
   resolveAiSearchTimeMs,
   isStockfishDifficulty,
   resolveStockfishSkill,
 } from '../utils/aiWorkerPolicy';
-import type { AiEngineBackend, EngineAdapter } from './engineAdapter';
+import { getRatedOpponent, type RatedOpponent } from '../utils/ratedOpponents';
+import type { AiEngineBackend, EngineAdapter, EngineAdapterComputeInput } from './engineAdapter';
 import { StockfishWasmAdapter } from './stockfishWasmAdapter';
 import { KernelSearchError, TsEngineAdapter } from './tsEngineAdapter';
 
@@ -30,6 +32,8 @@ export interface AiComputeRequest {
   tuning?: Partial<AiTuning>;
   timeLimitMs?: number;
   stockfishSkillLevel?: number;
+  /** The opponent of a `rated` game, by its rating. */
+  opponentRating?: number;
   /** TS backend only. Omit for legacy search. */
   tsSearchKernel?: 'independent';
 }
@@ -56,6 +60,8 @@ export interface AiWorkerRuntimeDeps {
   resolveBackend: (requestedBackend?: AiEngineBackend) => AiEngineBackend;
   getAdapter: (backend: AiEngineBackend) => EngineAdapter;
   emitTelemetry?: (event: AiTelemetryMessage) => void;
+  random?: () => number;
+  wait?: (ms: number) => Promise<void>;
 }
 
 export const MAX_AI_FEN_LENGTH = 128;
@@ -136,6 +142,7 @@ export const isAiComputeRequest = (payload: unknown): payload is AiComputeReques
     return false;
   }
   if (payload.tsSearchKernel !== undefined && payload.tsSearchKernel !== 'independent') return false;
+  if (payload.difficulty === 'rated' ? !getRatedOpponent(payload.opponentRating) : payload.opponentRating !== undefined) return false;
   return true;
 };
 
@@ -267,6 +274,18 @@ export async function handleInitSharedTT(
   }
 }
 
+const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** One move of a level-test opponent. The easy share decides which engine answers. */
+export const computeRatedMove = (
+  { stockfishElo, easyMoveShare }: RatedOpponent,
+  input: EngineAdapterComputeInput,
+  adapterFor: AiWorkerRuntimeDeps['getAdapter'],
+  random: () => number = Math.random,
+): string | null | Promise<string | null> => (random() < easyMoveShare
+  ? adapterFor('ts').computeBestMove({ ...input, difficulty: 'easy' })
+  : adapterFor('stockfish-wasm').computeBestMove({ ...input, stockfishElo }));
+
 export async function handleAiComputeRequest(
   payload: unknown,
   deps?: Partial<AiWorkerRuntimeDeps>,
@@ -311,6 +330,15 @@ export async function handleAiComputeRequest(
       // The switch applies to the TS backend only, so a Stockfish fallback never sees it.
       ...(backend === 'ts' && payload.tsSearchKernel !== undefined ? { tsSearchKernel: payload.tsSearchKernel } : {}),
     };
+    const ratedOpponent = getRatedOpponent(payload.opponentRating);
+    if (ratedOpponent) {
+      // No fallback: another engine has another strength, and the result would be wrong.
+      [response.bestMove] = await Promise.all([
+        computeRatedMove(ratedOpponent, computeInput, runtimeDeps.getAdapter, runtimeDeps.random),
+        (runtimeDeps.wait ?? wait)(RATED_REPLY_MIN_MS),
+      ]);
+      return response;
+    }
     try {
       const adapter = runtimeDeps.getAdapter(backend);
       response.bestMove = await adapter.computeBestMove(computeInput);

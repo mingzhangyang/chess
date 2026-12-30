@@ -22,6 +22,8 @@ export interface EngineAdapterComputeInput {
   tuning?: Partial<AiTuning>;
   timeLimitMs?: number;
   stockfishSkillLevel?: number;
+  /** Stockfish only: play at this Elo instead of a skill level. */
+  stockfishElo?: number;
   /** TS backend only. Omit for legacy search. */
   tsSearchKernel?: 'independent';
 }

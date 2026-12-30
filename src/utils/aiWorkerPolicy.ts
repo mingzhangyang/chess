@@ -12,7 +12,13 @@ export const STOCKFISH_LEVELS: Readonly<Record<string, StockfishLevel>> = {
   grandmaster: { skill: 18, defaultMoveTimeMs: 8_000 },
   wcd: { skill: 20, defaultMoveTimeMs: 15_000 },
   custom: { skill: 20, defaultMoveTimeMs: 3_200, customMaxMs: 60_000 },
+  // The level test: strength comes from the opponent's Elo and a fixed amount of
+  // search, not from the skill. The time is only a limit for slow devices.
+  rated: { skill: 0, defaultMoveTimeMs: 5_000 },
 };
+
+/** Level-test opponents answer no faster, so that quick moves give nothing away. */
+export const RATED_REPLY_MIN_MS = 1_000;
 
 // Own-property lookup: 'constructor' and '__proto__' are not difficulties.
 const getStockfishLevel = (difficulty: string): StockfishLevel | undefined =>

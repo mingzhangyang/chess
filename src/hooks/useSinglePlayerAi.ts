@@ -27,6 +27,10 @@ interface SinglePlayerAiOptions {
   aiTuning: Partial<AiTuning>;
   stockfishSkillLevel: number;
   stockfishMoveTimeMs: number;
+  /** The opponent of a `rated` game, by its rating. */
+  opponentRating?: number;
+  /** The player resigned: ask for no more moves. */
+  stopped?: boolean;
   onAiMove: (game: Chess, move: Move) => void;
 }
 
@@ -38,6 +42,8 @@ export function useSinglePlayerAi({
   aiTuning,
   stockfishSkillLevel,
   stockfishMoveTimeMs,
+  opponentRating,
+  stopped = false,
   onAiMove,
 }: SinglePlayerAiOptions) {
   const aiTelemetry = useMemo(() => createTelemetry('single-player-ai'), []);
@@ -306,6 +312,7 @@ export function useSinglePlayerAi({
       stockfishSkillLevel: aiBackend === 'stockfish-wasm' ? stockfishSkillLevel : undefined,
       timeLimitMs: aiBackend === 'stockfish-wasm' ? stockfishMoveTimeMs : undefined,
       ...(tsSearchKernel ? { tsSearchKernel } : {}),
+      ...(opponentRating === undefined ? {} : { opponentRating }),
     };
     // Some hung workers never emit an error. Invalidate the request before
     // rebuilding its worker pool so a stale response can never play a move.
@@ -337,7 +344,7 @@ export function useSinglePlayerAi({
         workerFailureRef.current(worker, 'compute-post-message', error instanceof Error ? error.message : String(error));
       }
     });
-  }, [aiBackend, aiTelemetry, aiTuning, clearAiWatchdog, difficulty, game, stockfishMoveTimeMs, stockfishSkillLevel]);
+  }, [aiBackend, aiTelemetry, aiTuning, clearAiWatchdog, difficulty, game, opponentRating, stockfishMoveTimeMs, stockfishSkillLevel]);
 
   const cancelComputerMove = useCallback(() => {
     clearAiWatchdog();
@@ -358,10 +365,10 @@ export function useSinglePlayerAi({
   }, [clearAiWatchdog]);
 
   useEffect(() => {
-    if (!isThinking && !aiComputeError && game.turn() !== playerColor && !isGameOver(game)) {
+    if (!isThinking && !aiComputeError && game.turn() !== playerColor && !isGameOver(game) && !stopped) {
       makeComputerMove();
     }
-  }, [aiComputeError, game, isThinking, makeComputerMove, playerColor, workerPoolVersion]);
+  }, [aiComputeError, game, isThinking, makeComputerMove, playerColor, stopped, workerPoolVersion]);
 
   return {
     isThinking,

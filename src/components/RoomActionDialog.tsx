@@ -3,11 +3,12 @@ import { useI18n } from '../i18n/I18nContext';
 import type { RoomActionType } from '../../shared/realtimeProtocol';
 
 /** Confirmations of the player's own action, as opposed to requests from the opponent. */
-type LocalAction = 'localReset' | 'localResign';
+type LocalAction = 'localReset' | 'localResign' | 'localRatingClear';
 
 const LOCAL_ACTIONS: Record<LocalAction, { title: string; prompt: string }> = {
   localReset: { title: 'single.resetGame', prompt: 'single.confirmReset' },
   localResign: { title: 'game.resign', prompt: 'game.confirmResign' },
+  localRatingClear: { title: 'rating.startOver', prompt: 'rating.confirmStartOver' },
 };
 
 const REQUEST_PROMPTS: Record<RoomActionType, string> = {
