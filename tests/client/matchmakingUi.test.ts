@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import Lobby from '../../src/components/Lobby';
 import { GameResultModal } from '../../src/components/GameResultModal';
 import { OpponentSearchView } from '../../src/components/OpponentSearch';
+import { RoomActionDialog } from '../../src/components/RoomActionDialog';
 import { ChatPanel } from '../../src/components/game-room/ChatPanel';
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n/language';
@@ -73,6 +74,13 @@ test('once the opponent has gone, a new one is the main choice', () => {
   assert.deepEqual(accent(modal()), ['Find a new opponent']);
 });
 
+test('a rematch is asked for as one, not as clearing the current game', () => {
+  const dialog = (action: ComponentProps<typeof RoomActionDialog>['action']) =>
+    render(createElement(RoomActionDialog, { action, requesterName: 'Bob', onRespond: noop }));
+  assert.match(dialog('rematch'), /Bob would like a rematch/);
+  assert.match(dialog('reset'), /Bob wants to restart and clear the current game/);
+});
+
 test('blocking hides what others write and says so', () => {
   const messages = [
     { id: '1', senderId: 'me', senderName: 'Alice', text: 'hello', timestamp: 0, own: true },
@@ -98,7 +106,7 @@ test('matching is translated into every language', () => {
       ...Object.fromEntries(['findOpponent', 'startHelp', 'haveRoomId', 'startNew'].map((key) => [key, lobby[key]])),
       ...Object.fromEntries([
         'newOpponent', 'newOpponentShort', 'block', 'unblock', 'blockHelp', 'blocked', 'startAsWhite', 'startAsBlack',
-        'rematch', 'emptyChatGreeting', 'enable', 'mediaDisabled',
+        'rematch', 'rematchRequestPrompt', 'awaitingResetApproval', 'resetRequestRejected', 'emptyChatGreeting', 'enable', 'mediaDisabled',
       ].map((key) => [key, game[key]])),
       matchTitle: app.matchTitle,
     };

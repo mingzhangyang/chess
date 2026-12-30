@@ -786,8 +786,8 @@ export default function GameRoom({
       />
 
       <GameResultModal
-        // Either player can start another game while the other is still reading the result.
-        isOpen={isResultModalOpen && isGameFinished}
+        // It gives way to a request for a rematch, and closes on both sides when one starts.
+        isOpen={isResultModalOpen && isGameFinished && !pendingRoomAction}
         onClose={closeResultModal}
         onRestart={canRestart ? handleResetGame : undefined}
         restartLabel={t('game.rematch')}
@@ -810,7 +810,7 @@ export default function GameRoom({
 
       {pendingRoomAction && (
         <RoomActionDialog
-          action={pendingRoomAction.action}
+          action={pendingRoomAction.action === 'reset' && isGameFinished ? 'rematch' : pendingRoomAction.action}
           requesterName={pendingRoomAction.requesterName}
           onRespond={handleRoomActionResponse}
         />

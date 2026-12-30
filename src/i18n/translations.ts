@@ -287,9 +287,9 @@ const en = {
     decline: 'Decline',
     approve: 'Approve',
     resetUpdateRequired: 'Both players must refresh the page to use this.',
-    awaitingResetApproval: 'Waiting for reset approval…',
+    awaitingResetApproval: 'Waiting for your opponent to agree to a new game…',
     resetRequestPrompt: '{requesterName} wants to restart and clear the current game. Allow?',
-    resetRequestRejected: 'Reset declined or expired.',
+    resetRequestRejected: 'New game declined or expired.',
     awaitingUndoApproval: 'Waiting for opponent to approve undo...',
     awaitingSwapApproval: 'Waiting for opponent to approve color swap...',
     undoRequestPrompt: '{requesterName} requested an undo. Approve?',
@@ -316,6 +316,7 @@ const en = {
     startAsWhite: 'You play White. Make the first move.',
     startAsBlack: 'You play Black. White moves first.',
     rematch: 'Rematch',
+    rematchRequestPrompt: '{requesterName} would like a rematch. Play again?',
   },
   single: {
     moveHistory: 'Move history',
@@ -664,6 +665,7 @@ const zh = {
     startAsWhite: '你执白，请先走',
     startAsBlack: '你执黑，白方先走',
     rematch: '再来一局',
+    rematchRequestPrompt: '{requesterName} 想再来一局，是否同意？',
   },
   single: {
     moveHistory: '走棋记录',
@@ -984,7 +986,7 @@ const fr = {
     decline: 'Refuser',
     approve: 'Accepter',
     resetUpdateRequired: 'Les deux joueurs doivent actualiser la page pour utiliser cette fonction.',
-    awaitingResetApproval: 'En attente de confirmation…',
+    awaitingResetApproval: 'En attente de l’accord de l’adversaire pour une nouvelle partie…',
     resetRequestPrompt: '{requesterName} souhaite recommencer et effacer la partie actuelle. Accepter ?',
     resetRequestRejected: 'Demande de reprise refusée ou expirée.',
     awaitingUndoApproval: 'En attente de l’approbation de l’adversaire pour annuler...',
@@ -1013,6 +1015,7 @@ const fr = {
     startAsWhite: 'Vous avez les Blancs. À vous de commencer.',
     startAsBlack: 'Vous avez les Noirs. Les Blancs commencent.',
     rematch: 'Revanche',
+    rematchRequestPrompt: '{requesterName} propose une revanche. Accepter ?',
   },
   single: {
     moveHistory: 'Historique des coups',
@@ -1362,6 +1365,7 @@ const es = {
     startAsWhite: 'Juegas con Blancas. Empiezas tú.',
     startAsBlack: 'Juegas con Negras. Empiezan las Blancas.',
     rematch: 'Revancha',
+    rematchRequestPrompt: '{requesterName} quiere la revancha. ¿Aceptas?',
   },
   single: {
     moveHistory: 'Historial de jugadas',
@@ -1711,6 +1715,7 @@ const ja = {
     startAsWhite: 'あなたは白番です。先に指してください。',
     startAsBlack: 'あなたは黒番です。白が先に指します。',
     rematch: 'もう一局',
+    rematchRequestPrompt: '{requesterName} がもう一局を希望しています。承認しますか？',
   },
   single: {
     moveHistory: '指し手履歴',

@@ -65,7 +65,7 @@ Room access and admission:
 
 ## Room actions
 
-Only joined players can request or approve actions. The opponent must approve an undo or color swap. Resetting an unfinished game with two players requires approval. A lone player or a player in a finished game may restart immediately. Both clients must advertise `supportsResetApproval: true` for reset approval, or the server returns `reset-update-required`. Spectators receive the resulting board state without approval prompts.
+Only joined players can request or approve actions. The opponent must approve an undo or color swap. So must a reset, whether the game is running or finished. When both players request it, the second request counts as approval. Only a player without an opponent in the room restarts immediately. Both clients must advertise `supportsResetApproval: true` for reset approval, or the server returns `reset-update-required`. Spectators receive the resulting board state without approval prompts.
 
 Only one request can be pending at a time. It expires after 60 seconds or when a participant leaves. Each move, undo and reset advances the stored board revision. A move cancels pending undo and reset requests. Approval checks the stored revision again after hibernation. Swaps are independent of the position and update both WebSocket attachments.
 
@@ -74,7 +74,7 @@ A draw offer uses the same approval flow. It stays open when the offering player
 ## Results and clocks
 
 - `result` is `{ winner, reason }` with reason `resignation`, `agreement` or `timeout`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
-- `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and a reset starts a new game.
+- `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and an approved reset starts a new game.
 - `timeControl` counts only when the sender is alone in a room where nothing has been played. `initialMs` is 30,000–10,800,000 and `incrementMs` is 0–60,000. Invalid values are ignored, which means no time limit.
 - `clock` is `{ initialMs, incrementMs, w, b, running }`. `w` and `b` are the milliseconds left when the message was sent. `running` is the side whose time is ticking, or `null`.
 - Time runs only after both sides have moved. It keeps running while a player is disconnected. The server decides timeouts from its own clock, by alarm and before each command. Running out of time against a bare king is a draw.

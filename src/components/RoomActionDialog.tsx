@@ -5,23 +5,27 @@ import type { RoomActionType } from '../../shared/realtimeProtocol';
 /** Confirmations of the player's own action, as opposed to requests from the opponent. */
 type LocalAction = 'localReset' | 'localResign' | 'localRatingClear';
 
+/** `rematch` is a reset asked for once the game is over. */
+type RequestedAction = RoomActionType | 'rematch';
+
 const LOCAL_ACTIONS: Record<LocalAction, { title: string; prompt: string }> = {
   localReset: { title: 'single.resetGame', prompt: 'single.confirmReset' },
   localResign: { title: 'game.resign', prompt: 'game.confirmResign' },
   localRatingClear: { title: 'rating.startOver', prompt: 'rating.confirmStartOver' },
 };
 
-const REQUEST_PROMPTS: Record<RoomActionType, string> = {
+const REQUEST_PROMPTS: Record<RequestedAction, string> = {
   undo: 'game.undoRequestPrompt',
   swap: 'game.swapRequestPrompt',
   reset: 'game.resetRequestPrompt',
+  rematch: 'game.rematchRequestPrompt',
   draw: 'game.drawRequestPrompt',
 };
 
-const isLocalAction = (action: RoomActionType | LocalAction): action is LocalAction => action in LOCAL_ACTIONS;
+const isLocalAction = (action: RequestedAction | LocalAction): action is LocalAction => action in LOCAL_ACTIONS;
 
 interface RoomActionDialogProps {
-  action: RoomActionType | LocalAction;
+  action: RequestedAction | LocalAction;
   requesterName?: string;
   onRespond: (accept: boolean) => void;
 }

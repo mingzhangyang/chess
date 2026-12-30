@@ -64,7 +64,23 @@ test('two strangers are matched, play, and look for someone new', async ({ page:
     await black.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
   };
   await resign();
-  await white.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
+  const askForRematch = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
+  await askForRematch(white);
+  await expect(white.getByText('Waiting for your opponent to agree to a new game…')).toBeVisible();
+  // One dialog at a time, so that the keyboard reaches both answers.
+  await expect(black.getByRole('dialog')).toHaveCount(1);
+  await expect(black.getByRole('dialog')).toContainText('would like a rematch');
+  await expect(black.getByRole('button', { name: 'Decline' })).toBeFocused();
+  await black.keyboard.press('Enter');
+  await expect(white.getByText('New game declined or expired.')).toBeVisible();
+  await expectPiece(white, 'e5');
+
+  // The other player can change their mind.
+  await askForRematch(black);
+  await expect(white.getByRole('button', { name: 'Decline' })).toBeFocused();
+  await white.keyboard.press('Tab');
+  await expect(white.getByRole('button', { name: 'Approve' })).toBeFocused();
+  await white.keyboard.press('Enter');
   // The result of the old game does not stay open on either side.
   for (const page of [white, black]) {
     await expectPiece(page, 'e2');

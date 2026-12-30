@@ -376,8 +376,9 @@ test('rejects further moves after a threefold repetition draw', async () => {
 
   room.webSocketMessage(white.server as unknown as WebSocket, JSON.stringify({ type: 'request-reset' }));
   await flushAsyncWork();
-  assert.ok(findLastMessage(black.client.incoming, 'reset-game'));
-  assert.equal(findLastMessage(black.client.incoming, 'action-requested'), undefined);
+  // Another game needs the opponent's consent, like a restart in mid-game.
+  assert.equal(findLastMessage(black.client.incoming, 'reset-game'), undefined);
+  assert.equal((findLastMessage(black.client.incoming, 'action-requested')?.payload as { action: string }).action, 'reset');
 });
 
 async function setupMatch(supportsResetApproval = true) {
