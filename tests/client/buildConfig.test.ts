@@ -43,6 +43,14 @@ test('wrangler routes asset requests through the Worker so security headers appl
   assert.match(assetsSection, /^\s*run_worker_first\s*=\s*true\s*$/m);
 });
 
+test('wrangler deploys the Worker that Cloudflare Workers Builds serves', () => {
+  // Workers Builds deploys the Worker named "chess". Another name here makes
+  // `npm run worker:deploy` create a separate Worker without rooms or secrets.
+  const source = readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
+
+  assert.match(source, /^name\s*=\s*"chess"\s*$/m);
+});
+
 test('vite dev and preview servers are cross-origin isolated for Stockfish WASM', () => {
   const source = readFileSync(viteConfigPath, 'utf8');
   const headers = source.match(/const crossOriginIsolationHeaders = \{([\s\S]*?)\};/)?.[1] ?? '';

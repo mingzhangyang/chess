@@ -7,7 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
-- Famous games: guess the moves of twelve real games from 1750 to 1999, then replay the game
+- Famous games: watch twelve real games from 1750 to 1999 move by move, or practice finding their moves in the vs Computer tab
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
@@ -29,9 +29,9 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Famous games
 
-- The **Famous Games** tab in the lobby lists the games. Each opens at its key position, and the moves before it can be reviewed.
-- Play the moves of the winning side. The recorded replies follow by themselves. A different legal move is turned down and costs the first-try point.
-- The first hint marks the piece and the second plays the move.
+- The **Famous Games** tab in the lobby lists the games with their length. A game opens at the first move and only plays back: Play/Pause, step forward and back, **Key position**, **Back to the start** and **Next game**. The board takes no moves.
+- To play a famous game yourself, open the **vs Computer** tab and choose **Famous game practice** instead of **Play a game**. Each game opens at its key position, and the moves before it can be reviewed.
+- In practice, play the moves of the winning side. The recorded replies follow by themselves. A different legal move is turned down and costs the first-try point. The first hint marks the piece and the second plays the move.
 - Afterwards the room shows the idea behind the combination and can replay the game from the start. In long games only the decisive part is guessed and the rest can be watched.
 - The browser remembers finished games and the best score.
 - To add a game, add its position to `src/data/famousPositions.ts` and its moves to `src/data/famousGames.ts`. The tests replay every record. Let an engine check the moves to guess, and stop the guessing before a move that has a better alternative.
@@ -112,6 +112,7 @@ Worker security configuration:
 
 Worker config is in `wrangler.toml`:
 
+- Worker name: `chess`. Cloudflare Workers Builds builds and deploys this Worker from `main`. Keep the name equal to the one in the Cloudflare dashboard: with another name, `npm run worker:deploy` creates a separate, empty Worker with its own rooms and without the secrets.
 - Worker entry: `worker/src/index.ts`
 - Durable Object: `RoomDurableObject`
 - Static assets binding: `ASSETS` -> `./dist`
