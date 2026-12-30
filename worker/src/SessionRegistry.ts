@@ -8,6 +8,7 @@ export interface Session {
   joined?: boolean;
   resumeToken?: string;
   supportsResetApproval?: boolean;
+  supportsAbandonment?: boolean;
 }
 
 export class SessionRegistry {

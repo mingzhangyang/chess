@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MAX_WAITING, MatchmakingDurableObject } from '../../worker/src/MatchmakingDurableObject';
 import { isValidRoomId } from '../../shared/roomId';
 import type { MatchFoundPayload } from '../../shared/realtimeProtocol';
+import { captureEvents } from './logCapture';
 import {
   MockDurableObjectState, createSocketPair, findLastMessage, parseMessages, type MockSocketEndpoint,
 } from './roomHarness';
@@ -21,12 +22,12 @@ function createQueue(state = new MockDurableObjectState()) {
     /** Opens a socket the way fetch() does. */
     enter(): Player {
       const player = createSocketPair();
-      queue.enter(player.server as unknown as WebSocket);
+      queue.enter(player.server as unknown as WebSocket, '5+3');
       return player;
     },
     say,
     answer: (player: Player) => say(player, JSON.stringify({ type: 'match-ready' })),
-    leave: (player: Player) => queue.webSocketClose(player.server as unknown as WebSocket),
+    leave: (player: Player, code = 1000) => queue.webSocketClose(player.server as unknown as WebSocket, code),
   };
 }
 
@@ -175,4 +176,52 @@ test('unresponsive sockets cannot pile up', (t) => {
 test('the queue only accepts websockets', async () => {
   const { queue } = createQueue();
   assert.equal((await queue.fetch(new Request('https://example.test/ws/match:5+3'))).status, 426);
+});
+
+test('the log tells who came, how long they waited and how it ended', (t) => {
+  const tick = freezeTime(t);
+  const events = captureEvents(t);
+  const { enter, answer, leave } = createQueue();
+  const timeControl = '5+3';
+  const alice = enter();
+  tick(4_000);
+  const bob = enter();
+  tick(1_000);
+  // Answering a check must not restart the measured wait.
+  answer(alice);
+  assert.deepEqual(events.splice(0), [
+    { event: 'queue-entered', timeControl, waiting: 0 },
+    { event: 'queue-entered', timeControl, waiting: 1 },
+    { event: 'queue-matched', timeControl, waitedMs: 5_000 },
+    { event: 'queue-matched', timeControl, waitedMs: 1_000 },
+  ]);
+
+  // The sockets of a pair close afterwards. That is not giving up.
+  leave(alice);
+  leave(bob, 1006);
+  assert.deepEqual(events, []);
+
+  const [carol, dave] = [enter(), enter()];
+  tick(2_000);
+  events.length = 0;
+  leave(carol);
+  leave(dave, 1006);
+  assert.deepEqual(events, [
+    { event: 'queue-left', timeControl, waitedMs: 2_000, reason: 'cancelled' },
+    { event: 'queue-left', timeControl, waitedMs: 2_000, reason: 'dropped' },
+  ]);
+});
+
+test('a socket that makes room for others is logged once', (t) => {
+  const tick = freezeTime(t);
+  const { enter, leave } = createQueue();
+  const events = captureEvents(t);
+  const oldest = enter();
+  for (let index = 0; index < MAX_WAITING; index += 1) {
+    tick(1);
+    enter();
+  }
+  leave(oldest, 1006);
+  assert.deepEqual(events.filter(({ event }) => event === 'queue-left'),
+    [{ event: 'queue-left', timeControl: '5+3', waitedMs: MAX_WAITING, reason: 'queue-full' }]);
 });

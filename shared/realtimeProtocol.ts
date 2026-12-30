@@ -37,6 +37,9 @@ export function isResumeToken(value: unknown): value is string {
   return typeof value === 'string' && RESUME_TOKEN_PATTERN.test(value);
 }
 
+/** How long a player waits for a dropped opponent before claiming the win. */
+export const CLAIM_WAIT_MS = 120_000;
+
 export interface TimeControl {
   initialMs: number;
   incrementMs: number;
@@ -54,13 +57,15 @@ export function isTimeControl(value: unknown): value is TimeControl {
 /** What the lobby offers: minutes per player + seconds added per move. */
 export const TIME_CONTROLS = ['3+2', '5+3', '10+5', '15+10', '30+0'] as const;
 
+export const MATCH_QUEUE_PREFIX = 'match:';
+
 /**
  * Where players who want a random opponent wait, one queue per time control.
  * Empty means no time limit. A queue takes the place of the room ID in the
  * WebSocket address and cannot be mistaken for one because of the colon.
  */
 export function matchQueueId(timeControl: string): string {
-  return `match:${timeControl || 'unlimited'}`;
+  return `${MATCH_QUEUE_PREFIX}${timeControl || 'unlimited'}`;
 }
 
 export const MATCH_QUEUE_IDS: ReadonlySet<string> = new Set(['', ...TIME_CONTROLS].map(matchQueueId));
@@ -75,7 +80,7 @@ export interface ClockSnapshot extends TimeControl {
 /** An ending the position on the board does not show. */
 export interface GameEnd {
   winner: PlayerColor | null;
-  reason: 'resignation' | 'agreement' | 'timeout';
+  reason: 'resignation' | 'agreement' | 'timeout' | 'abandonment';
 }
 
 /** Same shape as the browser's RTCIceServer, which the Worker's types lack. */
@@ -94,6 +99,8 @@ export interface JoinRoomPayload {
   /** Secret that identifies this player when reconnecting. */
   resumeToken?: string;
   supportsResetApproval?: boolean;
+  /** Knows the ending `abandonment`. Others are told it was a resignation. */
+  supportsAbandonment?: boolean;
 }
 
 export interface MatchFoundPayload {
@@ -161,6 +168,8 @@ export interface RoomStatePayload {
   /** Absent in games without a time limit. */
   clock?: ClockSnapshot;
   result?: GameEnd;
+  /** Set while the opponent is gone: the time until this player can claim the win, 0 for now. */
+  claimInMs?: number;
   myColor: PlayerColor | null;
   role: RoomRole;
 }
@@ -226,7 +235,8 @@ export type WorkerErrorCode =
   | 'invalid-action-response'
   | 'action-response-without-request'
   | 'cannot-undo'
-  | 'game-not-running';
+  | 'game-not-running'
+  | 'cannot-claim-win';
 
 export type MoveRejectCode =
   | 'invalid-fen'
@@ -251,6 +261,7 @@ export interface ClientEventMap {
   'request-draw': undefined;
   'request-ice-servers': undefined;
   resign: undefined;
+  'claim-win': undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -328,6 +339,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'request-draw',
   'request-ice-servers',
   'resign',
+  'claim-win',
   'action-response',
   'offer',
   'answer',

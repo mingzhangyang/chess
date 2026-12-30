@@ -2,14 +2,20 @@ import { createRoomId } from '../../shared/roomId';
 import {
   HEARTBEAT_REQUEST,
   HEARTBEAT_RESPONSE,
+  MATCH_QUEUE_PREFIX,
   ROOM_CLOSE_CODES,
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
+import { logEvent } from './eventLog';
 import { isInboundMessageWithinLimit } from './payloadValidation';
+import { lastPathSegment } from './requestPath';
 import type { PlayerColor, ServerEnvelope } from './types';
 
 /** What a socket remembers while its player waits. It is null once the player is matched or gone. */
 interface Waiting {
+  /** The queue's time control, for the log. A Durable Object does not know its own name. */
+  timeControl: string;
+  enteredAt: number;
   /** When the player last showed to be there. */
   seenAt: number;
   /** Has been sent a `match-check` that is not answered yet. */
@@ -43,28 +49,33 @@ export class MatchmakingDurableObject {
       return new Response('Expected websocket upgrade', { status: 426 });
     }
     const pair = new WebSocketPair();
-    this.enter(pair[1]);
+    const queueId = lastPathSegment(new URL(request.url).pathname);
+    this.enter(pair[1], queueId.slice(MATCH_QUEUE_PREFIX.length));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  enter(ws: WebSocket): void {
+  enter(ws: WebSocket, timeControl: string): void {
     this.state.acceptWebSocket(ws);
     const oldestFirst = this.waiting().sort((a, b) => a[1].seenAt - b[1].seenAt);
     for (const [stale] of oldestFirst.slice(0, Math.max(0, oldestFirst.length - MAX_WAITING + 1))) {
-      this.release(stale, ROOM_CLOSE_CODES.joinTimeout, 'queue-full');
+      this.leave(stale, 'queue-full');
+      this.close(stale, ROOM_CLOSE_CODES.joinTimeout, 'queue-full');
     }
-    this.remember(ws, { seenAt: Date.now(), asked: false });
+    logEvent({ event: 'queue-entered', timeControl, waiting: this.waiting().length });
+    const now = Date.now();
+    this.remember(ws, { timeControl, enteredAt: now, seenAt: now, asked: false });
     this.askOthers(ws);
   }
 
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void {
-    if (!this.read(ws)?.asked || typeof message !== 'string' || !isInboundMessageWithinLimit(message)
+    const waiting = this.read(ws);
+    if (!waiting?.asked || typeof message !== 'string' || !isInboundMessageWithinLimit(message)
       || parseWireEnvelope(message)?.type !== 'match-ready') {
       return;
     }
 
     const now = Date.now();
-    this.remember(ws, { seenAt: now, asked: false });
+    this.remember(ws, { ...waiting, seenAt: now, asked: false });
     const opponent = this.waiting().find(([other, { asked, seenAt }]) =>
       other !== ws && !asked && now - seenAt <= FRESH_MS);
     if (opponent) {
@@ -74,20 +85,26 @@ export class MatchmakingDurableObject {
     }
   }
 
-  webSocketClose(ws: WebSocket): void {
-    this.remember(ws, null);
+  webSocketClose(ws: WebSocket, code?: number): void {
+    this.leave(ws, code === ROOM_CLOSE_CODES.leave ? 'cancelled' : 'dropped');
   }
 
   webSocketError(ws: WebSocket): void {
-    this.remember(ws, null);
+    this.leave(ws, 'dropped');
   }
 
   private pair(one: WebSocket, other: WebSocket): void {
     const roomId = createRoomId();
     const colors: [PlayerColor, PlayerColor] = Math.random() < 0.5 ? ['w', 'b'] : ['b', 'w'];
     [one, other].forEach((ws, index) => {
+      const waiting = this.read(ws);
+      if (waiting) {
+        const { timeControl, enteredAt } = waiting;
+        logEvent({ event: 'queue-matched', timeControl, waitedMs: Date.now() - enteredAt });
+      }
+      this.remember(ws, null);
       this.send(ws, { type: 'match-found', payload: { roomId, color: colors[index] } });
-      this.release(ws, ROOM_CLOSE_CODES.leave, 'matched');
+      this.close(ws, ROOM_CLOSE_CODES.leave, 'matched');
     });
   }
 
@@ -115,9 +132,18 @@ export class MatchmakingDurableObject {
     ws.serializeAttachment(waiting);
   }
 
-  /** Takes the player out of the queue. The socket stays listed until its close is confirmed. */
-  private release(ws: WebSocket, code: number, reason: string): void {
-    this.remember(ws, null);
+  /** Takes a player without a match out of the queue. Does nothing the second time. */
+  private leave(ws: WebSocket, reason: 'cancelled' | 'dropped' | 'queue-full'): void {
+    const waiting = this.read(ws);
+    if (waiting) {
+      const { timeControl, enteredAt } = waiting;
+      logEvent({ event: 'queue-left', timeControl, waitedMs: Date.now() - enteredAt, reason });
+      this.remember(ws, null);
+    }
+  }
+
+  /** The socket stays listed until its close is confirmed. */
+  private close(ws: WebSocket, code: number, reason: string): void {
     try {
       ws.close(code, reason);
     } catch {
@@ -129,7 +155,7 @@ export class MatchmakingDurableObject {
     try {
       ws.send(JSON.stringify(message));
     } catch {
-      this.remember(ws, null);
+      this.leave(ws, 'dropped');
     }
   }
 }

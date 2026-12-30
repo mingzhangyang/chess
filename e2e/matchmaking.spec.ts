@@ -145,6 +145,47 @@ test('an opponent who leaves can be replaced', async ({ page: alice, browser }) 
   await expect(alice.getByText('Looking for an opponent…')).toBeVisible();
 });
 
+test('a player whose opponent leaves in mid-game can claim the win', async ({ page: alice, browser }) => {
+  const bob = await openPlayer(browser);
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await lookForOpponent(alice, 'Alice', '');
+  await lookForOpponent(bob, 'Bob', '');
+  await expect(board(alice)).toBeVisible();
+  await expect(board(bob)).toBeVisible();
+  const [white, black] = await alice.getByText('Playing as White').count() ? [alice, bob] : [bob, alice];
+  await move(white, 'e2', 'e4');
+  await expectPiece(black, 'e4');
+  await move(black, 'e7', 'e5');
+  await expectPiece(white, 'e5');
+
+  // A lost connection: Bob, on a phone, has to wait and Alice gets her seat back.
+  const { origin } = new URL(alice.url());
+  const room = alice.url();
+  await alice.goto('about:blank');
+  const later = 'Opponent disconnected. If they are not back in 2 minutes, you can claim the win.';
+  await expect(bob.getByText(later).last()).toBeVisible();
+  await expect(bob.getByRole('button', { name: 'Claim win' })).toHaveCount(0);
+  await alice.goto(room);
+  await expectPiece(alice, 'e5');
+  await expect(bob.getByText(later)).toHaveCount(0);
+
+  // Leaving on purpose takes a second click, because it can cost the game.
+  await alice.getByRole('button', { name: 'Leave Room' }).click();
+  await alice.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(board(alice)).toBeVisible();
+  await alice.getByRole('button', { name: 'Leave Room' }).click();
+  await alice.getByRole('dialog').getByRole('button', { name: 'Leave Room' }).click();
+  await expect(alice).toHaveURL(`${origin}/`);
+
+  await expect(bob.getByText('Your opponent has left the game.').last()).toBeVisible();
+  await bob.getByRole('button', { name: 'Claim win' }).click();
+  await expect(bob.getByRole('dialog')).toContainText('You won!');
+  await expect(bob.getByRole('dialog')).toContainText('Player left the game');
+  await expect(bob.getByRole('dialog').getByRole('button', { name: 'Rematch' })).toHaveCount(0);
+  await expect(bob.getByRole('dialog').getByRole('button', { name: 'Find a new opponent' })).toBeVisible();
+  await bob.context().close();
+});
+
 test('blocking hides the messages, picture and sound of the other player', async ({ page: alice, browser }) => {
   const bob = await openPlayer(browser);
   await alice.goto('/');

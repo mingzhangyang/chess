@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { roomStatusKey } from '../../src/utils/roomStatus';
 
-const white = { myColor: 'w', turn: 'w', started: false, opponentMissing: false, opponentSeen: true } as const;
+const white = { myColor: 'w', turn: 'w', started: false, opponentMissing: false, opponentSeen: true, claim: null } as const;
 
 test('a new game says which color you have and who moves first', () => {
   assert.equal(roomStatusKey(white), 'game.startAsWhite');
@@ -25,4 +25,12 @@ test('an opponent who left is not described as one who has yet to come', () => {
 
 test('spectators are told that they are watching', () => {
   assert.equal(roomStatusKey({ ...white, myColor: null }), 'game.spectating');
+});
+
+test('a player whose opponent is gone learns when the win can be claimed', () => {
+  const alone = { ...white, started: true, opponentMissing: true };
+  assert.equal(roomStatusKey({ ...alone, claim: 'later' }), 'game.claimLater');
+  assert.equal(roomStatusKey({ ...alone, claim: 'now' }), 'game.claimNow');
+  // The opponent is back, although the claim has not been cleared yet.
+  assert.equal(roomStatusKey({ ...white, started: true, claim: 'now' }), 'game.yourTurn');
 });

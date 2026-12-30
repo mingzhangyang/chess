@@ -3,7 +3,7 @@ import { useI18n } from '../i18n/I18nContext';
 import type { RoomActionType } from '../../shared/realtimeProtocol';
 
 /** Confirmations of the player's own action, as opposed to requests from the opponent. */
-type LocalAction = 'localReset' | 'localResign' | 'localRatingClear';
+type LocalAction = 'localReset' | 'localResign' | 'localLeave' | 'localRatingClear';
 
 /** `rematch` is a reset asked for once the game is over. */
 type RequestedAction = RoomActionType | 'rematch';
@@ -11,6 +11,7 @@ type RequestedAction = RoomActionType | 'rematch';
 const LOCAL_ACTIONS: Record<LocalAction, { title: string; prompt: string }> = {
   localReset: { title: 'single.resetGame', prompt: 'single.confirmReset' },
   localResign: { title: 'game.resign', prompt: 'game.confirmResign' },
+  localLeave: { title: 'game.leaveRoom', prompt: 'game.confirmLeave' },
   localRatingClear: { title: 'rating.startOver', prompt: 'rating.confirmStartOver' },
 };
 

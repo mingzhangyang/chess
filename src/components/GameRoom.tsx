@@ -6,9 +6,9 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2, UserPlus, UserSearch, Flag, Handshake } from 'lucide-react';
+import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import type { GameEnd, PlayerColor, RoomUser, TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import type { LiveClock } from '../utils/clock';
 import { withRoom } from '../utils/roomLink';
 import { PlayerClock } from './PlayerClock';
@@ -35,6 +35,7 @@ import { useGameRoomChatScroll } from './game-room/hooks/useGameRoomChatScroll';
 import type { PendingPromotion } from './game-room/hooks/useGameRoomMoveHandlers';
 import type { PendingRoomAction } from './game-room/hooks/useGameRoomRealtime';
 import { roomStatusKey } from '../utils/roomStatus';
+import { useHasPassed } from '../hooks/useHasPassed';
 
 interface GameRoomProps {
   roomId: string;
@@ -90,7 +91,9 @@ export default function GameRoom({
   const [pendingRoomAction, setPendingRoomAction] = useState<PendingRoomAction | null>(null);
   const [clock, setClock] = useState<LiveClock | null>(null);
   const [gameEnd, setGameEnd] = useState<GameEnd | null>(null);
+  const [claimableAt, setClaimableAt] = useState<number | null>(null);
   const [resignRequested, setResignRequested] = useState(false);
+  const [leaveRequested, setLeaveRequested] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [isOpponentBlocked, setIsOpponentBlocked] = useState(false);
 
@@ -137,6 +140,7 @@ export default function GameRoom({
       // The game can end on the clock while a dialog about it is open.
       setPendingPromotion(null);
       setResignRequested(false);
+      setLeaveRequested(false);
     }
   }, [isGameFinished]);
 
@@ -216,6 +220,7 @@ export default function GameRoom({
     setPendingRoomAction,
     setClock,
     setGameEnd,
+    setClaimableAt,
   });
 
   useEffect(() => {
@@ -336,6 +341,20 @@ export default function GameRoom({
 
   const canEndGame = canRequestRoomAction && !isGameFinished && isGameStarted;
 
+  const isClaimDue = useHasPassed(claimableAt);
+  const claim = claimableAt === null ? null : isClaimDue ? 'now' : 'later';
+  const canClaimWin = canEndGame && opponentMissing && claim === 'now';
+  const claimWin = useCallback(() => {
+    if (canClaimWin) socket?.emit('claim-win');
+  }, [canClaimWin, socket]);
+
+  // Leaving now would let the opponent claim the win.
+  const leavingLoses = !isGameFinished && opponentPresent && positions.length > 2;
+  const respondToLeave = useCallback((confirmed: boolean) => {
+    setLeaveRequested(false);
+    if (confirmed) onLeave();
+  }, [onLeave]);
+
   const offerDraw = useCallback(() => {
     if (canEndGame) socket?.emit('request-draw');
   }, [canEndGame, socket]);
@@ -393,8 +412,11 @@ export default function GameRoom({
     if (game.isStalemate()) return t('game.stalemate');
     if (gameResult) return t('game.draw');
     if (game.isCheck()) return t('game.check');
-    return t(roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen }));
-  }, [game, gameEnd, gameResult, isGameStarted, modalData, myColor, opponentMissing, opponentSeen, review.label, t]);
+    return t(
+      roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim }),
+      { minutes: CLAIM_WAIT_MS / 60_000 },
+    );
+  }, [claim, game, gameEnd, gameResult, isGameStarted, modalData, myColor, opponentMissing, opponentSeen, review.label, t]);
 
   const opponentName = useMemo(() => {
     const opponent = users.find((u) => {
@@ -456,7 +478,14 @@ export default function GameRoom({
       ) : !isAnyMobileDrawerOpen && (
         <MobileQuickActionBar
           actions={[
-            needsNewOpponent ? {
+            canClaimWin ? {
+              key: 'claim-win',
+              icon: Trophy,
+              label: t('game.claimWinShort'),
+              ariaLabel: t('game.claimWin'),
+              onClick: claimWin,
+              primary: true,
+            } : needsNewOpponent ? {
               key: 'new-opponent',
               icon: UserSearch,
               label: t('game.newOpponentShort'),
@@ -583,7 +612,7 @@ export default function GameRoom({
                 type="button"
                 onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
                 disabled={isMatched && !canReplaceOpponent}
-                className={`${opponentMissing && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+                className={`${opponentMissing && !canClaimWin && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
               >
                 {isMatched
                   ? <UserSearch aria-hidden="true" className="h-4 w-4" />
@@ -640,6 +669,16 @@ export default function GameRoom({
                   {gameStatus}
                 </span>
               </div>
+              {canClaimWin && (
+                <button
+                  type="button"
+                  onClick={claimWin}
+                  className="button-accent flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors"
+                >
+                  <Trophy aria-hidden="true" className="h-4 w-4" />
+                  <span>{t('game.claimWin')}</span>
+                </button>
+              )}
               <div className="flex w-full flex-col gap-2 sm:flex-row md:flex-col">
                 <div className="py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
                   {t('game.playingAsLabel')} <strong className="text-[var(--text-primary)]">{colorLabel}</strong>
@@ -699,7 +738,7 @@ export default function GameRoom({
               </div>
               <button
                 type="button"
-                onClick={onLeave}
+                onClick={() => (leavingLoses ? setLeaveRequested(true) : onLeave())}
                 className="button-danger flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
                 aria-label={t('game.leaveRoom')}
               >
@@ -806,6 +845,10 @@ export default function GameRoom({
 
       {resignRequested && !pendingRoomAction && (
         <RoomActionDialog action="localResign" onRespond={respondToResign} />
+      )}
+
+      {leaveRequested && !pendingRoomAction && (
+        <RoomActionDialog action="localLeave" onRespond={respondToLeave} />
       )}
 
       {pendingRoomAction && (

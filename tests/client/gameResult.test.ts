@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { describeGameEnd, describeGameResult, formatGameResult } from '../../src/utils/gameResult';
 import { translate } from '../../src/i18n/translations';
+import { SUPPORTED_LANGUAGES } from '../../src/i18n/language';
+import { buildPgn } from '../../src/utils/pgnExport';
 import { appendFenHistory } from '../../src/utils/fenHistoryReplay';
 
 const FOOLS_MATE = ['f3', 'e5', 'g4', 'Qh4#'];
@@ -126,4 +128,13 @@ test('endings announced by the room are described from each side', () => {
     { outcome: 'decisive', reason: 'timeout', winner: 'w' });
   assert.deepEqual(describeGameEnd({ winner: null, reason: 'agreement' }, 'w'),
     { outcome: 'draw', reason: 'agreement', winner: null });
+});
+
+test('an abandoned game has a text in every language and a score in the PGN', () => {
+  const result = describeGameEnd({ winner: 'w', reason: 'abandonment' }, 'b');
+  const texts = SUPPORTED_LANGUAGES.map((language) =>
+    formatGameResult(result, (key, params) => translate(language, key, params)).subtitle);
+  assert.equal(new Set(texts).size, SUPPORTED_LANGUAGES.length);
+  assert.ok(texts.every((text) => !text.includes('.')));
+  assert.match(buildPgn({ names: { w: 'A', b: 'B' }, endFen: new Chess().fen(), moves: [], result }), /\[Result "1-0"\]/);
 });

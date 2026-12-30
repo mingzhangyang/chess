@@ -4,6 +4,7 @@ import { isValidRoomId } from '../../shared/roomId';
 import { MatchmakingDurableObject } from './MatchmakingDurableObject';
 import { RoomDurableObject } from './RoomDurableObject';
 import { handleClientError } from './clientErrors';
+import { lastPathSegment } from './requestPath';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
 
 const EDGE_TTL_LONG_SECONDS = 31_536_000;
@@ -15,7 +16,7 @@ const HASHED_ASSET_PATH_PATTERN = /\/assets\/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$
 function resolveRealtimeTarget(pathname: string, env: Env): { fetch(request: Request): Promise<Response> } | null {
   let id: string;
   try {
-    id = decodeURIComponent(pathname.split('/').filter(Boolean).at(-1) ?? '').trim();
+    id = lastPathSegment(pathname);
   } catch {
     return null;
   }

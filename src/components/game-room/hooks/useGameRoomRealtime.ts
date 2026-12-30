@@ -84,6 +84,8 @@ interface UseGameRoomRealtimeParams {
   setPendingRoomAction: React.Dispatch<React.SetStateAction<PendingRoomAction | null>>;
   setClock: React.Dispatch<React.SetStateAction<LiveClock | null>>;
   setGameEnd: React.Dispatch<React.SetStateAction<GameEnd | null>>;
+  /** When the win over an absent opponent can be claimed (`performance.now()`). */
+  setClaimableAt: React.Dispatch<React.SetStateAction<number | null>>;
 }
 
 interface UseGameRoomRealtimeResult {
@@ -147,6 +149,7 @@ export function useGameRoomRealtime({
   setPendingRoomAction,
   setClock,
   setGameEnd,
+  setClaimableAt,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
   // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
@@ -210,6 +213,7 @@ export function useGameRoomRealtime({
         activeSocket.emit('join-room', {
           userName,
           supportsResetApproval: true,
+          supportsAbandonment: true,
           resumeToken: getResumeToken(roomId),
           timeControl,
           color: matchedColor,
@@ -252,10 +256,11 @@ export function useGameRoomRealtime({
           setConnectionBanner(t('game.disconnected'));
         }
       },
-      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, myColor }) => {
+      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, myColor }) => {
         setUsers(roomUsers);
         setClock(clock ? { snapshot: clock, receivedAt: performance.now() } : null);
         setGameEnd(result ?? null);
+        setClaimableAt(claimInMs === undefined ? null : performance.now() + claimInMs);
         // Silent when joining a game that is already over.
         if (result && !gameEndedRef.current && fenHistoryRef.current.length > 0) {
           playMoveSound('game-over');
@@ -445,6 +450,8 @@ export function useGameRoomRealtime({
       },
       onError: (payload) => {
         telemetry.warn('realtime-error', { code: payload.code });
+        // The opponent came back at the last moment, which the room state shows.
+        if (payload.code === 'cannot-claim-win') return;
         setConnectionBanner(payload.code === 'reset-update-required'
           ? t('game.resetUpdateRequired')
           : t('game.serverError', { code: payload.code }));

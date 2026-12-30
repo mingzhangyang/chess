@@ -59,6 +59,19 @@ export class RoomStateStore {
     return this.result !== null || isGameFinished(this.fen, this.fenHistory);
   }
 
+  getTimeControl(): TimeControl | null {
+    return this.clock;
+  }
+
+  getMoveCount(): number {
+    return this.fenHistory.length - 1;
+  }
+
+  /** Both sides have moved and the game is not over. Until then nobody can lose by being away. */
+  isUnderWay(): boolean {
+    return this.getMoveCount() > 1 && !this.isFinished();
+  }
+
   /** A move has been played and the game is not over. */
   isRunning(): boolean {
     return this.fenHistory.length > 1 && !this.isFinished();
@@ -220,7 +233,7 @@ export class RoomStateStore {
   /** Time runs only after both sides have moved, so nobody loses before the opponent arrives. */
   private startTurn(now: number): void {
     if (this.clock) {
-      const running = this.fenHistory.length > 2 && !this.isFinished();
+      const running = this.isUnderWay();
       this.clock = { ...this.clock, turnStartedAt: running ? now : null };
     }
   }

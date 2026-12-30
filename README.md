@@ -27,6 +27,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - In a game with a random opponent, **Find a new opponent** replaces the invite button. It is available before the first move, after the game and when the opponent is gone.
 - After a game **Rematch** asks the opponent for another one. It starts once they agree, or at once when both ask.
 - Camera and microphone stay off until you turn them on, and a call starts only when both players do. **Block** in the chat hides messages, video and sound from others in the room and turns off your own camera and microphone.
+- If the opponent leaves in mid-game, you can claim the win: at once if they chose to leave, after 2 minutes if they lost their connection. You can also keep waiting. Leaving a running game asks for confirmation.
 - Choose a time control when you create a room. Clocks start once both sides have moved and are kept by the server.
 - Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.
 - Replay shows the position before the last move and steps forward automatically. Review is read-only. Touch the board to return to the live game. The opponent can still move while you review.
@@ -136,6 +137,8 @@ Worker config is in `wrangler.toml`:
 Set `ALLOWED_ORIGINS` to the deployed app origin before production use. Generated room IDs are 10 characters; shorter custom IDs are rejected to keep room IDs difficult to guess. Rooms also enforce per-room connection and per-session message limits.
 
 Errors in visitors' browsers are sent to `/api/client-errors` and appear in the Worker log with `event: "client-error"`. Reports contain no names or room IDs. Each address may send 20 per minute.
+
+The Worker log also shows how well matching works: `queue-entered`, `queue-matched`, `queue-left`, `game-started`, `player-away`, `player-returned` and `win-claimed`. They contain no names or room IDs. The [protocol notes](docs/cloudflare-realtime-protocol.md#usage-log) describe the fields. Cloudflare keeps these logs for 3 days on the free plan and 7 days on the paid plan.
 
 Typical deployment flow:
 
