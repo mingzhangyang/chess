@@ -25,6 +25,7 @@ interface RoomConnectionHandlers {
   onAnswer?: (payload: ServerEventMap['answer']) => void;
   onIceCandidate?: (payload: ServerEventMap['ice-candidate']) => void;
   onIceServers?: (payload: ServerEventMap['ice-servers']) => void;
+  onAgentInvite?: (payload: ServerEventMap['agent-invite']) => void;
   onError?: (payload: ServerEventMap['error']) => void;
 }
 
@@ -110,6 +111,9 @@ export function useRoomConnection({ roomId, handlers }: UseRoomConnectionOptions
     });
     currentSocket.on('ice-servers', (payload) => {
       handlersRef.current.onIceServers?.(payload);
+    });
+    currentSocket.on('agent-invite', (payload) => {
+      handlersRef.current.onAgentInvite?.(payload);
     });
     currentSocket.on('error', (payload) => {
       handlersRef.current.onError?.(payload);

@@ -6,6 +6,8 @@ export interface RoomUser {
   name: string;
   role: RoomRole;
   color: PlayerColor | null;
+  /** An AI agent playing through the MCP server, not a person in a browser. */
+  agent?: boolean;
 }
 
 export interface ChatMessage {
@@ -174,6 +176,12 @@ export interface RoomStatePayload {
   role: RoomRole;
 }
 
+/** The seat reserved for the sender's AI agent. The code is `formatAgentCode(roomId, secret)`. */
+export interface AgentInvitePayload {
+  secret: string;
+  color: PlayerColor;
+}
+
 export interface ConnectedPayload {
   id: string;
 }
@@ -236,7 +244,8 @@ export type WorkerErrorCode =
   | 'action-response-without-request'
   | 'cannot-undo'
   | 'game-not-running'
-  | 'cannot-claim-win';
+  | 'cannot-claim-win'
+  | 'agent-invite-unavailable';
 
 export type MoveRejectCode =
   | 'invalid-fen'
@@ -262,6 +271,8 @@ export interface ClientEventMap {
   'request-ice-servers': undefined;
   resign: undefined;
   'claim-win': undefined;
+  /** Reserve the other seat for the sender's AI agent, or get the code again. */
+  'create-agent-invite': undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -291,6 +302,7 @@ export interface ServerEventMap {
   /** Someone else is looking for an opponent. Are you still there? */
   'match-check': undefined;
   'match-found': MatchFoundPayload;
+  'agent-invite': AgentInvitePayload;
   error: ErrorPayload;
 }
 
@@ -340,6 +352,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'request-ice-servers',
   'resign',
   'claim-win',
+  'create-agent-invite',
   'action-response',
   'offer',
   'answer',
@@ -366,6 +379,7 @@ const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
   'ice-servers',
   'match-check',
   'match-found',
+  'agent-invite',
   'error',
 ]);
 

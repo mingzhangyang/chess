@@ -7,6 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Random opponents: get paired with someone waiting for the same time control
 - Optional chess clocks, resignation and draw offers in multiplayer games
+- Bring your own AI agent: in a friends' room without a clock, your Claude or other agent can take the empty seat through the built-in MCP server
 - Single-player mode with difficulty levels
 - Level test: play computer opponents of known strength and see your likely rating range
 - Famous games: watch twelve real games from 1750 to 1999 move by move, or practice finding their moves in the vs Computer tab
@@ -37,6 +38,10 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - In the **vs Computer** tab, **Set up a position** opens an editor: pick a piece and tap squares to place it, drag to move it or off the board to remove it, then choose the side to move and the castling rights. Impossible positions (a missing king, pawns on the first or last rank, the side not to move in check) can be neither played nor shared.
 - Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
 - Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
+
+## Let your AI agent play
+
+In a friends' room without a clock, tap **Let my AI agent play** and send the message it shows to your agent. The agent connects to the MCP server at `https://<your site>/mcp` (in Claude, add it as a custom connector), joins with the code, and plays through five tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` and `resign`. Details are in the [protocol notes](docs/cloudflare-realtime-protocol.md#ai-agents).
 
 ## Level test
 

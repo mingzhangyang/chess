@@ -1,0 +1,255 @@
+// A small Model Context Protocol server, so that people can bring their own AI
+// agent (Claude, ChatGPT and others) to play in a room. Streamable HTTP
+// transport, stateless: every request is a POST answered with plain JSON, so
+// there is no session to keep and nothing to stream.
+
+import { parseAgentCode } from '../../shared/agentCode';
+
+export const MCP_PATH = '/mcp';
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+const MAX_BODY_BYTES = 16_384;
+const SERVER_VERSION = '1.0.0';
+
+export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'resign';
+
+export interface AgentRoomRequest {
+  op: AgentOp;
+  secret: string;
+  move?: string;
+  name?: string;
+}
+
+/** What the room answers. `error` is a short code; `state` describes the game for the agent. */
+export interface AgentRoomResponse {
+  error?: string;
+  state?: Record<string, unknown>;
+}
+
+export type RoomCaller = (roomId: string, request: AgentRoomRequest) => Promise<AgentRoomResponse>;
+
+const INSTRUCTIONS = [
+  'This server lets you play a game of chess in a room on the chess site, against a person or another agent.',
+  'The person who invited you gives you a code. Pass it to every tool.',
+  'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
+  'Stop when a tool reports that the game is over. Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
+].join(' ');
+
+const CODE_PROPERTY = {
+  type: 'string',
+  description: 'The invite code the person gave you, like ABCD123456.xxxxxxxx.',
+};
+
+const TOOLS = [
+  {
+    name: 'join_game',
+    title: 'Join a chess game',
+    description: 'Take the seat you were invited to. Call this first. Returns your color and the current game.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code: CODE_PROPERTY,
+        name: { type: 'string', description: 'The name to show your opponent, up to 32 characters. Optional.' },
+      },
+      required: ['code'],
+    },
+  },
+  {
+    name: 'get_state',
+    title: 'Look at the game',
+    description: 'The current position (FEN), the moves so far, whose turn it is, your legal moves and the result if the game is over.',
+    inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+  },
+  {
+    name: 'wait_for_turn',
+    title: 'Wait for your turn',
+    description: 'Waits up to about 25 seconds for your opponent to move. Returns the game; if status is still "opponent_turn", call it again.',
+    inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+  },
+  {
+    name: 'make_move',
+    title: 'Play a move',
+    description: 'Play one move when it is your turn, in SAN ("Nf3", "O-O", "e8=Q") or UCI ("g1f3", "e7e8q"). Returns the game after your move.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code: CODE_PROPERTY,
+        move: { type: 'string', description: 'Your move in SAN or UCI.' },
+      },
+      required: ['code', 'move'],
+    },
+  },
+  {
+    name: 'resign',
+    title: 'Resign',
+    description: 'Give up the game. Your opponent wins. Cannot be undone.',
+    inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+  },
+] as const;
+
+const TOOL_OPS: Record<string, AgentOp> = {
+  join_game: 'join',
+  get_state: 'state',
+  wait_for_turn: 'wait',
+  make_move: 'move',
+  resign: 'resign',
+};
+
+const ERROR_TEXT: Record<string, string> = {
+  'invalid-code': 'This code is not valid. It may be mistyped, or the game it was for has ended. Ask the person for a new code.',
+  'not-joined': 'Call join_game first.',
+  'not-your-turn': 'It is not your turn. Call wait_for_turn.',
+  'illegal-move': 'That move is not legal in this position. Choose one from legal_moves.',
+  'game-over': 'The game is over.',
+  'game-not-running': 'There is no game under way to resign.',
+  'rate-limited': 'Too many calls. Wait a few seconds before the next one.',
+};
+
+interface JsonRpcRequest {
+  jsonrpc: '2.0';
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+type JsonRpcResponse =
+  | { jsonrpc: '2.0'; id: string | number | null; result: unknown }
+  | { jsonrpc: '2.0'; id: string | number | null; error: { code: number; message: string } };
+
+function isRequest(value: unknown): value is JsonRpcRequest {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return record.jsonrpc === '2.0' && typeof record.method === 'string'
+    && (record.params === undefined || (typeof record.params === 'object' && record.params !== null));
+}
+
+function rpcError(id: JsonRpcRequest['id'], code: number, message: string): JsonRpcResponse {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function toolResult(text: string, structured?: Record<string, unknown>, isError = false) {
+  return {
+    content: [{ type: 'text', text }],
+    ...(structured && { structuredContent: structured }),
+    ...(isError && { isError: true }),
+  };
+}
+
+async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
+  const name = typeof params.name === 'string' ? params.name : '';
+  const op = TOOL_OPS[name];
+  if (!op) {
+    return null;
+  }
+  const args = typeof params.arguments === 'object' && params.arguments !== null
+    ? params.arguments as Record<string, unknown>
+    : {};
+  const code = parseAgentCode(args.code);
+  if (!code) {
+    return toolResult(ERROR_TEXT['invalid-code'], undefined, true);
+  }
+  const request: AgentRoomRequest = { op, secret: code.secret };
+  if (op === 'move') {
+    request.move = typeof args.move === 'string' ? args.move : '';
+  }
+  if (op === 'join' && typeof args.name === 'string') {
+    request.name = args.name;
+  }
+
+  const response = await callRoom(code.roomId, request);
+  if (response.error) {
+    const message = ERROR_TEXT[response.error] ?? `The room refused: ${response.error}.`;
+    return response.state
+      ? toolResult(`${message}\n\n${JSON.stringify(response.state, null, 2)}`, response.state, true)
+      : toolResult(message, undefined, true);
+  }
+  const state = response.state ?? {};
+  return toolResult(JSON.stringify(state, null, 2), state);
+}
+
+async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller): Promise<JsonRpcResponse | null> {
+  const { id, method, params = {} } = message;
+  const isNotification = id === undefined;
+
+  switch (method) {
+    case 'initialize': {
+      const requested = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      return {
+        jsonrpc: '2.0',
+        id: id ?? null,
+        result: {
+          protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'chess', title: 'Chess', version: SERVER_VERSION },
+          instructions: INSTRUCTIONS,
+        },
+      };
+    }
+    case 'ping':
+      return isNotification ? null : { jsonrpc: '2.0', id: id ?? null, result: {} };
+    case 'tools/list':
+      return { jsonrpc: '2.0', id: id ?? null, result: { tools: TOOLS } };
+    case 'tools/call': {
+      const result = await callTool(params, callRoom);
+      return result
+        ? { jsonrpc: '2.0', id: id ?? null, result }
+        : rpcError(id, -32602, `Unknown tool: ${String(params.name)}`);
+    }
+    default:
+      // Notifications such as notifications/initialized need no answer.
+      return isNotification ? null : rpcError(id, -32601, `Method not found: ${method}`);
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+export async function handleMcpRequest(request: Request, callRoom: RoomCaller): Promise<Response> {
+  if (request.method !== 'POST') {
+    // No server-to-client stream: everything is answered in the POST response.
+    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  }
+  const length = Number(request.headers.get('Content-Length') ?? 0);
+  if (length > MAX_BODY_BYTES) {
+    return json(rpcError(null, -32600, 'Request too large'), 413);
+  }
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) {
+    return json(rpcError(null, -32600, 'Request too large'), 413);
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json(rpcError(null, -32700, 'Parse error'), 400);
+  }
+
+  const messages = Array.isArray(body) ? body : [body];
+  if (messages.length === 0 || messages.length > 8) {
+    return json(rpcError(null, -32600, 'Invalid request'), 400);
+  }
+  const responses: JsonRpcResponse[] = [];
+  for (const message of messages) {
+    if (!isRequest(message)) {
+      // Responses from the client to server requests: this server sends none.
+      if (typeof message === 'object' && message !== null && 'jsonrpc' in message && !('method' in message)) {
+        continue;
+      }
+      responses.push(rpcError(null, -32600, 'Invalid request'));
+      continue;
+    }
+    const response = await handleRpc(message, callRoom);
+    if (response) {
+      responses.push(response);
+    }
+  }
+
+  if (responses.length === 0) {
+    return new Response(null, { status: 202 });
+  }
+  return json(Array.isArray(body) ? responses : responses[0]);
+}

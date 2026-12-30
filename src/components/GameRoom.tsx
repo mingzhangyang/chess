@@ -9,7 +9,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js';
 import { LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import { CLAIM_WAIT_MS, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type AgentInvitePayload, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { AgentInvitePanel } from './AgentInvitePanel';
 import type { LiveClock } from '../utils/clock';
 import { withRoom } from '../utils/roomLink';
 import { PlayerClock } from './PlayerClock';
@@ -93,6 +94,7 @@ export default function GameRoom({
   const [clock, setClock] = useState<LiveClock | null>(null);
   const [gameEnd, setGameEnd] = useState<GameEnd | null>(null);
   const [claimableAt, setClaimableAt] = useState<number | null>(null);
+  const [agentInvite, setAgentInvite] = useState<AgentInvitePayload | null>(null);
   const [resignRequested, setResignRequested] = useState(false);
   const [leaveRequested, setLeaveRequested] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -222,6 +224,7 @@ export default function GameRoom({
     setClock,
     setGameEnd,
     setClaimableAt,
+    setAgentInvite,
   });
 
   useEffect(() => {
@@ -311,10 +314,16 @@ export default function GameRoom({
   const isGameStarted = positions.length > 1;
   // The room's link is for friends, not for a game between strangers.
   const canInvite = opponentMissing && !isMatched;
+  // Agents play friends' games without a clock. Once seated they show as the opponent.
+  const canInviteAgent = canInvite && !clock && !isGameFinished;
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
-  const canRestart = canRequestRoomAction && !(isMatched && opponentMissing);
+  // An AI agent cannot answer undo, swap, draw or restart requests.
+  const opponentIsAgent = !!myColor && users.some((user) => user.agent && user.color !== myColor);
+  const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
+  const canRestart = canRequestRoomAction && !(isMatched && opponentMissing)
+    && !(opponentIsAgent && isGameStarted && !isGameFinished);
 
   const handleResetGame = useCallback(() => {
     if (!canRestart || !socket) return;
@@ -325,20 +334,20 @@ export default function GameRoom({
   }, [canRestart, socket, premove.cancel]);
 
   const requestUndo = useCallback(() => {
-    if (!canRequestRoomAction || !socket) {
+    if (!canAskOpponent || !socket) {
       return;
     }
     premove.cancel();
     socket.emit('request-undo');
-  }, [canRequestRoomAction, socket, premove.cancel]);
+  }, [canAskOpponent, socket, premove.cancel]);
 
   const requestSwap = useCallback(() => {
-    if (!canRequestRoomAction || !socket) {
+    if (!canAskOpponent || !socket) {
       return;
     }
     premove.cancel();
     socket.emit('request-swap');
-  }, [canRequestRoomAction, socket, premove.cancel]);
+  }, [canAskOpponent, socket, premove.cancel]);
 
   const canEndGame = canRequestRoomAction && !isGameFinished && isGameStarted;
 
@@ -357,8 +366,8 @@ export default function GameRoom({
   }, [onLeave]);
 
   const offerDraw = useCallback(() => {
-    if (canEndGame) socket?.emit('request-draw');
-  }, [canEndGame, socket]);
+    if (canEndGame && !opponentIsAgent) socket?.emit('request-draw');
+  }, [canEndGame, opponentIsAgent, socket]);
 
   const respondToResign = useCallback((confirmed: boolean) => {
     setResignRequested(false);
@@ -419,21 +428,25 @@ export default function GameRoom({
     );
   }, [claim, game, gameEnd, gameResult, isGameStarted, modalData, myColor, opponentMissing, opponentSeen, review.label, t]);
 
+  const displayName = useCallback(
+    (user: RoomUser | undefined) => user?.agent ? t('agent.label', { name: user.name }) : user?.name,
+    [t],
+  );
   const opponentName = useMemo(() => {
     const opponent = users.find((u) => {
       const isSelf = !!clientId && u.id === clientId;
       if (isSelf) return false;
       return (u.role ?? 'player') === 'player';
     });
-    return opponent?.name || t('game.opponentFallback');
-  }, [clientId, users, t]);
+    return displayName(opponent) || t('game.opponentFallback');
+  }, [clientId, users, t, displayName]);
 
   const emptyChatText = t(canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting');
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
   const players = useMemo(() => ({
     names: {
-      w: users.find(user => user.color === 'w')?.name || t('common.white'),
-      b: users.find(user => user.color === 'b')?.name || t('common.black'),
+      w: displayName(users.find(user => user.color === 'w')) || t('common.white'),
+      b: displayName(users.find(user => user.color === 'b')) || t('common.black'),
     },
     reviewLabel: review.label,
     reviewControls: review.end > 0 ? <ReviewControls review={review} /> : null,
@@ -447,7 +460,7 @@ export default function GameRoom({
     } : undefined,
     clockRunning: !!clock?.snapshot.running,
     you: opponentMissing ? null : myColor,
-  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing]);
+  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName]);
 
   // Only the two players can call each other. Seats are unknown until the room has answered.
   const isSpectator = users.length > 0 && !myColor;
@@ -506,7 +519,7 @@ export default function GameRoom({
               label: t('single.undo'),
               ariaLabel: t('game.requestUndo'),
               onClick: requestUndo,
-              disabled: !canRequestRoomAction,
+              disabled: !canAskOpponent,
             },
             {
               key: 'chat',
@@ -614,6 +627,14 @@ export default function GameRoom({
                 : <UserPlus aria-hidden="true" className="h-4 w-4" />}
               <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
             </button>
+            {canInviteAgent && (
+              <AgentInvitePanel
+                roomId={roomId}
+                invite={agentInvite}
+                onRequestInvite={() => socket?.emit('create-agent-invite')}
+                onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
+              />
+            )}
           </header>
 
           <div className="hidden min-h-32 px-5 pb-3 pt-3 md:order-3 md:flex md:flex-1 md:shrink-0">
@@ -650,7 +671,7 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={requestUndo}
-                  disabled={!canRequestRoomAction}
+                  disabled={!canAskOpponent}
                   className="button-neutral action-tile"
                   title={t('single.undoMove')}
                   aria-label={t('single.undoMove')}
@@ -661,7 +682,7 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={requestSwap}
-                  disabled={!canRequestRoomAction}
+                  disabled={!canAskOpponent}
                   className="button-neutral action-tile"
                   title={t('single.swapColors')}
                   aria-label={t('single.swapColors')}
@@ -672,7 +693,7 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={offerDraw}
-                  disabled={!canEndGame}
+                  disabled={!canEndGame || opponentIsAgent}
                   className="button-neutral action-tile"
                 >
                   <Handshake aria-hidden="true" size={16} />

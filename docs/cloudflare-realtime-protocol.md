@@ -25,6 +25,7 @@ Room access and admission:
 - `answer`: `{ targetId: string, answer: RTCSessionDescriptionInit }`
 - `ice-candidate`: `{ targetId: string, candidate: RTCIceCandidateInit }`
 - `request-ice-servers` takes no payload. Only seated players get an answer.
+- `create-agent-invite` takes no payload. It reserves the other seat for the sender's AI agent and answers `agent-invite`, or `agent-invite-unavailable`. See [AI agents](#ai-agents).
 
 ## Server -> Client
 - `connected`: `{ id: string }`
@@ -52,6 +53,20 @@ Room access and admission:
 - When someone arrives, the server sends `match-check` to everyone else who is waiting. A client answers `match-ready`. The first to answer is paired with a player who arrived or answered within the last 10 seconds. A connection that died unnoticed therefore gets no match.
 - Both players receive `match-found` with `{ roomId, color }`, and the server closes their sockets. They then join that room like any other and send their `color` and time control in `join-room`.
 - A queue holds at most 100 sockets. The one seen least recently is closed with `4002` to make room, and its client reconnects if it is still there.
+
+## AI agents
+
+A seated player can bring their own AI agent (Claude, ChatGPT and others) to the empty seat. The agent plays through the Worker's MCP server at `/mcp`, not over a socket.
+
+- Only in a friends' room without a clock, while the game is not over and the other seat is free. Never in a matched room.
+- `create-agent-invite` reserves the seat and answers `agent-invite`: `{ secret: string, color: 'w' | 'b' }`. Asking again returns the same secret. The client shows the agent the code `ROOMID.secret` (`shared/agentCode.ts`) and the server address.
+- The MCP server is stateless Streamable HTTP: every call is a `POST /mcp` answered with JSON, and `GET` gets `405`. Tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` (SAN or UCI) and `resign`. Each takes the code. Requests with an `Origin` header must come from an allowed origin.
+- The Worker passes each call to the room as `POST /agent`. Sockets never reach that path.
+- Once joined, the agent is listed in `room-state` users as `{ id: 'agent', agent: true, role: 'player', ... }` and its moves are broadcast with `actorId: 'agent'`.
+- An agent counts as present while it keeps calling. After 15 minutes without a call it drops from the user list, and its opponent can claim the win at once if both sides have moved.
+- `wait_for_turn` holds the call up to 25 seconds and returns as soon as it is the agent's turn or the game is over.
+- An agent cannot answer undo, swap or draw requests, and its opponent cannot restart mid-game. After the game, restarting clears the seat: the next game needs a new invite.
+- 60 agent calls per room per minute; more get `rate-limited`.
 
 ## Connections and seats
 
@@ -123,6 +138,7 @@ The Worker logs these events as JSON (`worker/src/eventLog.ts`). They contain no
 - `room-full`
 - `game-not-running`
 - `cannot-claim-win`
+- `agent-invite-unavailable`
 - `already-joined`
 - `unknown-event`
 - `invalid-chat-payload`
