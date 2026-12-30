@@ -26,11 +26,11 @@ test('a position is set up by tapping and dragging, and the address follows the 
 
   await page.getByRole('button', { name: 'Clear board' }).click();
   await expect(page.getByText('White needs exactly one king.')).toBeVisible();
-  await page.getByRole('button', { name: 'White King' }).click();
+  await page.getByRole('button', { name: 'White king', exact: true }).click();
   await page.locator('[data-board-cell="e1"]').click();
-  await page.getByRole('button', { name: 'Black King' }).click();
+  await page.getByRole('button', { name: 'Black king', exact: true }).click();
   await page.locator('[data-board-cell="e8"]').click();
-  await page.getByRole('button', { name: 'White Queen' }).click();
+  await page.getByRole('button', { name: 'White queen', exact: true }).click();
   await page.locator('[data-board-cell="d1"]').click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page).toHaveURL(/[?]fen=4k3\/8\/8\/8\/8\/8\/8\/3QK3_w_-_-_0_1$/);

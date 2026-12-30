@@ -55,7 +55,7 @@ test('choosing a position shows its goal and a pressed-state colour choice', () 
 
 test('starting a game hands the chosen position and colour to the app', () => {
   assert.match(lobby, /onJoinSinglePlayer: \(difficulty: string, start\?: SinglePlayerStart\) => void/);
-  assert.match(lobby, /onJoinSinglePlayer\(difficulty, selectedPosition \? \{ position: selectedPosition, playerColor \} : undefined\)/);
+  assert.match(lobby, /onJoinSinglePlayer\(difficulty, selectedPosition \? \{ position: selectedPosition, playerColor \}\s+: selectedCustom \? \{ fen: selectedCustom, playerColor \} : undefined\)/);
   assert.match(app, /singlePlayerMode\.start|start: /);
   assert.match(app, /<SinglePlayerRoom[\s\S]*?position=\{singlePlayerMode\.start\?\.position/);
   assert.match(app, /<SinglePlayerRoom[\s\S]*?initialPlayerColor=\{singlePlayerMode\.start\?\.playerColor/);
