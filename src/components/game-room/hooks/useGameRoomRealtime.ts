@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { GameEnd, PlayerColor, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
+import type { AgentInvitePayload, GameEnd, PlayerColor, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
 import type { RoomChatMessage } from '../ChatPanel';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
@@ -86,6 +86,8 @@ interface UseGameRoomRealtimeParams {
   setGameEnd: React.Dispatch<React.SetStateAction<GameEnd | null>>;
   /** When the win over an absent opponent can be claimed (`performance.now()`). */
   setClaimableAt: React.Dispatch<React.SetStateAction<number | null>>;
+  /** The seat this player reserved for their AI agent. */
+  setAgentInvite: React.Dispatch<React.SetStateAction<AgentInvitePayload | null>>;
 }
 
 interface UseGameRoomRealtimeResult {
@@ -150,6 +152,7 @@ export function useGameRoomRealtime({
   setClock,
   setGameEnd,
   setClaimableAt,
+  setAgentInvite,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
   // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
@@ -384,6 +387,8 @@ export function useGameRoomRealtime({
       },
       onResetGame: () => {
         invalidatePremove();
+        // An invite is for one game.
+        setAgentInvite(null);
         pendingMoveRef.current = null;
         const initialGame = new Chess();
         fenHistoryRef.current = [initialGame.fen()];
@@ -448,10 +453,17 @@ export function useGameRoomRealtime({
       onIceServers: ({ iceServers }) => {
         iceServersWaiterRef.current?.(iceServers);
       },
+      onAgentInvite: (invite) => {
+        setAgentInvite(invite);
+      },
       onError: (payload) => {
         telemetry.warn('realtime-error', { code: payload.code });
         // The opponent came back at the last moment, which the room state shows.
         if (payload.code === 'cannot-claim-win') return;
+        if (payload.code === 'agent-invite-unavailable') {
+          setConnectionBanner(t('agent.unavailable'));
+          return;
+        }
         setConnectionBanner(payload.code === 'reset-update-required'
           ? t('game.resetUpdateRequired')
           : t('game.serverError', { code: payload.code }));

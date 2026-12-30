@@ -163,3 +163,60 @@ for (const page of ['/zh', '/fr', '/es', '/ja', '/privacy', '/zh/privacy', '/ja/
     assert.equal(url, `https://example.test${page}/?room=ABCDEFGHJK`);
   });
 }
+
+function createMcpEnv() {
+  const roomCalls: { name: string; url: string; body: unknown }[] = [];
+  const env = {
+    ALLOWED_ORIGINS: 'https://chess.example',
+    ROOMS: {
+      idFromName: (name: string) => ({ name }),
+      get: (id: { name: string }) => ({
+        fetch: async (request: Request) => {
+          roomCalls.push({ name: id.name, url: request.url, body: await request.json() });
+          return Response.json({ state: { status: 'your_turn' } });
+        },
+      }),
+    },
+  } as any;
+  return { env, roomCalls };
+}
+
+function mcpCall(headers: Record<string, string> = {}) {
+  return new Request('https://chess.example/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'get_state', arguments: { code: `ROOM123456.${'s'.repeat(32)}` } },
+    }),
+  });
+}
+
+test('/mcp passes an agent call to the room on the internal agent path', async () => {
+  const { env, roomCalls } = createMcpEnv();
+  const response = await app.fetch(mcpCall(), env, ctx);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { result: { structuredContent: unknown } };
+  assert.deepEqual(body.result.structuredContent, { status: 'your_turn' });
+  assert.deepEqual(roomCalls, [{
+    name: 'ROOM123456',
+    url: 'https://room/agent',
+    body: { op: 'state', secret: 's'.repeat(32) },
+  }]);
+  assert.ok(response.headers.get('X-Content-Type-Options'));
+});
+
+test('/mcp refuses calls from other sites\' pages', async () => {
+  const { env, roomCalls } = createMcpEnv();
+  const response = await app.fetch(mcpCall({ Origin: 'https://attacker.example' }), env, ctx);
+  assert.equal(response.status, 403);
+  assert.equal(roomCalls.length, 0);
+  assert.equal((await app.fetch(mcpCall({ Origin: 'https://chess.example' }), env, ctx)).status, 200);
+});
+
+test('room sockets never reach the agent path', async () => {
+  const { env, calls } = createEnv();
+  const response = await app.fetch(new Request('https://example.test/agent', { method: 'POST' }), env, ctx);
+  assert.equal(calls.length, 0);
+  assert.equal(await response.text(), 'asset-response');
+});

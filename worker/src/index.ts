@@ -2,7 +2,8 @@ import type { Env } from './types';
 import { MATCH_QUEUE_IDS } from '../../shared/realtimeProtocol';
 import { isValidRoomId } from '../../shared/roomId';
 import { MatchmakingDurableObject } from './MatchmakingDurableObject';
-import { RoomDurableObject } from './RoomDurableObject';
+import { AGENT_REQUEST_PATH, RoomDurableObject } from './RoomDurableObject';
+import { MCP_PATH, handleMcpRequest, type AgentRoomResponse } from './mcp';
 import { handleClientError } from './clientErrors';
 import { lastPathSegment } from './requestPath';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
@@ -66,6 +67,24 @@ const app: ExportedHandler<Env> = {
 
     if (url.pathname === '/api/health') {
       return withSecurityHeaders(Response.json({ status: 'ok' }), { isSecure: url.protocol === 'https:' });
+    }
+
+    if (url.pathname === MCP_PATH) {
+      // MCP clients call from servers and send no Origin. A browser page from elsewhere does.
+      if (request.headers.has('Origin') && !isAllowedOrigin(request, env.ALLOWED_ORIGINS)) {
+        return withSecurityHeaders(Response.json({ error: 'origin-not-allowed' }, { status: 403 }), {
+          isSecure: url.protocol === 'https:',
+        });
+      }
+      const response = await handleMcpRequest(request, async (roomId, agentRequest) => {
+        const room = env.ROOMS.get(env.ROOMS.idFromName(roomId));
+        const answer = await room.fetch(new Request(`https://room${AGENT_REQUEST_PATH}`, {
+          method: 'POST',
+          body: JSON.stringify(agentRequest),
+        }));
+        return answer.json() as Promise<AgentRoomResponse>;
+      });
+      return withSecurityHeaders(response, { isSecure: url.protocol === 'https:' });
     }
 
     if (url.pathname === '/api/client-errors') {

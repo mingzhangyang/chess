@@ -128,6 +128,11 @@ export class SeatStore {
     return openings.length > 0 ? Math.min(...openings) : null;
   }
 
+  /** Nobody sits there and no absent owner is holding it. */
+  isFree(color: PlayerColor, occupied: ReadonlySet<PlayerColor>, now: number): boolean {
+    return !occupied.has(color) && this.isOpen(color, now);
+  }
+
   private isOpen(color: PlayerColor, now: number): boolean {
     const seat = this.seats[color];
     return !seat || (seat.openFrom !== null && seat.openFrom <= now);

@@ -1,0 +1,124 @@
+import { isObjectRecord } from '../../shared/realtimeProtocol';
+import { isAgentSecret } from '../../shared/agentCode';
+import type { PlayerColor } from './types';
+
+/** An agent that has not called for this long counts as gone, and its opponent may claim the win. */
+export const AGENT_AWAY_MS = 15 * 60_000;
+/** The id the agent has in the room's user list and in move broadcasts. */
+export const AGENT_USER_ID = 'agent';
+export const DEFAULT_AGENT_NAME = 'AI agent';
+
+const SECRET_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const SECRET_LENGTH = 32;
+
+interface AgentSeatState {
+  color: PlayerColor;
+  secret: string;
+  name: string;
+  /** Null until the agent has used the invite. */
+  joinedAt: number | null;
+  lastSeenAt: number;
+}
+
+function createSecret(): string {
+  const values = new Uint32Array(SECRET_LENGTH);
+  globalThis.crypto.getRandomValues(values);
+  return Array.from(values, (value) => SECRET_ALPHABET[value % SECRET_ALPHABET.length]).join('');
+}
+
+/** Compares without stopping at the first difference. */
+function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return difference === 0;
+}
+
+function normalizeAgentName(input: unknown): string {
+  const trimmed = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
+  return trimmed ? trimmed.slice(0, 32) : DEFAULT_AGENT_NAME;
+}
+
+/**
+ * The seat a player has reserved for an AI agent. The agent plays over HTTP,
+ * so unlike a person it has no socket: it counts as present while it keeps calling.
+ */
+export class AgentSeat {
+  private seat: AgentSeatState | null = null;
+
+  hydrate(stored: unknown): void {
+    this.seat = null;
+    if (!isObjectRecord(stored)) {
+      return;
+    }
+    const { color, secret, name, joinedAt, lastSeenAt } = stored;
+    if ((color === 'w' || color === 'b') && isAgentSecret(secret)
+      && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
+      && typeof lastSeenAt === 'number') {
+      this.seat = { color, secret, name, joinedAt, lastSeenAt };
+    }
+  }
+
+  serialize(): AgentSeatState | null {
+    return this.seat;
+  }
+
+  get color(): PlayerColor | null {
+    return this.seat?.color ?? null;
+  }
+
+  get secret(): string | null {
+    return this.seat?.secret ?? null;
+  }
+
+  get name(): string {
+    return this.seat?.name ?? DEFAULT_AGENT_NAME;
+  }
+
+  /** Reserves `color` for an agent and returns the secret it will use. */
+  reserve(color: PlayerColor, now: number): string {
+    const secret = createSecret();
+    this.seat = { color, secret, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now };
+    return secret;
+  }
+
+  matches(secret: string): boolean {
+    return !!this.seat && sameSecret(this.seat.secret, secret);
+  }
+
+  join(name: unknown, now: number): void {
+    if (this.seat) {
+      this.seat.name = normalizeAgentName(name);
+      this.seat.joinedAt ??= now;
+      this.seat.lastSeenAt = now;
+    }
+  }
+
+  touch(now: number): void {
+    if (this.seat) {
+      this.seat.lastSeenAt = now;
+    }
+  }
+
+  hasJoined(): boolean {
+    return this.seat?.joinedAt != null;
+  }
+
+  /** Joined and heard from recently. */
+  isPresent(now: number): boolean {
+    return this.hasJoined() && now < this.seat!.lastSeenAt + AGENT_AWAY_MS;
+  }
+
+  /** When a present agent will count as gone, or null. */
+  awayAt(now: number): number | null {
+    return this.isPresent(now) ? this.seat!.lastSeenAt + AGENT_AWAY_MS : null;
+  }
+
+  clear(): void {
+    this.seat = null;
+  }
+}
