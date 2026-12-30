@@ -25,6 +25,7 @@ import { MobileTurnStatus } from './MobileTurnStatus';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 import { useGameReview } from '../hooks/useGameReview';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { replayFenHistory, type FenReplayCache } from '../utils/fenHistoryReplay';
 import { useGameRoomRealtime } from './game-room/hooks/useGameRoomRealtime';
 import { useGameRoomMoveHandlers } from './game-room/hooks/useGameRoomMoveHandlers';
@@ -132,6 +133,8 @@ export default function GameRoom({
     [game, gameEnd, myColor, fenHistory],
   );
   const isGameFinished = gameResult !== null;
+  // Keep the screen on while the game is still being played.
+  useScreenWakeLock(!isGameFinished);
 
   useEffect(() => {
     gameRef.current = game;

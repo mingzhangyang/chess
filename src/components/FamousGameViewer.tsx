@@ -6,6 +6,7 @@ import type { FamousGame } from '../data/famousGames';
 import { getFamousPosition } from '../data/famousPositions';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { useGameReview } from '../hooks/useGameReview';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { useMoveHighlights } from '../hooks/useMoveHighlights';
 import { useI18n } from '../i18n/I18nContext';
 import { capturesFromMoves } from '../utils/boardPlayers';
@@ -37,6 +38,8 @@ export default function FamousGameViewer({ game, onLeave, onNext }: FamousGameVi
   const positions = useMemo(() => [...moves.map((move) => move.before), moves.at(-1)!.after], [moves]);
   const finalBoard = useMemo(() => new Chess(positions.at(-1)), [positions]);
   const review = useGameReview(positions);
+  // Stepping through moves counts as touching the screen; only autoplay needs the lock.
+  useScreenWakeLock(review.replaying);
   const { go } = review;
   const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(positions[0]);
   const history = useMemo(() => moves.map((move) => move.san), [moves]);
