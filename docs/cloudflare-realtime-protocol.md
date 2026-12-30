@@ -15,10 +15,10 @@ Room access and admission:
 - Each session is also subject to an overall message limit, a chat limit, and a signaling limit in a rolling 10-second window.
 
 ## Client -> Server
-- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs }, color?: 'w' | 'b' }`. `color` picks between open seats and never takes one from its owner.
+- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, supportsAbandonment?: boolean, timeControl?: { initialMs, incrementMs }, color?: 'w' | 'b' }`. `color` picks between open seats and never takes one from its owner.
 - `chat-message`: `string`
 - `chess-move`: `{ requestId: string, fen: string }`
-- `request-undo`, `request-swap`, `request-reset`, `request-draw` and `resign` take no payload.
+- `request-undo`, `request-swap`, `request-reset`, `request-draw`, `resign` and `claim-win` take no payload.
 - `reset-game` is a legacy alias for `request-reset` with identical checks.
 - `action-response` takes `{ requestId: string, accept: boolean }`.
 - `offer`: `{ targetId: string, offer: RTCSessionDescriptionInit }`
@@ -28,7 +28,7 @@ Room access and admission:
 
 ## Server -> Client
 - `connected`: `{ id: string }`
-- `room-state`: `{ users, fen, fenHistory, clock?, result?, myColor, role }`
+- `room-state`: `{ users, fen, fenHistory, clock?, result?, claimInMs?, myColor, role }`
 - `user-joined`: `user`
 - `user-left`: `userId`
 - `seat-updated`: `{ role, myColor }`
@@ -73,12 +73,39 @@ A draw offer uses the same approval flow. It stays open when the offering player
 
 ## Results and clocks
 
-- `result` is `{ winner, reason }` with reason `resignation`, `agreement` or `timeout`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
+- `result` is `{ winner, reason }` with reason `resignation`, `agreement`, `timeout` or `abandonment`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
 - `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and an approved reset starts a new game.
+- `claim-win` ends the game with `abandonment` while the opponent is gone. The rules are the same in every room, timed or not:
+  - Both sides must have moved. Otherwise there is nothing to win, and the seat may never have been used.
+  - An opponent who closed with code `1000` gives up the win at once. After a lost connection the player must wait `CLAIM_WAIT_MS` (2 minutes), because a phone drops its connection when the player looks at another app.
+  - The wait also starts anew when the waiting player joins again. After an outage the first one back therefore cannot win at once.
+  - The server never ends a game by itself for this reason. In a timed game the clock keeps running and may end it first.
+- `claimInMs` in `room-state` is personal. It is the time until this player can claim the win, `0` for now, and absent when there is nothing to claim. A claim that comes too early, or after the opponent returned, gets `cannot-claim-win`.
+- A client that does not send `supportsAbandonment: true` receives `resignation` in place of `abandonment`.
 - `timeControl` counts only when the sender is alone in a room where nothing has been played. `initialMs` is 30,000–10,800,000 and `incrementMs` is 0–60,000. Invalid values are ignored, which means no time limit.
 - `clock` is `{ initialMs, incrementMs, w, b, running }`. `w` and `b` are the milliseconds left when the message was sent. `running` is the side whose time is ticking, or `null`.
 - Time runs only after both sides have moved. It keeps running while a player is disconnected. The server decides timeouts from its own clock, by alarm and before each command. Running out of time against a bare king is a draw.
 - An undo keeps the remaining times. A reset restores them.
+
+## Usage log
+
+The Worker logs these events as JSON (`worker/src/eventLog.ts`). They contain no names, tokens, session IDs or room IDs. `timeControl` is a name such as `5+3`, or `unlimited`.
+
+| `event` | Written when | Other fields |
+| --- | --- | --- |
+| `queue-entered` | Someone starts to look for an opponent | `waiting`: others already in the queue |
+| `queue-matched` | Once for each of the two players | `waitedMs` |
+| `queue-left` | Someone leaves without a match | `waitedMs`, `reason`: `cancelled`, `dropped` or `queue-full` |
+| `game-started` | Both sides have moved | `matched` |
+| `player-away` | A player leaves a game in progress | `matched`, `moves`, `reason`: `left` or `dropped` |
+| `player-returned` | That player is back and the game still in progress | `matched`, `moves`, `awayMs` |
+| `win-claimed` | The other player claimed the win | `matched`, `moves` |
+
+- `matched` tells games between strangers from games between friends.
+- A searching client that loses its connection reconnects, which counts as `dropped` and then as a new `queue-entered` with a new wait.
+- Closing the tab counts as `dropped`. `left` and `cancelled` mean that the player pressed the button.
+- A deploy drops every connection without a `player-away`. The players then return with an `awayMs` close to 0.
+- An undone and replayed first move writes `game-started` again.
 
 ## Validation Bounds
 - Max inbound websocket message size: `64,000` bytes.
@@ -95,6 +122,7 @@ A draw offer uses the same approval flow. It stays open when the offering player
 - `not-joined`
 - `room-full`
 - `game-not-running`
+- `cannot-claim-win`
 - `already-joined`
 - `unknown-event`
 - `invalid-chat-payload`

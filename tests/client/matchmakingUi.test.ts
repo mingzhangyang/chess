@@ -107,6 +107,7 @@ test('matching is translated into every language', () => {
       ...Object.fromEntries([
         'newOpponent', 'newOpponentShort', 'block', 'unblock', 'blockHelp', 'blocked', 'startAsWhite', 'startAsBlack',
         'rematch', 'rematchRequestPrompt', 'awaitingResetApproval', 'resetRequestRejected', 'emptyChatGreeting', 'enable', 'mediaDisabled',
+        'claimLater', 'claimNow', 'claimWin', 'claimWinShort', 'confirmLeave',
       ].map((key) => [key, game[key]])),
       matchTitle: app.matchTitle,
     };

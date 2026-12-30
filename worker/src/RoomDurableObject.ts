@@ -11,6 +11,7 @@ import {
   validateChatPayload,
   validateTargetedSignalPayload,
 } from './payloadValidation';
+import { logEvent, timeControlName, type GameEvent } from './eventLog';
 import { SlidingWindowRateLimiter } from './rateLimiter';
 import {
   HEARTBEAT_REQUEST,
@@ -24,13 +25,14 @@ import {
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
-import { SEAT_HOLD_MS, SeatStore } from './SeatStore';
+import { SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
 
 interface JoinPayload {
   userName?: unknown;
   supportsResetApproval?: unknown;
+  supportsAbandonment?: unknown;
   resumeToken?: unknown;
   timeControl?: unknown;
   color?: unknown;
@@ -117,6 +119,8 @@ export class RoomDurableObject {
   private readonly sessions: SessionRegistry;
   private readonly seats = new SeatStore();
   private expiresAt = 0;
+  /** The players were brought together by the matchmaker. Only used for the log. */
+  private matched = false;
   private alarmAt: number | null = null;
   private readonly rateLimiters = new Map<WebSocket, SessionRateLimiters>();
   private pendingRoomAction: PendingRoomAction | null = null;
@@ -138,6 +142,7 @@ export class RoomDurableObject {
       const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
       const occupancy = isObjectRecord(stored) ? stored : {};
       this.seats.hydrate(occupancy.seats, this.sessions.occupiedSeats(), Date.now());
+      this.matched = occupancy.matched === true;
       this.expiresAt = typeof occupancy.expiresAt === 'number' ? occupancy.expiresAt : Date.now() + ROOM_TTL_MS;
     });
     this.state.setWebSocketAutoResponse(
@@ -260,6 +265,10 @@ export class RoomDurableObject {
         this.enqueueSessionCommand(ws, session, () => this.handleResign(ws, session));
         return;
       }
+      case 'claim-win': {
+        this.enqueueSessionCommand(ws, session, () => this.handleClaimWin(ws, session));
+        return;
+      }
       case 'action-response': {
         this.enqueueSessionCommand(ws, session, () => this.handleActionResponse(ws, session, event.payload));
         return;
@@ -349,6 +358,7 @@ export class RoomDurableObject {
     await this.state.storage.put(OCCUPANCY_STORAGE_KEY, {
       seats: this.seats.serialize(),
       expiresAt: this.expiresAt,
+      matched: this.matched,
     });
   }
 
@@ -358,6 +368,7 @@ export class RoomDurableObject {
     }
     this.roomState.clear();
     this.seats.clear();
+    this.matched = false;
     this.pendingRoomAction = null;
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
@@ -396,8 +407,17 @@ export class RoomDurableObject {
     session.joined = true;
     session.resumeToken = token;
     session.supportsResetApproval = payload?.supportsResetApproval === true;
+    session.supportsAbandonment = payload?.supportsAbandonment === true;
     const preferred = payload?.color === 'w' || payload?.color === 'b' ? payload.color : undefined;
-    session.color = this.seats.claim(token, occupied, Date.now(), preferred);
+    // Only the matchmaker gives out colors.
+    this.matched ||= preferred !== undefined;
+    const now = Date.now();
+    const ownColor = this.seats.owns(token, occupied);
+    const awayMs = ownColor && this.seats.awayMs(ownColor, now);
+    if (awayMs !== null) {
+      this.logGame({ event: 'player-returned', moves: this.roomState.getMoveCount(), awayMs });
+    }
+    session.color = this.seats.claim(token, occupied, now, preferred);
     session.role = session.color ? 'player' : 'spectator';
     ws.serializeAttachment(session);
     if (this.sessions.joined().length === 1 && isTimeControl(payload?.timeControl)) {
@@ -480,6 +500,30 @@ export class RoomDurableObject {
     await this.announceGameEnd();
   }
 
+  /** The opponent is gone. Playing on is still possible, so the player has to ask for the win. */
+  private async handleClaimWin(ws: WebSocket, session: Session): Promise<void> {
+    if (!session.color || this.claimInMs(session, Date.now()) !== 0) {
+      this.sendError(ws, 'cannot-claim-win');
+      return;
+    }
+    this.logGame({ event: 'win-claimed', moves: this.roomState.getMoveCount() });
+    await this.roomState.finish({ winner: session.color, reason: 'abandonment' }, Date.now());
+    await this.announceGameEnd();
+  }
+
+  /** Undefined if there is no win to claim, now or later. */
+  private claimInMs(session: Session, now: number): number | undefined {
+    const from = session.color && this.roomState.isUnderWay() ? this.seats.claimableFrom(session.color) : null;
+    return from === null ? undefined : Math.max(0, from - now);
+  }
+
+  /** Before both sides have moved and after the end, coming and going means nothing. */
+  private logGame(event: GameEvent): void {
+    if (this.roomState.isUnderWay()) {
+      logEvent({ ...event, matched: this.matched, timeControl: timeControlName(this.roomState.getTimeControl()) });
+    }
+  }
+
   private async clearPendingRoomAction(): Promise<void> {
     this.pendingRoomAction = null;
     await this.state.storage.delete(PENDING_ACTION_STORAGE_KEY);
@@ -532,6 +576,10 @@ export class RoomDurableObject {
     if ('code' in result) {
       this.sendMoveRejected(ws, moveRequest.requestId, result.code);
       return;
+    }
+
+    if (this.roomState.getMoveCount() === 2) {
+      this.logGame({ event: 'game-started' });
     }
 
     // A draw may be offered along with a move. The opponent declines by playing on.
@@ -824,7 +872,8 @@ export class RoomDurableObject {
 
     const now = Date.now();
     if (session.color) {
-      this.seats.vacate(session.color, left ? now : now + SEAT_HOLD_MS);
+      this.seats.vacate(session.color, now, left);
+      this.logGame({ event: 'player-away', moves: this.roomState.getMoveCount(), reason: left ? 'left' : 'dropped' });
     }
     this.fillOpenSeats(now);
     this.syncRoomStateToAll();
@@ -861,8 +910,10 @@ export class RoomDurableObject {
     const users = this.sessions.users();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();
-    const clock = this.roomState.getClock(Date.now());
+    const now = Date.now();
+    const clock = this.roomState.getClock(now);
     const result = this.roomState.getResult();
+    const resultForOldClients = result?.reason === 'abandonment' ? { ...result, reason: 'resignation' as const } : result;
     for (const [ws, session] of this.sessions.joined()) {
       this.send(ws, {
         type: 'room-state',
@@ -871,7 +922,8 @@ export class RoomDurableObject {
           fen,
           fenHistory,
           clock,
-          result,
+          result: session.supportsAbandonment ? result : resultForOldClients,
+          claimInMs: this.claimInMs(session, now),
           myColor: session.color,
           role: session.role,
         },
