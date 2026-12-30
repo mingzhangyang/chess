@@ -9,6 +9,7 @@ import { getTabStorage } from './utils/resumeToken';
 import {
   forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom, type ActiveRoom,
 } from './utils/roomLink';
+import { hasPositionParameter, positionFromUrl, withPosition } from './utils/positionLink';
 import { FAMOUS_GAMES, type FamousGame } from './data/famousGames';
 import { getFamousPosition } from './data/famousPositions';
 import { RatingTestPanel, formatRatingProgress } from './components/RatingTestPanel';
@@ -20,6 +21,7 @@ const GameRoom = lazy(() => import('./components/GameRoom'));
 const SinglePlayerRoom = lazy(() => import('./components/SinglePlayerRoom'));
 const FamousGameRoom = lazy(() => import('./components/FamousGameRoom'));
 const FamousGameViewer = lazy(() => import('./components/FamousGameViewer'));
+const PositionSetupRoom = lazy(() => import('./components/PositionSetupRoom'));
 const APP_THEME_STORAGE_KEY = 'app-theme';
 const INSTALL_BANNER_HANDLED_STORAGE_KEY = 'install-banner-handled';
 
@@ -50,6 +52,24 @@ export default function App() {
     () => readActiveRoom(invitedRoomId, getTabStorage()),
   );
   const [search, setSearch] = useState<OpponentSearchRequest | null>(null);
+  // A shared position opens its own page, unless the link is also an invite to a room.
+  const [positionSetup, setPositionSetup] = useState<{ fen: string | null; fromLink: boolean; editing: boolean } | null>(
+    () => (!invitedRoomId && hasPositionParameter(window.location.href)
+      ? { fen: positionFromUrl(window.location.href), fromLink: true, editing: false }
+      : null),
+  );
+  // The last position set up, offered as a starting position against the computer.
+  const [customPosition, setCustomPosition] = useState<string | null>(null);
+  const [openCustomPosition, setOpenCustomPosition] = useState(false);
+  const leavePositionSetup = useCallback(() => {
+    window.history.replaceState(window.history.state, '', withPosition(window.location.href, null));
+    setPositionSetup(null);
+  }, []);
+  const playFromPosition = useCallback((fen: string) => {
+    leavePositionSetup();
+    setCustomPosition(fen);
+    setOpenCustomPosition(true);
+  }, [leavePositionSetup]);
   const enterRoom = useCallback((room: OpenRoom) => {
     window.history.replaceState(window.history.state, '', withRoom(window.location.href, room.roomId));
     rememberActiveRoom(room, getTabStorage());
@@ -100,6 +120,7 @@ export default function App() {
     setOpenRatingTest(false);
   }, []);
   const leaveLobbyTabs = useCallback(() => {
+    setOpenCustomPosition(false);
     setOpenFamousGames(false);
     setOpenFamousPractice(false);
     setOpenRatingTest(false);
@@ -169,7 +190,9 @@ export default function App() {
     let title = baseTitle;
     let description = baseDescription;
 
-    if (roomData) {
+    if (positionSetup) {
+      title = `${t('setup.title')} | ${t('lobby.title')}`;
+    } else if (roomData) {
       title = roomData.matchedTimeControl === undefined
         ? t('app.roomTitle', { roomId: roomData.roomId })
         : t('app.matchTitle');
@@ -191,7 +214,7 @@ export default function App() {
     if (metaDescription) {
       metaDescription.content = description;
     }
-  }, [roomData, search, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
+  }, [positionSetup, roomData, search, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
 
   useEffect(() => {
     const canonicalHref = new URL(LANGUAGE_PATHS[language], window.location.origin).toString();
@@ -291,7 +314,7 @@ export default function App() {
   }, [setLanguage]);
 
   const canInstall = !!installPromptEvent && !isAppInstalled;
-  const showInstallBanner = canInstall && !hasHandledInstallBanner && !roomData && !singlePlayerMode && !famousGame;
+  const showInstallBanner = canInstall && !hasHandledInstallBanner && !roomData && !singlePlayerMode && !famousGame && !positionSetup;
 
   return (
     <div className="app-shell transition-colors duration-300">
@@ -341,7 +364,17 @@ export default function App() {
       </div>
 
       <main className="portrait-app-content relative z-10 min-h-dvh">
-        {!roomData && !singlePlayerMode && !famousGame ? (
+        {positionSetup && !roomData && !singlePlayerMode && !famousGame ? (
+          <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingPracticeBoard')}</div>}>
+            <PositionSetupRoom
+              initialFen={positionSetup.fen}
+              fromLink={positionSetup.fromLink}
+              startEditing={positionSetup.editing}
+              onLeave={leavePositionSetup}
+              onPlay={playFromPosition}
+            />
+          </Suspense>
+        ) : !roomData && !singlePlayerMode && !famousGame ? (
           <Lobby
             onJoinMultiplayer={(roomId, userName, timeControl) => enterRoom({ roomId, userName, timeControl })}
             search={search}
@@ -357,6 +390,13 @@ export default function App() {
             openFamousGames={openFamousGames}
             openFamousPractice={openFamousPractice}
             openRatingTest={openRatingTest}
+            customPosition={customPosition}
+            openCustomPosition={openCustomPosition}
+            onSetUpPosition={(fen) => {
+              // Back from the setup page returns to the vs-computer tab.
+              setOpenCustomPosition(true);
+              setPositionSetup({ fen, fromLink: false, editing: true });
+            }}
             ratingTestPanel={(
               <RatingTestPanel
                 test={ratingTest.test}
@@ -404,6 +444,7 @@ export default function App() {
               }}
               savedGame={singlePlayerMode.savedGame}
               position={singlePlayerMode.start?.position}
+              customFen={singlePlayerMode.start?.fen}
               initialPlayerColor={singlePlayerMode.start?.playerColor}
               onLeave={leaveSinglePlayer}
               isDark={isDark}

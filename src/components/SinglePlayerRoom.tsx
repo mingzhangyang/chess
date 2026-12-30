@@ -98,6 +98,8 @@ interface SinglePlayerRoomProps {
   savedGame?: SavedSinglePlayerGame | null;
   /** A famous position to start from instead of the standard board. */
   position?: FamousPosition | null;
+  /** A position the player set up or opened from a link, when there is no famous one. */
+  customFen?: string;
   /** The side to play in a new game; defaults to White. */
   initialPlayerColor?: 'w' | 'b';
   onLeave: () => void;
@@ -112,6 +114,7 @@ export default function SinglePlayerRoom({
   rated,
   savedGame = null,
   position: startPosition = null,
+  customFen,
   initialPlayerColor = rated?.game.playerColor,
   onLeave,
   isDark,
@@ -127,7 +130,7 @@ export default function SinglePlayerRoom({
   // A saved game remembers where it began; a new one begins from the chosen position, if any.
   const [{ position, startFen }] = useState(() => (restoredGame && savedGame
     ? { position: getFamousPosition(savedGame.positionId), startFen: savedGame.startFen }
-    : { position: startPosition ?? undefined, startFen: startPosition?.fen }));
+    : { position: startPosition ?? undefined, startFen: startPosition?.fen ?? customFen }));
   const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(startFen);
   const [game, setGame] = useState(() => restoredGame?.game ?? new Chess(startFen));
   const [opponentName] = useState(() => pickOpponentName());
