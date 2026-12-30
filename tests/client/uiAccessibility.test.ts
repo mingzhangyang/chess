@@ -115,7 +115,7 @@ test('single-player tuning sliders use their visible labels as accessible names'
 
 test('single-player renders backend-specific controls for ts and stockfish expert', () => {
   const source = readFileSync(singlePlayerPath, 'utf8');
-  assert.match(source, /\{aiBackend === 'ts' \? \(/);
+  assert.match(source, /aiBackend === 'ts' \? \(/);
   assert.match(source, /id="stockfish-skill"[\s\S]*?type="range"[\s\S]*?aria-label=\{t\('single\.stockfishSkillAria'\)\}/);
   assert.match(source, /id="stockfish-movetime"[\s\S]*?type="range"[\s\S]*?aria-label=\{t\('single\.stockfishMoveTimeAria'\)\}/);
 });
@@ -363,7 +363,7 @@ test('game result modal reflects the outcome from the viewer perspective in both
 test('single-player games are saved on every change and can be resumed from the lobby', () => {
   const single = readFileSync(singlePlayerPath, 'utf8');
   assert.match(single, /savedGame\?: SavedSinglePlayerGame \| null/);
-  assert.match(single, /restoreSavedSinglePlayerGame\(savedGame\)/);
+  assert.match(single, /const source = rated\?\.game \?\? savedGame;\s*return source \? restoreSavedSinglePlayerGame\(source\)/);
   // Persist from the state transition itself, not a mount effect, so opening
   // a fresh board never wipes a saved game the player has not replaced yet.
   assert.match(single, /const applyGameState = useCallback\([\s\S]*?persistGame\(nextGame, playerColorRef\.current\)/);

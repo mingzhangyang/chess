@@ -5,7 +5,7 @@ import { RoomActionDialog } from './RoomActionDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChessboardOptions } from 'react-chessboard';
 import { Chess, Square, type Move } from 'chess.js';
-import { LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
+import { ArrowRight, Flag, LogOut, RefreshCw, Undo2, RotateCcw, Menu, X, Sun, Moon, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 import { cloneGameWithHistory } from '../utils/cloneGameWithHistory';
 import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
@@ -30,13 +30,14 @@ import { useI18n } from '../i18n/I18nContext';
 import { GameResultModal } from './GameResultModal';
 import { PromotionDialog } from './PromotionDialog';
 import { isPawnPromotionMove, type PromotionPiece } from '../utils/chessPromotion';
-import { describeGameResult, formatGameResult, isGameOver } from '../utils/gameResult';
+import { describeGameEnd, describeGameResult, formatGameResult, isGameOver } from '../utils/gameResult';
 import {
   getBrowserStorage,
   persistSinglePlayerGame,
   type SavedSinglePlayerGame,
 } from '../utils/singlePlayerSavedGame';
 import { restoreSavedSinglePlayerGame } from '../utils/restoreSinglePlayerGame';
+import type { RatedGame, RatedScore } from '../utils/ratingTest';
 import { formatThinkTimeSeconds, getSettingLevel } from '../utils/aiSettingsDisplay';
 import { getFamousPosition, type FamousPosition } from '../data/famousPositions';
 import { getFenMoveCounter } from '../utils/gameStartFen';
@@ -77,8 +78,21 @@ const readStoredSliderValue = (storageKey: string, fallback: number, min: number
   }
 };
 
+/** A level-test game: no take-backs or restarts, and the result counts. The callbacks must be stable. */
+export interface RatedRoomGame {
+  /** The game to open, with the moves already played. */
+  game: RatedGame;
+  /** Saves an unfinished game; false if it could not be stored. */
+  onMoves: (moves: string[]) => boolean;
+  onFinish: (score: RatedScore) => void;
+  onNext: () => void;
+  /** Where the test stands, shown with the result. */
+  summary: string;
+}
+
 interface SinglePlayerRoomProps {
   difficulty: string;
+  rated?: RatedRoomGame;
   /** A previously saved game to continue instead of a fresh board. */
   savedGame?: SavedSinglePlayerGame | null;
   /** A famous position to start from instead of the standard board. */
@@ -94,9 +108,10 @@ interface SinglePlayerRoomProps {
 
 export default function SinglePlayerRoom({
   difficulty,
+  rated,
   savedGame = null,
   position: startPosition = null,
-  initialPlayerColor,
+  initialPlayerColor = rated?.game.playerColor,
   onLeave,
   isDark,
   isSoundEnabled,
@@ -104,7 +119,10 @@ export default function SinglePlayerRoom({
   onToggleSound,
 }: SinglePlayerRoomProps) {
   const { t, language } = useI18n();
-  const [restoredGame] = useState(() => (savedGame ? restoreSavedSinglePlayerGame(savedGame) : null));
+  const [restoredGame] = useState(() => {
+    const source = rated?.game ?? savedGame;
+    return source ? restoreSavedSinglePlayerGame(source) : null;
+  });
   // A saved game remembers where it began; a new one begins from the chosen position, if any.
   const [{ position, startFen }] = useState(() => (restoredGame && savedGame
     ? { position: getFamousPosition(savedGame.positionId), startFen: savedGame.startFen }
@@ -112,11 +130,14 @@ export default function SinglePlayerRoom({
   const { firstMoveNumber, startsWithBlack } = getFenMoveCounter(startFen);
   const [game, setGame] = useState(() => restoredGame?.game ?? new Chess(startFen));
   const [opponentName] = useState(() => pickOpponentName());
+  const opponentLabel = rated ? `${opponentName} (${rated.game.opponent})` : opponentName;
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>(restoredGame?.playerColor ?? initialPlayerColor ?? 'w');
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [moves, setMoves] = useState<Move[]>(() => restoredGame?.moves ?? []);
   const [saved, setSaved] = useState(!!restoredGame);
   const [resetRequested, setResetRequested] = useState(false);
+  const [resignRequested, setResignRequested] = useState(false);
+  const [resigned, setResigned] = useState(false);
   const playerColorRef = useRef(playerColor);
   const [showControls, setShowControls] = useState(false);
   const drawerOpened = useRef(false);
@@ -225,9 +246,17 @@ export default function SinglePlayerRoom({
     }
   }, [isDesktopLayout, showControls]);
 
+  const onRatedMoves = rated?.onMoves;
+  const onRatedFinish = rated?.onFinish;
   const persistGame = useCallback((nextGame: Chess, color: 'w' | 'b') => {
+    if (onRatedMoves && onRatedFinish) {
+      const result = describeGameResult(nextGame, color);
+      if (result) onRatedFinish(result.outcome === 'win' ? 1 : result.outcome === 'draw' ? 0.5 : 0);
+      setSaved(!result && onRatedMoves(nextGame.history()));
+      return;
+    }
     setSaved(persistSinglePlayerGame(getBrowserStorage(), nextGame, difficulty, color, Date.now(), position?.id));
-  }, [difficulty, position]);
+  }, [difficulty, onRatedFinish, onRatedMoves, position]);
 
   const applyGameState = useCallback((nextGame: Chess, change: Move | { undo: number } | null) => {
     setGame(nextGame);
@@ -287,6 +316,8 @@ export default function SinglePlayerRoom({
     aiTuning,
     stockfishSkillLevel,
     stockfishMoveTimeMs,
+    opponentRating: rated?.game.opponent,
+    stopped: resigned,
     onAiMove,
   });
 
@@ -445,6 +476,19 @@ export default function SinglePlayerRoom({
     if (accept) resetGame();
   }, [resetGame]);
 
+  const respondToResign = useCallback((accept: boolean) => {
+    setResignRequested(false);
+    if (!accept) return;
+    cancelComputerMove();
+    setMoveFrom(null);
+    setPendingPromotion(null);
+    clearInvalidMoveHighlight();
+    setResigned(true);
+    setSaved(false);
+    onRatedFinish?.(0);
+    setIsResultModalOpen(true);
+  }, [cancelComputerMove, clearInvalidMoveHighlight, onRatedFinish]);
+
   // Before the reply arrives only the player's move needs to be undone.
   const undoCount = game.turn() === playerColor ? 2 : 1;
   const canUndo = !review.active && moveHistory.length >= undoCount;
@@ -467,13 +511,16 @@ export default function SinglePlayerRoom({
 
   // The application's draw rules (gameResult.ts) also catch repetitions that
   // chess.js alone misses, so they decide when the game is over.
-  const gameResult = useMemo(() => describeGameResult(game, playerColor), [game, playerColor]);
+  const gameResult = useMemo(() => (resigned
+    ? describeGameEnd({ winner: playerColor === 'w' ? 'b' : 'w', reason: 'resignation' }, playerColor)
+    : describeGameResult(game, playerColor)), [game, playerColor, resigned]);
   const isGameFinished = gameResult !== null;
   const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
 
   const gameStatus = useMemo(() => {
     if (review.label) return review.label;
     if (aiComputeError) return t('single.computerUnavailable');
+    if (resigned) return t('single.gameOver');
     if (game.isCheckmate()) {
       const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
       return t('single.checkmate', { winner });
@@ -483,7 +530,7 @@ export default function SinglePlayerRoom({
     if (game.isCheck()) return t('single.check');
     if (gameResult) return t('single.gameOver');
     return game.turn() === playerColor ? t('single.yourTurn') : t('single.opponentThinking', { name: opponentName });
-  }, [aiComputeError, game, gameResult, opponentName, playerColor, review.label, t]);
+  }, [aiComputeError, game, gameResult, opponentName, playerColor, resigned, review.label, t]);
   const premove = usePremove({
     game,
     color: playerColor,
@@ -491,7 +538,7 @@ export default function SinglePlayerRoom({
     epoch: premoveEpoch,
     thinking: isThinking,
     // Without an engine no reply will come to premove against, but the player can still move.
-    blocked: isGameFinished || !!pendingPromotion || resetRequested || review.active
+    blocked: isGameFinished || !!pendingPromotion || resetRequested || resignRequested || review.active
       || (aiComputeError && game.turn() !== playerColor),
     styles: currentSquareStyles,
     onSquareClick,
@@ -538,7 +585,34 @@ export default function SinglePlayerRoom({
         <FocusActions onExit={() => setFocused(false)} />
       ) : !showControls && (
         <MobileQuickActionBar
-          actions={[
+          actions={rated ? [
+            isGameFinished ? {
+              key: 'next',
+              icon: ArrowRight,
+              label: t('famous.nextGame'),
+              onClick: rated.onNext,
+            } : {
+              key: 'resign',
+              icon: Flag,
+              label: t('game.resign'),
+              onClick: () => setResignRequested(true),
+              disabled: review.active,
+            },
+            {
+              key: 'leave',
+              icon: LogOut,
+              label: t('single.leaveGame'),
+              onClick: onLeave,
+            },
+            {
+              key: 'menu',
+              icon: Menu,
+              label: t('common.menu'),
+              ariaLabel: t('common.showControls'),
+              onClick: () => setShowControls(true),
+              buttonRef: controlsToggleButtonRef,
+            },
+          ] : [
             {
               key: 'undo',
               icon: Undo2,
@@ -585,8 +659,8 @@ export default function SinglePlayerRoom({
         <header className="flex flex-col items-center justify-between gap-3 px-4 py-3 md:items-stretch md:p-5">
           <div className="flex items-center justify-between w-full">
             <div className="space-y-1">
-              <h1 className="title-serif text-2xl font-semibold">{t('single.title')}</h1>
-              <p className="text-xs text-[var(--text-muted)]">{t('single.subtitle')}</p>
+              <h1 className="title-serif text-2xl font-semibold">{t(rated ? 'rating.tab' : 'single.title')}</h1>
+              {!rated && <p className="text-xs text-[var(--text-muted)]">{t('single.subtitle')}</p>}
             </div>
             <button
               ref={controlsCloseButtonRef}
@@ -614,13 +688,17 @@ export default function SinglePlayerRoom({
                 </p>
               </section>
             )}
-            <div className="surface-panel flex w-full flex-col gap-2 rounded-lg px-3 py-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--text-muted)]">{t('single.difficulty')}</span>
-                <span className="font-semibold capitalize text-[var(--accent)]">{t(`difficulty.${difficulty}`)}</span>
+            {!rated && (
+              <div className="surface-panel flex w-full flex-col gap-2 rounded-lg px-3 py-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-muted)]">{t('single.difficulty')}</span>
+                  <span className="font-semibold capitalize text-[var(--accent)]">{t(`difficulty.${difficulty}`)}</span>
+                </div>
               </div>
-            </div>
-            {aiBackend === 'ts' ? (
+            )}
+            {rated ? (
+              <p className="surface-panel w-full rounded-lg px-3 py-3 text-xs leading-relaxed text-[var(--text-muted)]">{t('rating.rules')}</p>
+            ) : aiBackend === 'ts' ? (
               <div className="surface-panel w-full rounded-lg px-3 py-3">
                 <div className="space-y-3">
                   <div>
@@ -744,7 +822,7 @@ export default function SinglePlayerRoom({
             )}
             <BoardAppearanceSettings />
             <PgnExport
-              names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+              names={playerColor === 'w' ? { w: t('game.you'), b: opponentLabel } : { w: opponentLabel, b: t('game.you') }}
               startFen={startFen}
               endFen={game.fen()}
               moves={moveHistory}
@@ -789,8 +867,19 @@ export default function SinglePlayerRoom({
             <div className="min-w-0 [overflow-wrap:anywhere] py-1 text-center text-sm text-[var(--text-muted)] md:text-left">
               {t('single.playingAsLabel')} <strong className="text-[var(--text-primary)]">{playerColor === 'w' ? t('common.white') : t('common.black')}</strong>
               <span aria-hidden="true"> · </span>
-              {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentName}</strong>
+              {t('single.opponentLabel')}: <strong className="text-[var(--text-primary)]">{opponentLabel}</strong>
             </div>
+            {rated ? (
+              <button
+                type="button"
+                onClick={isGameFinished ? rated.onNext : () => setResignRequested(true)}
+                disabled={!isGameFinished && review.active}
+                className={`${isGameFinished ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                {isGameFinished ? <ArrowRight aria-hidden="true" className="h-4 w-4" /> : <Flag aria-hidden="true" className="h-4 w-4" />}
+                {t(isGameFinished ? 'famous.nextGame' : 'game.resign')}
+              </button>
+            ) : (<>
             <div className="flex w-full gap-2">
               <button
                 type="button"
@@ -824,6 +913,7 @@ export default function SinglePlayerRoom({
             >
               {t('single.resetGame')}
             </button>
+            </>)}
           </div>
           {saved && <p className="text-center text-xs text-[var(--text-muted)]">{t('single.savedLocally')}</p>}
           <button
@@ -869,7 +959,7 @@ export default function SinglePlayerRoom({
           )}
           fen={displayedFen}
           bottom={playerColor}
-          names={playerColor === 'w' ? { w: t('game.you'), b: opponentName } : { w: opponentName, b: t('game.you') }}
+          names={playerColor === 'w' ? { w: t('game.you'), b: opponentLabel } : { w: opponentLabel, b: t('game.you') }}
           captures={review.frame?.captures ?? captures}
           inCheck={statusAlert}
           finished={isGameFinished && !review.active}
@@ -879,13 +969,16 @@ export default function SinglePlayerRoom({
         </BoardStage>
       </div>
 
+      {resignRequested && !isGameFinished && <RoomActionDialog action="localResign" onRespond={respondToResign} />}
       {resetRequested && <RoomActionDialog action="localReset" onRespond={respondToReset} />}
       <GameResultModal
         isOpen={isResultModalOpen && !resetRequested}
         onClose={closeResultModal}
-        onRestart={resetGame}
+        onRestart={rated?.onNext ?? resetGame}
+        restartLabel={rated && t('famous.nextGame')}
         title={modalData.title}
         subtitle={modalData.subtitle}
+        detail={rated?.summary}
         outcome={gameResult?.outcome}
       />
 

@@ -7,6 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
+- Level test: play computer opponents of known strength and see your likely rating range
 - Famous games: watch twelve real games from 1750 to 1999 move by move, or practice finding their moves in the vs Computer tab
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
@@ -27,10 +28,19 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
 - Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
 
+## Level test
+
+- Open the **vs Computer** tab and choose **Level test**. Your self-assessment only picks the first opponent. Every next opponent is the one closest to your estimated level, and colors alternate.
+- There are no take-backs, restarts or color swaps, and resigning counts as a loss. You can leave a game and continue it later. The test is stored only in the browser.
+- After six games the lobby shows the range that contains your rating with 80% probability, about 400 points wide. It narrows to about 300 points after ten games and 200 after twenty. A range that goes past the weakest or strongest opponent is shown as “Below” or “Above”.
+- From 1350 to 1950 the opponents are Stockfish limited with `UCI_Elo`. From 300 to 1200 they are Stockfish at 1350 with a share of moves from the Easy level. All of them search a fixed number of positions, so a fast device does not make them stronger. `src/utils/ratedOpponents.ts` holds the shares and [the calibration notes](research/rated-opponents.md) show how they were measured.
+- The scale is Stockfish’s own, set by games between engines. The result is an estimate, not a FIDE rating.
+- If Stockfish fails, a level-test game waits for **Retry**. It never switches to another engine, because the opponent’s strength would no longer be known.
+
 ## Famous games
 
 - The **Famous Games** tab in the lobby lists the games with their length. A game opens at the first move and only plays back: Play/Pause, step forward and back, **Key position**, **Back to the start** and **Next game**. The board takes no moves.
-- To play a famous game yourself, open the **vs Computer** tab and choose **Famous game practice** instead of **Play a game**. Each game opens at its key position, and the moves before it can be reviewed.
+- To play a famous game yourself, open the **vs Computer** tab and choose **Guess the moves** instead of **Play a game**. Each game opens at its key position, and the moves before it can be reviewed.
 - In practice, play the moves of the winning side. The recorded replies follow by themselves. A different legal move is turned down and costs the first-try point. The first hint marks the piece and the second plays the move.
 - Afterwards the room shows the idea behind the combination and can replay the game from the start. In long games only the decisive part is guessed and the rest can be watched.
 - The browser remembers finished games and the best score.

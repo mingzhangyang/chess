@@ -44,11 +44,23 @@ test('the famous games tab lists every game to watch, with its length', () => {
   assert.doesNotMatch(html, /data-famous-practice=/);
 });
 
+test('the lobby names watching, guessing and starting positions by what the player does', () => {
+  // All three used to be called "famous games", which hid the difference.
+  const famous = { en: /famous/i, zh: /名局/, fr: /célèbre/i, es: /célebre|famos/i, ja: /名局/ };
+  for (const language of SUPPORTED_LANGUAGES) {
+    assert.match(translate(language, 'famous.gamesTab'), famous[language], language);
+    for (const key of ['famous.practiceTab', 'famous.title']) {
+      assert.doesNotMatch(translate(language, key), famous[language], `${language} ${key}`);
+    }
+  }
+  assert.equal(translate('zh', 'famous.gamesTab'), '名局欣赏');
+});
+
 test('famous game practice is chosen in the vs-computer tab', () => {
   const plain = renderLobby({ savedGame: null });
   assert.equal(pressed(renderLobby({ openFamousPractice: true }), 'vs Computer'), 'true');
   const html = renderLobby({ openFamousPractice: true });
-  assert.equal(pressed(html, 'Famous game practice'), 'true');
+  assert.equal(pressed(html, 'Guess the moves'), 'true');
   assert.equal(pressed(html, 'Play a game'), 'false');
   assert.equal(html.match(/data-famous-practice=/g)?.length, FAMOUS_GAMES.length);
   assert.match(html, /data-famous-practice="byrne-fischer-1956"(?:(?!<\/button>).)*Byrne vs Fischer(?:(?!<\/button>).)*9 moves to find/);

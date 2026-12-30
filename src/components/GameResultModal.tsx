@@ -7,8 +7,12 @@ interface GameResultModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRestart?: () => void;
+  /** The restart button's text; defaults to "Reset game". */
+  restartLabel?: string;
   title: string;
   subtitle: string;
+  /** A second line under the subtitle. */
+  detail?: string;
   outcome?: GameOutcome;
 }
 
@@ -39,8 +43,10 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
   isOpen,
   onClose,
   onRestart,
+  restartLabel,
   title,
   subtitle,
+  detail,
   outcome = 'decisive',
 }) => {
   const { t } = useI18n();
@@ -135,6 +141,7 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
 
           <p id="game-result-subtitle" className="mb-8 text-[var(--text-muted)]">
             {subtitle}
+            {detail && <span className="mt-3 block font-semibold text-[var(--text-primary)]">{detail}</span>}
           </p>
 
           <div className="flex w-full flex-col gap-3">
@@ -149,7 +156,7 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
                 className="button-accent flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-semibold tracking-wide shadow-md transition-all active:scale-[0.98]"
               >
                 <RotateCcw className="h-4 w-4" />
-                {t('single.resetGame')}
+                {restartLabel ?? t('single.resetGame')}
               </button>
             )}
             

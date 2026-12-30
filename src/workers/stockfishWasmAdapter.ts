@@ -7,6 +7,7 @@ import {
   resolveAiSearchTimeMs,
   resolveStockfishDefaultMoveTimeMs,
 } from '../utils/aiWorkerPolicy';
+import { STOCKFISH_ELO_NODES } from '../utils/ratedOpponents';
 import type { EngineAdapter, EngineAdapterComputeInput, EngineAdapterInitInput } from './engineAdapter';
 
 interface StockfishEngine {
@@ -232,7 +233,7 @@ export class StockfishWasmAdapter implements EngineAdapter {
 
   private waiterId = 0;
 
-  private currentSkillLevel: number | null = null;
+  private currentStrength: string | null = null;
 
   private assetUrlsPromise: Promise<Record<string, string> | null> | null = null;
 
@@ -269,7 +270,7 @@ export class StockfishWasmAdapter implements EngineAdapter {
     return this.withCommandLock(async () => {
       try {
         await this.ensureReady();
-        await this.applyDifficulty(input.difficulty, input.stockfishSkillLevel);
+        this.applyStrength(input);
         await this.sendAndWait('isready', (line) => line === 'readyok', this.initTimeoutMs);
 
         // No per-move `ucinewgame`: it wipes the hash table, throwing away the
@@ -281,7 +282,9 @@ export class StockfishWasmAdapter implements EngineAdapter {
           ? resolveAiSearchTimeMs('stockfish-wasm', input.difficulty, input.timeLimitMs)
           : clamp(Math.floor(input.timeLimitMs || resolveDefaultMoveTimeMs(input.difficulty)), 50, 20_000);
         const bestMoveLine = await this.sendAndWait(
-          `go movetime ${moveTimeMs}`,
+          input.stockfishElo === undefined
+            ? `go movetime ${moveTimeMs}`
+            : `go nodes ${STOCKFISH_ELO_NODES} movetime ${moveTimeMs}`,
           (line) => line.startsWith('bestmove '),
           moveTimeMs + this.searchTimeoutBufferMs,
         );
@@ -311,7 +314,7 @@ export class StockfishWasmAdapter implements EngineAdapter {
     this.activeEngineListener = null;
     this.engine = null;
     this.engineReadyPromise = null;
-    this.currentSkillLevel = null;
+    this.currentStrength = null;
   }
 
   private async withCommandLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -378,19 +381,20 @@ export class StockfishWasmAdapter implements EngineAdapter {
     }
   }
 
-  private async applyDifficulty(difficulty: string, override?: number): Promise<void> {
-    const skillLevel = resolveEffectiveSkillLevel(difficulty, override);
-    if (this.currentSkillLevel === skillLevel) {
-      return;
-    }
-
-    // Drive strength through `Skill Level` alone (20 = full strength). With
+  private applyStrength({ difficulty, stockfishSkillLevel, stockfishElo }: EngineAdapterComputeInput): void {
+    // Drive the levels through `Skill Level` alone (20 = full strength). With
     // UCI_LimitStrength on, Stockfish ignores Skill Level and derives it from
     // UCI_Elo, which this build clamps to 1350..2850 by silently rejecting
     // out-of-range values, so skill 20 used to fall back to the 1350 floor.
-    this.send('setoption name UCI_LimitStrength value false');
-    this.send(`setoption name Skill Level value ${skillLevel}`);
-    this.currentSkillLevel = skillLevel;
+    // Only the opponents of the level test are set by Elo. They use one thread
+    // because their strength must not depend on the device.
+    const options = stockfishElo === undefined
+      ? [`Threads value ${this.resolveThreads()}`, 'UCI_LimitStrength value false', `Skill Level value ${resolveEffectiveSkillLevel(difficulty, stockfishSkillLevel)}`]
+      : ['Threads value 1', 'UCI_LimitStrength value true', `UCI_Elo value ${stockfishElo}`];
+    const strength = options.join();
+    if (this.currentStrength === strength) return;
+    options.forEach((option) => this.send(`setoption name ${option}`));
+    this.currentStrength = strength;
   }
 
   private send(command: string): void {

@@ -3,7 +3,7 @@ import { expectPiece, move } from './helpers';
 
 async function openPractice(page: Page) {
   await page.getByRole('button', { name: 'vs Computer' }).click();
-  await page.getByRole('button', { name: 'Famous game practice' }).click();
+  await page.getByRole('button', { name: 'Guess the moves' }).click();
 }
 
 test('a famous game is only watched from the famous games tab', async ({ page }) => {

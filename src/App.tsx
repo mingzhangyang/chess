@@ -8,6 +8,9 @@ import { getTabStorage } from './utils/resumeToken';
 import { forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom } from './utils/roomLink';
 import { FAMOUS_GAMES, type FamousGame } from './data/famousGames';
 import { getFamousPosition } from './data/famousPositions';
+import { RatingTestPanel, formatRatingProgress } from './components/RatingTestPanel';
+import { useRatingTest } from './hooks/useRatingTest';
+import type { RatedGame, RatingTest } from './utils/ratingTest';
 import { LANGUAGE_PATHS, OG_LANGUAGE_TAGS, normalizeLanguageTag } from './i18n/language';
 
 const GameRoom = lazy(() => import('./components/GameRoom'));
@@ -53,6 +56,8 @@ export default function App() {
     savedGame: SavedSinglePlayerGame | null;
     /** A famous position chosen in the lobby; absent for a standard or resumed game. */
     start?: SinglePlayerStart;
+    /** A game of the level test, and its number so that each one gets a new room. */
+    rated?: { game: RatedGame; number: number };
   } | null>(null);
   // Re-read whenever the lobby is shown: the room saves after every move.
   const [savedSinglePlayerGame, setSavedSinglePlayerGame] = useState(() => readSavedSinglePlayerGame(getBrowserStorage()));
@@ -66,16 +71,26 @@ export default function App() {
   // The lobby reopens where the player came from.
   const [openFamousGames, setOpenFamousGames] = useState(false);
   const [openFamousPractice, setOpenFamousPractice] = useState(false);
+  const [openRatingTest, setOpenRatingTest] = useState(false);
   const openFamousGame = useCallback((game: FamousGame, mode: 'watch' | 'practice') => {
     setFamousGame(game);
     setFamousMode(mode);
     setOpenFamousGames(mode === 'watch');
     setOpenFamousPractice(mode === 'practice');
+    setOpenRatingTest(false);
   }, []);
   const leaveLobbyTabs = useCallback(() => {
     setOpenFamousGames(false);
     setOpenFamousPractice(false);
+    setOpenRatingTest(false);
   }, []);
+  const ratingTest = useRatingTest();
+  const openRatedGame = (test: RatingTest | null) => {
+    if (!test?.current) return;
+    leaveLobbyTabs();
+    setOpenRatingTest(true);
+    setSinglePlayerMode({ difficulty: 'rated', savedGame: null, rated: { game: test.current, number: test.results.length } });
+  };
   const [isDark, setIsDark] = useState(() => {
     if (typeof window === 'undefined') {
       return true;
@@ -314,6 +329,15 @@ export default function App() {
             onWatchFamousGame={(game) => openFamousGame(game, 'watch')}
             openFamousGames={openFamousGames}
             openFamousPractice={openFamousPractice}
+            openRatingTest={openRatingTest}
+            ratingTestPanel={(
+              <RatingTestPanel
+                test={ratingTest.test}
+                onStart={(level) => openRatedGame(ratingTest.start(level))}
+                onPlay={() => openRatedGame(ratingTest.play())}
+                onClear={ratingTest.clear}
+              />
+            )}
             savedGame={savedSinglePlayerGame}
             onResumeSinglePlayer={(savedGame) => {
               leaveLobbyTabs();
@@ -338,7 +362,15 @@ export default function App() {
         ) : singlePlayerMode ? (
           <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-[var(--text-muted)]">{t('app.loadingPracticeBoard')}</div>}>
             <SinglePlayerRoom
+              key={singlePlayerMode.rated?.number}
               difficulty={singlePlayerMode.difficulty}
+              rated={singlePlayerMode.rated && {
+                game: singlePlayerMode.rated.game,
+                onMoves: ratingTest.recordMoves,
+                onFinish: ratingTest.finish,
+                onNext: () => openRatedGame(ratingTest.play()),
+                summary: ratingTest.test ? formatRatingProgress(ratingTest.test, t) : '',
+              }}
               savedGame={singlePlayerMode.savedGame}
               position={singlePlayerMode.start?.position}
               initialPlayerColor={singlePlayerMode.start?.playerColor}
