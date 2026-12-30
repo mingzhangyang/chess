@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Send, X } from 'lucide-react';
+import { Ban, Send, X } from 'lucide-react';
 import type { ChatMessage } from '../../../shared/realtimeProtocol';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -13,22 +13,28 @@ interface ChatPanelProps {
   chatInput: string;
   onChatInputChange: (value: string) => void;
   onSendMessage: (event: React.FormEvent) => void;
+  /** Hides what others in the room write. */
+  isBlocked: boolean;
+  onToggleBlock: () => void;
   messagesContainerRef: React.RefObject<HTMLDivElement | null>;
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   onClose?: () => void;
 }
 
 export const ChatPanel = React.memo(function ChatPanel({
-  messages,
+  messages: allMessages,
   chatInput,
   onChatInputChange,
   onSendMessage,
+  isBlocked,
+  onToggleBlock,
   messagesContainerRef,
   messagesEndRef,
   onClose,
 }: ChatPanelProps) {
   const { t } = useI18n();
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const messages = isBlocked ? allMessages.filter((message) => message.own) : allMessages;
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -42,6 +48,16 @@ export const ChatPanel = React.memo(function ChatPanel({
         <span>{t('game.teamChat')}</span>
         <div className="flex items-center gap-2">
           <span>{t('game.messagesCount', { count: messages.length })}</span>
+          <button
+            type="button"
+            onClick={onToggleBlock}
+            className="button-neutral inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold normal-case tracking-normal"
+            title={t('game.blockHelp')}
+            aria-pressed={isBlocked}
+          >
+            <Ban aria-hidden="true" className="h-3.5 w-3.5" />
+            {t(isBlocked ? 'game.unblock' : 'game.block')}
+          </button>
           {onClose && (
             <button
               type="button"
@@ -56,7 +72,12 @@ export const ChatPanel = React.memo(function ChatPanel({
         </div>
       </div>
       <div ref={messagesContainerRef} className="flex-1 space-y-2 overflow-y-auto p-3 sm:space-y-3 sm:p-4" aria-live="polite" aria-label={t('game.teamChat')}>
-        {messages.length === 0 && (
+        {isBlocked && (
+          <p role="status" className="rounded-xl bg-[var(--accent-soft)] p-3 text-center text-xs text-[var(--text-primary)]">
+            {t('game.blocked')}
+          </p>
+        )}
+        {!isBlocked && messages.length === 0 && (
           <p className="rounded-xl border border-dashed border-[var(--panel-border)] p-3 text-center text-xs text-[var(--text-muted)]">
             {t('game.emptyChatState')}
           </p>

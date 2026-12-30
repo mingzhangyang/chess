@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createRoomId, isValidRoomId } from '../../src/utils/roomId';
+import { createRoomId, isValidRoomId } from '../../shared/roomId';
 
 test('creates a room id with the accepted format', () => {
   const roomId = createRoomId();

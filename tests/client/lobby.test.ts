@@ -11,6 +11,8 @@ const savedGame = { difficulty: 'easy', playerColor: 'w', moves: ['e4'] } as unk
 function render(props: Partial<ComponentProps<typeof Lobby>> = {}): string {
   return renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
     onJoinMultiplayer: () => undefined,
+    onSearch: () => undefined,
+    onMatch: () => undefined,
     onJoinSinglePlayer: () => undefined,
     onPlayFamousGame: () => undefined,
     onWatchFamousGame: () => undefined,

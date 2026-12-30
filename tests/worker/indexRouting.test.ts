@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../../worker/src/index';
+import { TIME_CONTROLS, matchQueueId } from '../../shared/realtimeProtocol';
 
 const ctx = {
   waitUntil: () => undefined,
@@ -10,7 +11,17 @@ const ctx = {
 function createEnv() {
   const calls: string[] = [];
   const assetRequests: string[] = [];
+  const queues: string[] = [];
   const env = {
+    MATCHMAKER: {
+      idFromName: (name: string) => ({ name }),
+      get: (id: { name: string }) => ({
+        fetch: async () => {
+          queues.push(id.name);
+          return new Response(`queue:${id.name}`);
+        },
+      }),
+    },
     ROOMS: {
       idFromName: (name: string) => ({ name }),
       get: (id: { name: string }) => ({
@@ -33,7 +44,7 @@ function createEnv() {
     },
   } as any;
 
-  return { env, calls, assetRequests };
+  return { env, calls, queues, assetRequests };
 }
 
 test('rejects websocket origins outside the configured app origin', async () => {
@@ -89,6 +100,36 @@ test('routes /api/ws/:roomId websocket upgrades to durable object', async () => 
   assert.equal(await response.text(), 'room:ROOM-00001');
   assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.deepEqual(calls, ['ROOM-00001']);
+});
+
+test('players looking for an opponent get one queue per time control', async () => {
+  const { env, calls, queues } = createEnv();
+  const ids = ['', ...TIME_CONTROLS].map(matchQueueId);
+  for (const id of ids) {
+    // The client encodes the id as it does a room id.
+    const response = await app.fetch(
+      new Request(`https://example.test/ws/${encodeURIComponent(id)}`, { headers: { Upgrade: 'websocket' } }),
+      env,
+      ctx,
+    );
+    assert.equal(response.status, 200, id);
+  }
+  assert.deepEqual(queues, ids);
+  assert.equal(new Set(ids).size, TIME_CONTROLS.length + 1);
+  assert.deepEqual(calls, []);
+});
+
+test('unknown queues are refused, and queues check the origin and the upgrade like rooms do', async () => {
+  const { env, calls, queues } = createEnv();
+  const status = async (path: string, headers: Record<string, string>) =>
+    (await app.fetch(new Request(`https://example.test/ws/${path}`, { headers }), env, ctx)).status;
+  const known = encodeURIComponent(matchQueueId('5+3'));
+
+  assert.equal(await status('match%3A1%2B0', { Upgrade: 'websocket' }), 400);
+  assert.equal(await status('match%3A', { Upgrade: 'websocket' }), 400);
+  assert.equal(await status(known, {}), 426);
+  assert.equal(await status(known, { Upgrade: 'websocket', Origin: 'https://attacker.example' }), 403);
+  assert.deepEqual([...calls, ...queues], []);
 });
 
 test('rejects /api/ws/:roomId requests without websocket upgrade header', async () => {

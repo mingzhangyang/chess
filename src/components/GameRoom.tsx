@@ -6,9 +6,9 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2, UserPlus, Flag, Handshake } from 'lucide-react';
+import { LogOut, Copy, Menu, X, Sun, Moon, Volume2, VolumeX, MessageCircle, RefreshCw, Undo2, UserPlus, UserSearch, Flag, Handshake } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import type { GameEnd, RoomUser, TimeControl } from '../../shared/realtimeProtocol';
+import type { GameEnd, PlayerColor, RoomUser, TimeControl } from '../../shared/realtimeProtocol';
 import type { LiveClock } from '../utils/clock';
 import { withRoom } from '../utils/roomLink';
 import { PlayerClock } from './PlayerClock';
@@ -40,6 +40,10 @@ interface GameRoomProps {
   userName: string;
   /** Chosen by the player who opened the room. */
   timeControl?: TimeControl;
+  /** The color given by the matchmaker. */
+  matchedColor?: PlayerColor;
+  /** Given when the opponent was found by matching: leaves and looks for someone else. */
+  onNewOpponent?: () => void;
   onLeave: () => void;
   isDark: boolean;
   isSoundEnabled: boolean;
@@ -53,6 +57,8 @@ export default function GameRoom({
   roomId,
   userName,
   timeControl,
+  matchedColor,
+  onNewOpponent,
   onLeave,
   isDark,
   isSoundEnabled,
@@ -85,6 +91,7 @@ export default function GameRoom({
   const [gameEnd, setGameEnd] = useState<GameEnd | null>(null);
   const [resignRequested, setResignRequested] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [isOpponentBlocked, setIsOpponentBlocked] = useState(false);
 
   const {
     isDesktopLayout,
@@ -180,6 +187,8 @@ export default function GameRoom({
     roomId,
     userName,
     timeControl,
+    matchedColor,
+    isOpponentBlocked,
     myColor,
     t,
     telemetry,
@@ -231,6 +240,15 @@ export default function GameRoom({
     socket.emit('chat-message', chatInput.trim());
     setChatInput('');
   }, [chatInput, socket]);
+
+  const toggleBlock = useCallback(() => {
+    if (!isOpponentBlocked) {
+      // Someone the player does not want to see should not see the player either.
+      if (isMicOn) toggleMic();
+      if (isVideoOn) toggleVideo();
+    }
+    setIsOpponentBlocked(!isOpponentBlocked);
+  }, [isMicOn, isOpponentBlocked, isVideoOn, toggleMic, toggleVideo]);
 
   const positions = useMemo(
     () => fenHistory.slice(0, replayedHistory.moves.length + 1),
@@ -352,6 +370,8 @@ export default function GameRoom({
   const opponentMissing = !!clientId && !!myColor && !users.some((user) => user.color && user.color !== myColor);
 
   const waitingForOpponent = opponentMissing && positions.length <= 1;
+  // Giving up on a present opponent in mid-game takes resigning or leaving the room.
+  const canReplaceOpponent = isGameFinished || opponentMissing || positions.length <= 1;
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
   const gameStatus = useMemo(() => {
@@ -425,7 +445,13 @@ export default function GameRoom({
       ) : !isAnyMobileDrawerOpen && (
         <MobileQuickActionBar
           actions={[
-            waitingForOpponent ? {
+            onNewOpponent && (isGameFinished || opponentMissing) ? {
+              key: 'new-opponent',
+              icon: UserSearch,
+              label: t('game.newOpponentShort'),
+              ariaLabel: t('game.newOpponent'),
+              onClick: onNewOpponent,
+            } : waitingForOpponent ? {
               key: 'invite',
               icon: UserPlus,
               label: t('game.invite'),
@@ -541,11 +567,14 @@ export default function GameRoom({
               </div>
               <button
                 type="button"
-                onClick={() => { void invite(); }}
-                className={`${waitingForOpponent ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors`}
+                onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
+                disabled={!!onNewOpponent && !canReplaceOpponent}
+                className={`${(onNewOpponent ? opponentMissing : waitingForOpponent) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
               >
-                <UserPlus aria-hidden="true" className="h-4 w-4" />
-                <span>{t('game.inviteOpponent')}</span>
+                {onNewOpponent
+                  ? <UserSearch aria-hidden="true" className="h-4 w-4" />
+                  : <UserPlus aria-hidden="true" className="h-4 w-4" />}
+                <span>{t(onNewOpponent ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
               </button>
               <div className="grid w-full grid-cols-2 gap-2">
                 <button
@@ -675,6 +704,8 @@ export default function GameRoom({
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
+            isBlocked={isOpponentBlocked}
+            onToggleBlock={toggleBlock}
             messagesContainerRef={mobileMessagesContainerRef}
             messagesEndRef={mobileMessagesEndRef}
             onClose={() => setShowMobileChat(false)}
@@ -701,6 +732,8 @@ export default function GameRoom({
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
+            isBlocked={isOpponentBlocked}
+            onToggleBlock={toggleBlock}
             messagesContainerRef={desktopMessagesContainerRef}
             messagesEndRef={desktopMessagesEndRef}
             onClose={() => setShowDesktopChat(false)}
@@ -740,6 +773,7 @@ export default function GameRoom({
         isOpen={isResultModalOpen}
         onClose={closeResultModal}
         onRestart={canRequestRoomAction ? handleResetGame : undefined}
+        onNewOpponent={onNewOpponent}
         title={modalData.title}
         subtitle={modalData.subtitle}
         outcome={gameResult?.outcome}

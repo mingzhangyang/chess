@@ -1,5 +1,5 @@
 import { isObjectRecord } from '../../shared/realtimeProtocol';
-import { isValidRoomId } from './roomId';
+import { isValidRoomId } from '../../shared/roomId';
 
 const ROOM_PARAMETER = 'room';
 const ACTIVE_ROOM_KEY = 'active-room';
@@ -7,6 +7,8 @@ const ACTIVE_ROOM_KEY = 'active-room';
 export interface ActiveRoom {
   roomId: string;
   userName: string;
+  /** Set when the opponent was found by matching: the time control searched for, empty for no limit. */
+  matchedTimeControl?: string;
 }
 
 export function roomIdFromUrl(url: string): string | null {
@@ -25,9 +27,9 @@ export function withRoom(url: string, roomId: string | null): string {
   return next.toString();
 }
 
-export function rememberActiveRoom({ roomId, userName }: ActiveRoom, storage: Pick<Storage, 'setItem'> | null): void {
+export function rememberActiveRoom({ roomId, userName, matchedTimeControl }: ActiveRoom, storage: Pick<Storage, 'setItem'> | null): void {
   try {
-    storage?.setItem(ACTIVE_ROOM_KEY, JSON.stringify({ roomId, userName }));
+    storage?.setItem(ACTIVE_ROOM_KEY, JSON.stringify({ roomId, userName, matchedTimeControl }));
   } catch {
     // Without storage a reload shows the lobby with the room filled in.
   }
@@ -46,7 +48,11 @@ export function readActiveRoom(roomId: string | null, storage: Pick<Storage, 'ge
   try {
     const stored: unknown = JSON.parse(storage?.getItem(ACTIVE_ROOM_KEY) ?? 'null');
     return roomId && isObjectRecord(stored) && stored.roomId === roomId && typeof stored.userName === 'string'
-      ? { roomId, userName: stored.userName }
+      ? {
+          roomId,
+          userName: stored.userName,
+          ...(typeof stored.matchedTimeControl === 'string' && { matchedTimeControl: stored.matchedTimeControl }),
+        }
       : null;
   } catch {
     return null;

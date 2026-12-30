@@ -15,7 +15,7 @@ Room access and admission:
 - Each session is also subject to an overall message limit, a chat limit, and a signaling limit in a rolling 10-second window.
 
 ## Client -> Server
-- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs } }`
+- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs }, color?: 'w' | 'b' }`. `color` picks between open seats and never takes one from its owner.
 - `chat-message`: `string`
 - `chess-move`: `{ requestId: string, fen: string }`
 - `request-undo`, `request-swap`, `request-reset`, `request-draw` and `resign` take no payload.
@@ -44,6 +44,14 @@ Room access and admission:
 - `ice-candidate`: `{ senderId, candidate }`
 - `ice-servers`: `{ iceServers }` with short-lived relay credentials, shared by the room for 10 minutes. The list is empty when no TURN key is configured or Cloudflare does not answer.
 - `error`: `{ code }`
+
+## Random opponents
+
+- To look for an opponent, a client opens a WebSocket at the usual address with `match:<time control>` in place of the room ID, for example `/ws/match%3A5%2B3`. The queues are `match:unlimited` and one for each entry of `TIME_CONTROLS`. Other names get status 400. The origin check is the same as for rooms.
+- Being connected means waiting. Closing the socket cancels. The queue receives no player names.
+- When someone arrives, the server sends `match-check` to everyone else who is waiting. A client answers `match-ready`. The first to answer is paired with a player who arrived or answered within the last 10 seconds. A connection that died unnoticed therefore gets no match.
+- Both players receive `match-found` with `{ roomId, color }`, and the server closes their sockets. They then join that room like any other and send their `color` and time control in `join-room`.
+- A queue holds at most 100 sockets. The one seen least recently is closed with `4002` to make room, and its client reconnects if it is still there.
 
 ## Connections and seats
 

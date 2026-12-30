@@ -33,6 +33,7 @@ interface JoinPayload {
   supportsResetApproval?: unknown;
   resumeToken?: unknown;
   timeControl?: unknown;
+  color?: unknown;
 }
 
 interface PendingRoomAction {
@@ -395,7 +396,8 @@ export class RoomDurableObject {
     session.joined = true;
     session.resumeToken = token;
     session.supportsResetApproval = payload?.supportsResetApproval === true;
-    session.color = this.seats.claim(token, occupied, Date.now());
+    const preferred = payload?.color === 'w' || payload?.color === 'b' ? payload.color : undefined;
+    session.color = this.seats.claim(token, occupied, Date.now(), preferred);
     session.role = session.color ? 'player' : 'spectator';
     ws.serializeAttachment(session);
     if (this.sessions.joined().length === 1 && isTimeControl(payload?.timeControl)) {

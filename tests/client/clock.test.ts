@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIME_CONTROLS, formatClock, parseTimeControl, remainingMs } from '../../src/utils/clock';
-import { isTimeControl } from '../../shared/realtimeProtocol';
+import { formatClock, parseTimeControl, remainingMs } from '../../src/utils/clock';
+import { TIME_CONTROLS, isTimeControl } from '../../shared/realtimeProtocol';
 
 test('time is rounded up, so 0:00 only shows once it is gone', () => {
   assert.equal(formatClock(300_000), '5:00');

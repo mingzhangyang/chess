@@ -37,6 +37,8 @@ test('mode switch buttons expose pressed state semantics', () => {
   const pressedTabs = (openFamousGames: boolean, openFamousPractice = false) => {
     const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(Lobby, {
       onJoinMultiplayer: () => undefined,
+      onSearch: () => undefined,
+      onMatch: () => undefined,
       onJoinSinglePlayer: () => undefined,
       onPlayFamousGame: () => undefined,
       onWatchFamousGame: () => undefined,

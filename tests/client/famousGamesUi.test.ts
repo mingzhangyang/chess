@@ -13,7 +13,7 @@ import { translate } from '../../src/i18n/translations';
 const render = (element: ReactElement): string => renderToStaticMarkup(createElement(I18nProvider, null, element));
 const noop = () => undefined;
 const renderLobby = (props: Partial<ComponentProps<typeof Lobby>> = {}) => render(createElement(Lobby, {
-  onJoinMultiplayer: noop,
+  onJoinMultiplayer: noop, onSearch: noop, onMatch: noop,
   onJoinSinglePlayer: noop,
   onPlayFamousGame: noop,
   onWatchFamousGame: noop,

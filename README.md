@@ -5,6 +5,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 ## Features
 
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
+- Random opponents: get paired with someone waiting for the same time control
 - Optional chess clocks, resignation and draw offers in multiplayer games
 - Single-player mode with difficulty levels
 - Level test: play computer opponents of known strength and see your likely rating range
@@ -21,6 +22,9 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 ## Playing and reviewing games
 
 - **Invite a friend** shares a link to the room. Reloading the page returns to the same room and color.
+- **Find an opponent** pairs you with someone who is waiting for the same time control. Colors are random. After 30 seconds without a match the lobby also offers the computer or an invite link.
+- In a game with a random opponent, **Find a new opponent** replaces the invite button. It is available before the first move, after the game and when the opponent is gone.
+- Camera and microphone stay off until you turn them on, and a call starts only when both players do. **Block** in the chat hides messages, video and sound from others in the room and turns off your own camera and microphone.
 - Choose a time control when you create a room. Clocks start once both sides have moved and are kept by the server.
 - Select a move in the history to inspect its position. Use the previous and next controls, or press Left and Right outside the board and text fields. Home shows the first available position. End returns to the live game. On the board, arrow keys navigate squares.
 - Replay shows the position before the last move and steps forward automatically. Review is read-only. Touch the board to return to the live game. The opponent can still move while you review.
@@ -124,7 +128,7 @@ Worker config is in `wrangler.toml`:
 
 - Worker name: `chess`. Cloudflare Workers Builds builds and deploys this Worker from `main`. Keep the name equal to the one in the Cloudflare dashboard: with another name, `npm run worker:deploy` creates a separate, empty Worker with its own rooms and without the secrets.
 - Worker entry: `worker/src/index.ts`
-- Durable Object: `RoomDurableObject`
+- Durable Objects: `RoomDurableObject` for each room and `MatchmakingDurableObject` for each time control's queue of players looking for an opponent
 - Static assets binding: `ASSETS` -> `./dist`
 
 Set `ALLOWED_ORIGINS` to the deployed app origin before production use. Generated room IDs are 10 characters; shorter custom IDs are rejected to keep room IDs difficult to guess. Rooms also enforce per-room connection and per-session message limits.

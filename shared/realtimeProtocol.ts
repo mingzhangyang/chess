@@ -51,6 +51,20 @@ export function isTimeControl(value: unknown): value is TimeControl {
     && isWholeNumberBetween(value.incrementMs, 0, 60_000);
 }
 
+/** What the lobby offers: minutes per player + seconds added per move. */
+export const TIME_CONTROLS = ['3+2', '5+3', '10+5', '15+10', '30+0'] as const;
+
+/**
+ * Where players who want a random opponent wait, one queue per time control.
+ * Empty means no time limit. A queue takes the place of the room ID in the
+ * WebSocket address and cannot be mistaken for one because of the colon.
+ */
+export function matchQueueId(timeControl: string): string {
+  return `match:${timeControl || 'unlimited'}`;
+}
+
+export const MATCH_QUEUE_IDS: ReadonlySet<string> = new Set(['', ...TIME_CONTROLS].map(matchQueueId));
+
 /** Remaining time when the message was sent. `running` is the side whose time is ticking. */
 export interface ClockSnapshot extends TimeControl {
   w: number;
@@ -75,9 +89,16 @@ export interface JoinRoomPayload {
   userName: string;
   /** Used only when this client opens a new room. */
   timeControl?: TimeControl;
+  /** The color given by the matchmaker. Taken if that seat is open. */
+  color?: PlayerColor;
   /** Secret that identifies this player when reconnecting. */
   resumeToken?: string;
   supportsResetApproval?: boolean;
+}
+
+export interface MatchFoundPayload {
+  roomId: string;
+  color: PlayerColor;
 }
 
 export interface MoveRequestPayload {
@@ -234,6 +255,8 @@ export interface ClientEventMap {
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
   'ice-candidate': TargetedIceCandidatePayload;
+  /** Answers `match-check`. Only match queues understand it. */
+  'match-ready': undefined;
 }
 
 export interface ServerEventMap {
@@ -254,6 +277,9 @@ export interface ServerEventMap {
   'ice-candidate': IceCandidateBroadcastPayload;
   /** Empty when the server has no relay configured. */
   'ice-servers': { iceServers: IceServer[] };
+  /** Someone else is looking for an opponent. Are you still there? */
+  'match-check': undefined;
+  'match-found': MatchFoundPayload;
   error: ErrorPayload;
 }
 
@@ -306,6 +332,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'offer',
   'answer',
   'ice-candidate',
+  'match-ready',
 ]);
 
 const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -325,6 +352,8 @@ const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
   'answer',
   'ice-candidate',
   'ice-servers',
+  'match-check',
+  'match-found',
   'error',
 ]);
 

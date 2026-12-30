@@ -1,4 +1,7 @@
 import type { Env } from './types';
+import { MATCH_QUEUE_IDS } from '../../shared/realtimeProtocol';
+import { isValidRoomId } from '../../shared/roomId';
+import { MatchmakingDurableObject } from './MatchmakingDurableObject';
 import { RoomDurableObject } from './RoomDurableObject';
 import { handleClientError } from './clientErrors';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
@@ -8,24 +11,18 @@ const EDGE_TTL_SHORT_SECONDS = 60;
 const EDGE_TTL_STATIC_SECONDS = 86_400;
 const HASHED_ASSET_PATH_PATTERN = /\/assets\/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/;
 
-function normalizeRoomId(pathname: string): string | null {
-  const segments = pathname.split('/').filter(Boolean);
-  const rawRoomId = segments[segments.length - 1];
-  if (!rawRoomId) {
-    return null;
-  }
-
-  let roomId: string;
+/** The room or match queue a realtime path leads to. */
+function resolveRealtimeTarget(pathname: string, env: Env): { fetch(request: Request): Promise<Response> } | null {
+  let id: string;
   try {
-    roomId = decodeURIComponent(rawRoomId).trim().toUpperCase();
+    id = decodeURIComponent(pathname.split('/').filter(Boolean).at(-1) ?? '').trim();
   } catch {
     return null;
   }
-  if (!/^[A-Z0-9_-]{10,32}$/.test(roomId)) {
-    return null;
+  if (MATCH_QUEUE_IDS.has(id)) {
+    return env.MATCHMAKER.get(env.MATCHMAKER.idFromName(id));
   }
-
-  return roomId;
+  return isValidRoomId(id) ? env.ROOMS.get(env.ROOMS.idFromName(id.toUpperCase())) : null;
 }
 
 function resolveAssetCacheTtl(pathname: string): number {
@@ -81,8 +78,8 @@ const app: ExportedHandler<Env> = {
         });
       }
 
-      const roomId = normalizeRoomId(url.pathname);
-      if (!roomId) {
+      const target = resolveRealtimeTarget(url.pathname, env);
+      if (!target) {
         return withSecurityHeaders(Response.json({ error: 'Invalid room id' }, { status: 400 }), {
           isSecure: url.protocol === 'https:',
         });
@@ -94,13 +91,11 @@ const app: ExportedHandler<Env> = {
         });
       }
 
-      const id = env.ROOMS.idFromName(roomId);
-      const room = env.ROOMS.get(id);
-      const roomResponse = await room.fetch(request);
-      if (roomResponse.status === 101) {
-        return roomResponse;
+      const response = await target.fetch(request);
+      if (response.status === 101) {
+        return response;
       }
-      return withSecurityHeaders(roomResponse, { isSecure: url.protocol === 'https:' });
+      return withSecurityHeaders(response, { isSecure: url.protocol === 'https:' });
     }
 
     // Pass paths through as they are. The asset server already maps /zh/ to
@@ -117,4 +112,4 @@ const app: ExportedHandler<Env> = {
 };
 
 export default app;
-export { RoomDurableObject };
+export { MatchmakingDurableObject, RoomDurableObject };

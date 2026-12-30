@@ -1,8 +1,5 @@
 import type { ClockSnapshot, PlayerColor, TimeControl } from '../../shared/realtimeProtocol';
 
-/** Minutes per player + seconds added per move. */
-export const TIME_CONTROLS = ['3+2', '5+3', '10+5', '15+10', '30+0'] as const;
-
 /** Show tenths, and warn, from here on. */
 export const LOW_TIME_MS = 10_000;
 
@@ -12,6 +9,7 @@ export interface LiveClock {
   receivedAt: number;
 }
 
+/** Reads one of `TIME_CONTROLS`. An empty option means no time limit. */
 export function parseTimeControl(option: string): TimeControl | undefined {
   const match = /^(\d+)\+(\d+)$/.exec(option);
   return match ? { initialMs: Number(match[1]) * 60_000, incrementMs: Number(match[2]) * 1_000 } : undefined;

@@ -1,12 +1,13 @@
 import { isStockfishDifficulty, isStockfishSkillAdjustable, resolveStockfishSkill, resolveStockfishDefaultMoveTimeMs } from '../utils/aiWorkerPolicy';
 import React, { useState } from 'react';
-import { BookOpen, CircleCheck, ChevronDown, History, Play, User, Users } from 'lucide-react';
+import { BookOpen, CircleCheck, ChevronDown, History, Play, User, UserSearch, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
-import type { TimeControl } from '../../shared/realtimeProtocol';
-import { TIME_CONTROLS, parseTimeControl } from '../utils/clock';
+import { TIME_CONTROLS, type MatchFoundPayload, type TimeControl } from '../../shared/realtimeProtocol';
+import { parseTimeControl } from '../utils/clock';
+import { OpponentSearch } from './OpponentSearch';
 import { readPlayerName, storePlayerName } from '../utils/playerName';
-import { createRoomId, isValidRoomId } from '../utils/roomId';
+import { createRoomId, isValidRoomId } from '../../shared/roomId';
 import { getBrowserStorage, getSavedGameMoveNumber, type SavedSinglePlayerGame } from '../utils/singlePlayerSavedGame';
 import { FAMOUS_GAMES, type FamousGame } from '../data/famousGames';
 import { readFamousProgress } from '../utils/famousProgress';
@@ -24,8 +25,19 @@ export interface SinglePlayerStart {
   playerColor: 'w' | 'b';
 }
 
+/** A player looking for a random opponent. */
+export interface OpponentSearchRequest {
+  userName: string;
+  /** One of `TIME_CONTROLS`, or empty for no time limit. */
+  timeControl: string;
+}
+
 interface LobbyProps {
   onJoinMultiplayer: (roomId: string, userName: string, timeControl?: TimeControl) => void;
+  /** Set while looking for a random opponent. */
+  search?: OpponentSearchRequest | null;
+  onSearch: (search: OpponentSearchRequest | null) => void;
+  onMatch: (match: MatchFoundPayload, search: OpponentSearchRequest) => void;
   /** The room from an invite link. */
   invitedRoomId?: string | null;
   onJoinSinglePlayer: (difficulty: string, start?: SinglePlayerStart) => void;
@@ -49,6 +61,9 @@ interface LobbyProps {
 
 export default function Lobby({
   onJoinMultiplayer,
+  search = null,
+  onSearch,
+  onMatch,
   invitedRoomId = null,
   onJoinSinglePlayer,
   onPlayFamousGame,
@@ -67,16 +82,16 @@ export default function Lobby({
   const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
     if (openFamousGames) return 'famous';
     if (openFamousPractice || openRatingTest) return 'single';
-    return savedGame && !invitedRoomId ? 'single' : 'multi';
+    return savedGame && !invitedRoomId && !search ? 'single' : 'multi';
   });
   // The vs-computer tab plays a game, tests the player's level, or practices finding the moves of a famous game.
   const [singleMode, setSingleMode] = useState<'game' | 'rating' | 'practice'>(
     openRatingTest ? 'rating' : openFamousPractice ? 'practice' : 'game',
   );
   const [famousProgress] = useState(() => readFamousProgress(getBrowserStorage()));
-  const [userName, setUserName] = useState(readPlayerName);
+  const [userName, setUserName] = useState(() => search?.userName ?? readPlayerName());
   const [roomId, setRoomId] = useState(invitedRoomId ?? '');
-  const [timeControl, setTimeControl] = useState('');
+  const [timeControl, setTimeControl] = useState(search?.timeControl ?? '');
   const [difficulty, setDifficulty] = useState('easy');
   const [positionId, setPositionId] = useState('');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
@@ -100,6 +115,12 @@ export default function Lobby({
     } else {
       onJoinMultiplayer(createRoomId(), normalizedName, parseTimeControl(timeControl));
     }
+  };
+
+  const findOpponent = () => {
+    const normalizedName = userName.trim();
+    storePlayerName(normalizedName);
+    onSearch({ userName: normalizedName, timeControl });
   };
 
   const selectedPosition = getFamousPosition(positionId);
@@ -154,26 +175,40 @@ export default function Lobby({
           </p>
         </div>
 
-        <div className="enter-fade enter-delay-1 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
-          {([
-            { value: 'multi', Icon: Users, label: t('lobby.playOnline') },
-            { value: 'single', Icon: User, label: t('lobby.vsComputer') },
-            { value: 'famous', Icon: BookOpen, label: t('famous.gamesTab') },
-          ] as const).map(({ value, Icon, label }) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setMode(value)}
-              aria-pressed={mode === value}
-              className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-semibold leading-tight transition-all duration-200 sm:flex-row sm:gap-2 sm:px-2 sm:py-2.5 sm:text-sm ${mode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
-            >
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {label}
-            </button>
-          ))}
-        </div>
+        {!search && (
+          <div className="enter-fade enter-delay-1 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--accent-soft)] p-1.5 sm:gap-2">
+            {([
+              { value: 'multi', Icon: Users, label: t('lobby.playOnline') },
+              { value: 'single', Icon: User, label: t('lobby.vsComputer') },
+              { value: 'famous', Icon: BookOpen, label: t('famous.gamesTab') },
+            ] as const).map(({ value, Icon, label }) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMode(value)}
+                aria-pressed={mode === value}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-semibold leading-tight transition-all duration-200 sm:flex-row sm:gap-2 sm:px-2 sm:py-2.5 sm:text-sm ${mode === value ? 'button-accent shadow-lg shadow-teal-800/20' : 'text-[var(--text-muted)] hover:bg-[var(--panel)] hover:text-[var(--text-primary)]'}`}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
-        {mode === 'multi' ? (
+        {search ? (
+          <OpponentSearch
+            timeControl={search.timeControl}
+            onMatch={(match) => onMatch(match, search)}
+            onCancel={() => onSearch(null)}
+            onPlayComputer={() => {
+              onSearch(null);
+              setMode('single');
+              setSingleMode('game');
+            }}
+            onCreateRoom={() => onJoinMultiplayer(createRoomId(), search.userName, parseTimeControl(search.timeControl))}
+          />
+        ) : mode === 'multi' ? (
           <form onSubmit={handleJoinMulti} className="enter-fade enter-delay-2 space-y-6">
             {invitedRoomId && roomId === invitedRoomId && (
               <p role="status" className="rounded-xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
@@ -265,6 +300,22 @@ export default function Lobby({
               <Play className="w-5 h-5" />
               {roomId.trim() ? t('lobby.joinRoom') : t('lobby.createRoom')}
             </button>
+
+            {!roomId.trim() && (
+              <div>
+                <button
+                  type="button"
+                  onClick={findOpponent}
+                  disabled={!userName.trim()}
+                  aria-describedby="find-opponent-help"
+                  className="button-neutral flex w-full min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <UserSearch aria-hidden="true" className="h-5 w-5" />
+                  {t('lobby.findOpponent')}
+                </button>
+                <p id="find-opponent-help" className="mt-2 text-sm text-[var(--text-muted)]">{t('lobby.findOpponentHelp')}</p>
+              </div>
+            )}
           </form>
         ) : mode === 'famous' ? (
           <div className="enter-fade enter-delay-2 space-y-4">
