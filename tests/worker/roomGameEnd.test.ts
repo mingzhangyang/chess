@@ -83,6 +83,62 @@ test('a draw offer outlives the offering move but not the reply', async (t) => {
   assert.equal((findLastMessage(white.client.incoming, 'action-resolved')!.payload as { accepted: boolean }).accepted, false);
 });
 
+/** A finished game that White lost. */
+async function openFinishedMatch(t: { mock: { timers: any } }) {
+  const match = await openMatch(t);
+  await match.play('e4');
+  await sendTo(match.room, match.white, 'resign');
+  const request = () => findLastMessage(match.black.client.incoming, 'action-requested')?.payload as
+    { requestId: string; action: string } | undefined;
+  return { ...match, request };
+}
+const count = (session: TestSession, type: string) => session.client.incoming.filter((raw) => JSON.parse(String(raw)).type === type).length;
+
+test('a rematch starts only once the opponent agrees', async (t) => {
+  const { room, white, black, request } = await openFinishedMatch(t);
+  await sendTo(room, white, 'request-reset');
+  assert.equal(request()?.action, 'reset');
+  assert.deepEqual(roomState(black).result, { winner: 'b', reason: 'resignation' });
+  await sendTo(room, white, 'action-response', { requestId: request()!.requestId, accept: true });
+  assert.equal(count(white, 'reset-game'), 0, 'nobody can approve their own request');
+
+  await sendTo(room, black, 'action-response', { requestId: request()!.requestId, accept: false });
+  assert.equal(count(white, 'reset-game'), 0);
+  assert.deepEqual(roomState(black).result, { winner: 'b', reason: 'resignation' });
+
+  await sendTo(room, white, 'request-reset');
+  await sendTo(room, black, 'action-response', { requestId: request()!.requestId, accept: true });
+  assert.equal(count(white, 'reset-game'), 1);
+  assert.equal(roomState(black).result, undefined);
+});
+
+test('two players who both ask for a rematch get it', async (t) => {
+  const { room, white, black } = await openFinishedMatch(t);
+  await sendTo(room, white, 'request-reset');
+  await sendTo(room, black, 'request-reset');
+  assert.equal(count(white, 'reset-game'), 1);
+  assert.equal(count(black, 'reset-game'), 1);
+  assert.equal(lastError(black), undefined);
+  assert.equal(roomState(white).result, undefined);
+});
+
+test('asking for a rematch again changes nothing', async (t) => {
+  const { room, white, black } = await openFinishedMatch(t);
+  await sendTo(room, white, 'request-reset');
+  await sendTo(room, white, 'request-reset');
+  assert.equal(count(black, 'action-requested'), 1);
+  assert.equal(count(white, 'reset-game'), 0);
+  assert.equal(lastError(white), undefined);
+});
+
+test('a player whose opponent has left can start over alone', async (t) => {
+  const { room, white, black } = await openFinishedMatch(t);
+  await closeSocket(room, black);
+  await sendTo(room, white, 'request-reset');
+  assert.equal(count(white, 'reset-game'), 1);
+  assert.equal(roomState(white).result, undefined);
+});
+
 test('a result survives hibernation and a reset starts over', async (t) => {
   const { room, state, white, black, play } = await openMatch(t, FIVE_PLUS_THREE);
   await play('e4');
@@ -94,6 +150,7 @@ test('a result survives hibernation and a reset starts over', async (t) => {
   const viewer = await joinRoom(restored, 'Carol');
   assert.deepEqual(roomState(viewer).result, { winner: 'b', reason: 'resignation' });
   await sendTo(restored, white, 'request-reset');
+  await sendTo(restored, black, 'request-reset');
   assert.equal(roomState(black).result, undefined);
   assert.deepEqual(roomState(black).clock, { ...FIVE_PLUS_THREE, w: 300_000, b: 300_000, running: null });
 });

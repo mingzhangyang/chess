@@ -1,11 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import Lobby, { type SinglePlayerStart } from './components/Lobby';
-import { isMoveSoundEnabled, setMoveSoundEnabled } from './utils/moveSound';
+import Lobby, { type OpponentSearchRequest, type SinglePlayerStart } from './components/Lobby';
+import { isMoveSoundEnabled, playMoveSound, setMoveSoundEnabled } from './utils/moveSound';
 import { getBrowserStorage, readSavedSinglePlayerGame, type SavedSinglePlayerGame } from './utils/singlePlayerSavedGame';
 import { useI18n } from './i18n/I18nContext';
-import type { TimeControl } from '../shared/realtimeProtocol';
+import type { MatchFoundPayload, PlayerColor, TimeControl } from '../shared/realtimeProtocol';
+import { parseTimeControl } from './utils/clock';
 import { getTabStorage } from './utils/resumeToken';
-import { forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom } from './utils/roomLink';
+import {
+  forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom, type ActiveRoom,
+} from './utils/roomLink';
 import { FAMOUS_GAMES, type FamousGame } from './data/famousGames';
 import { getFamousPosition } from './data/famousPositions';
 import { RatingTestPanel, formatRatingProgress } from './components/RatingTestPanel';
@@ -25,6 +28,12 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface OpenRoom extends ActiveRoom {
+  timeControl?: TimeControl;
+  /** The color given by the matchmaker. */
+  color?: PlayerColor;
+}
+
 function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') {
     return false;
@@ -37,20 +46,31 @@ export default function App() {
   const { language, setLanguage, t } = useI18n();
   const [invitedRoomId, setInvitedRoomId] = useState(() => roomIdFromUrl(window.location.href));
   // After a reload, go straight back to the room this tab was in.
-  const [roomData, setRoomData] = useState<{ roomId: string; userName: string; timeControl?: TimeControl } | null>(
+  const [roomData, setRoomData] = useState<OpenRoom | null>(
     () => readActiveRoom(invitedRoomId, getTabStorage()),
   );
-  const enterRoom = useCallback((roomId: string, userName: string, timeControl?: TimeControl) => {
-    window.history.replaceState(window.history.state, '', withRoom(window.location.href, roomId));
-    rememberActiveRoom({ roomId, userName }, getTabStorage());
-    setRoomData({ roomId, userName, timeControl });
+  const [search, setSearch] = useState<OpponentSearchRequest | null>(null);
+  const enterRoom = useCallback((room: OpenRoom) => {
+    window.history.replaceState(window.history.state, '', withRoom(window.location.href, room.roomId));
+    rememberActiveRoom(room, getTabStorage());
+    setSearch(null);
+    setRoomData(room);
   }, []);
+  const enterMatch = useCallback(({ roomId, color }: MatchFoundPayload, { userName, timeControl }: OpponentSearchRequest) => {
+    // The player may have looked away while waiting.
+    playMoveSound('match-found');
+    enterRoom({ roomId, userName, color, timeControl: parseTimeControl(timeControl), matchedTimeControl: timeControl });
+  }, [enterRoom]);
   const leaveRoom = useCallback(() => {
     window.history.replaceState(window.history.state, '', withRoom(window.location.href, null));
     forgetActiveRoom(getTabStorage());
     setInvitedRoomId(null);
     setRoomData(null);
   }, []);
+  const findNewOpponent = ({ userName, matchedTimeControl = '' }: OpenRoom) => {
+    leaveRoom();
+    setSearch({ userName, timeControl: matchedTimeControl });
+  };
   const [singlePlayerMode, setSinglePlayerMode] = useState<{
     difficulty: string;
     savedGame: SavedSinglePlayerGame | null;
@@ -150,8 +170,12 @@ export default function App() {
     let description = baseDescription;
 
     if (roomData) {
-      title = t('app.roomTitle', { roomId: roomData.roomId });
+      title = roomData.matchedTimeControl === undefined
+        ? t('app.roomTitle', { roomId: roomData.roomId })
+        : t('app.matchTitle');
       description = t('app.roomDescription', { roomId: roomData.roomId });
+    } else if (search) {
+      title = `${t('search.searching')} | ${t('lobby.title')}`;
     } else if (singlePlayerMode) {
       const difficultyLabel = t(`difficulty.${singlePlayerMode.difficulty}`);
       title = t('app.aiTitle', { difficulty: difficultyLabel });
@@ -167,7 +191,7 @@ export default function App() {
     if (metaDescription) {
       metaDescription.content = description;
     }
-  }, [roomData, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
+  }, [roomData, search, singlePlayerMode, famousGame, famousMode, baseTitle, baseDescription, t, language]);
 
   useEffect(() => {
     const canonicalHref = new URL(LANGUAGE_PATHS[language], window.location.origin).toString();
@@ -319,7 +343,10 @@ export default function App() {
       <main className="portrait-app-content relative z-10 min-h-dvh">
         {!roomData && !singlePlayerMode && !famousGame ? (
           <Lobby
-            onJoinMultiplayer={enterRoom}
+            onJoinMultiplayer={(roomId, userName, timeControl) => enterRoom({ roomId, userName, timeControl })}
+            search={search}
+            onSearch={setSearch}
+            onMatch={enterMatch}
             invitedRoomId={invitedRoomId}
             onJoinSinglePlayer={(difficulty, start) => {
               leaveLobbyTabs();
@@ -352,6 +379,8 @@ export default function App() {
               roomId={roomData.roomId}
               userName={roomData.userName}
               timeControl={roomData.timeControl}
+              matchedColor={roomData.color}
+              onNewOpponent={roomData.matchedTimeControl === undefined ? undefined : () => findNewOpponent(roomData)}
               onLeave={leaveRoom}
               isDark={isDark}
               isSoundEnabled={isSoundEnabled}

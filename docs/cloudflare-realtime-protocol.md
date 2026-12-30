@@ -15,7 +15,7 @@ Room access and admission:
 - Each session is also subject to an overall message limit, a chat limit, and a signaling limit in a rolling 10-second window.
 
 ## Client -> Server
-- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs } }`
+- `join-room`: `{ userName: string, resumeToken?: string, supportsResetApproval?: boolean, timeControl?: { initialMs, incrementMs }, color?: 'w' | 'b' }`. `color` picks between open seats and never takes one from its owner.
 - `chat-message`: `string`
 - `chess-move`: `{ requestId: string, fen: string }`
 - `request-undo`, `request-swap`, `request-reset`, `request-draw` and `resign` take no payload.
@@ -45,6 +45,14 @@ Room access and admission:
 - `ice-servers`: `{ iceServers }` with short-lived relay credentials, shared by the room for 10 minutes. The list is empty when no TURN key is configured or Cloudflare does not answer.
 - `error`: `{ code }`
 
+## Random opponents
+
+- To look for an opponent, a client opens a WebSocket at the usual address with `match:<time control>` in place of the room ID, for example `/ws/match%3A5%2B3`. The queues are `match:unlimited` and one for each entry of `TIME_CONTROLS`. Other names get status 400. The origin check is the same as for rooms.
+- Being connected means waiting. Closing the socket cancels. The queue receives no player names.
+- When someone arrives, the server sends `match-check` to everyone else who is waiting. A client answers `match-ready`. The first to answer is paired with a player who arrived or answered within the last 10 seconds. A connection that died unnoticed therefore gets no match.
+- Both players receive `match-found` with `{ roomId, color }`, and the server closes their sockets. They then join that room like any other and send their `color` and time control in `join-room`.
+- A queue holds at most 100 sockets. The one seen least recently is closed with `4002` to make room, and its client reconnects if it is still there.
+
 ## Connections and seats
 
 - `resumeToken` is a client-generated secret of 16–64 letters, digits or hyphens. The browser keeps one per room and tab. The server stores it with the seat and never sends it to anyone.
@@ -57,7 +65,7 @@ Room access and admission:
 
 ## Room actions
 
-Only joined players can request or approve actions. The opponent must approve an undo or color swap. Resetting an unfinished game with two players requires approval. A lone player or a player in a finished game may restart immediately. Both clients must advertise `supportsResetApproval: true` for reset approval, or the server returns `reset-update-required`. Spectators receive the resulting board state without approval prompts.
+Only joined players can request or approve actions. The opponent must approve an undo or color swap. So must a reset, whether the game is running or finished. When both players request it, the second request counts as approval. Only a player without an opponent in the room restarts immediately. Both clients must advertise `supportsResetApproval: true` for reset approval, or the server returns `reset-update-required`. Spectators receive the resulting board state without approval prompts.
 
 Only one request can be pending at a time. It expires after 60 seconds or when a participant leaves. Each move, undo and reset advances the stored board revision. A move cancels pending undo and reset requests. Approval checks the stored revision again after hibernation. Swaps are independent of the position and update both WebSocket attachments.
 
@@ -66,7 +74,7 @@ A draw offer uses the same approval flow. It stays open when the offering player
 ## Results and clocks
 
 - `result` is `{ winner, reason }` with reason `resignation`, `agreement` or `timeout`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
-- `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and a reset starts a new game.
+- `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and an approved reset starts a new game.
 - `timeControl` counts only when the sender is alone in a room where nothing has been played. `initialMs` is 30,000–10,800,000 and `incrementMs` is 0–60,000. Invalid values are ignored, which means no time limit.
 - `clock` is `{ initialMs, incrementMs, w, b, running }`. `w` and `b` are the milliseconds left when the message was sent. `running` is the side whose time is ticking, or `null`.
 - Time runs only after both sides have moved. It keeps running while a player is disconnected. The server decides timeouts from its own clock, by alarm and before each command. Running out of time against a bare king is a draw.

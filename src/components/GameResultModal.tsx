@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Trophy, Flag, Handshake, RotateCcw, X } from 'lucide-react';
+import { Trophy, Flag, Handshake, RotateCcw, UserSearch, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import type { GameOutcome } from '../utils/gameResult';
 
@@ -9,6 +9,8 @@ interface GameResultModalProps {
   onRestart?: () => void;
   /** The restart button's text; defaults to "Reset game". */
   restartLabel?: string;
+  /** Leaves the room and looks for someone else. */
+  onNewOpponent?: () => void;
   title: string;
   subtitle: string;
   /** A second line under the subtitle. */
@@ -44,6 +46,7 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
   onClose,
   onRestart,
   restartLabel,
+  onNewOpponent,
   title,
   subtitle,
   detail,
@@ -159,7 +162,19 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
                 {restartLabel ?? t('single.resetGame')}
               </button>
             )}
-            
+
+            {onNewOpponent && (
+              <button
+                type="button"
+                data-dialog-focusable="true"
+                onClick={onNewOpponent}
+                className={`${onRestart ? 'button-neutral' : 'button-accent'} flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold transition-all`}
+              >
+                <UserSearch aria-hidden="true" className="h-4 w-4" />
+                {t('game.newOpponent')}
+              </button>
+            )}
+
             <button
               type="button"
               data-dialog-focusable="true"

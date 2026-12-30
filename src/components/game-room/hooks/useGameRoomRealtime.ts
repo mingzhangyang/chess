@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { GameEnd, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
+import type { GameEnd, PlayerColor, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
 import type { RoomChatMessage } from '../ChatPanel';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
@@ -55,6 +55,9 @@ interface UseGameRoomRealtimeParams {
   roomId: string;
   userName: string;
   timeControl?: TimeControl;
+  /** The color given by the matchmaker. */
+  matchedColor?: PlayerColor;
+  isOpponentBlocked: boolean;
   myColor: 'w' | 'b' | null;
   t: TranslateFn;
   telemetry: Telemetry;
@@ -116,6 +119,8 @@ export function useGameRoomRealtime({
   roomId,
   userName,
   timeControl,
+  matchedColor,
+  isOpponentBlocked,
   myColor,
   t,
   telemetry,
@@ -175,6 +180,7 @@ export function useGameRoomRealtime({
     roomId,
     userName,
     canUseMedia: myColor !== null,
+    isRemoteHidden: isOpponentBlocked,
     loadIceServers,
     onMediaError: (error) => {
       telemetry.error('local-media-failed', { error: String(error) });
@@ -206,6 +212,7 @@ export function useGameRoomRealtime({
           supportsResetApproval: true,
           resumeToken: getResumeToken(roomId),
           timeControl,
+          color: matchedColor,
         });
       },
       onConnected: ({ id }) => {

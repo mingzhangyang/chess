@@ -25,7 +25,7 @@ const room = (game: RatedGame | null) => render(createElement(SinglePlayerRoom, 
 
 test('the vs-computer tab offers the level test', () => {
   const html = render(createElement(Lobby, {
-    onJoinMultiplayer: noop, onJoinSinglePlayer: noop, onPlayFamousGame: noop, onWatchFamousGame: noop, onLanguageChange: noop,
+    onJoinMultiplayer: noop, onSearch: noop, onMatch: noop, onJoinSinglePlayer: noop, onPlayFamousGame: noop, onWatchFamousGame: noop, onLanguageChange: noop,
     ratingTestPanel: 'the panel', openRatingTest: true,
   }));
   assert.match(html, /aria-pressed="true"[^>]*>Level test<\/button>/);

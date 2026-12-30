@@ -15,6 +15,7 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof MediaPanel>>
     localVideoRef: { current: null },
     opponentName: 'Bob',
     isOpponentPresent: true,
+    isOpponentBlocked: false,
     userName: 'Alice',
     mobilePrimaryView: 'self',
     canEnableMedia: true,
@@ -32,25 +33,40 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof MediaPanel>>
 
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
-test('self preview hides corner media toggles while the enable-media prompt is shown', () => {
-  const html = renderPanel({ isMediaEnabled: false, canEnableMedia: true });
-  assert.match(html, /Enable/i);
-  // Only the opponent tile (mobile-only) keeps its toggles; none overlap the prompt.
-  assert.equal(count(html, 'aria-label="Mute microphone"'), 1);
-  assert.equal(count(html, 'aria-label="Turn camera off"'), 1);
-  assert.equal(count(html, 'You (Alice)'), 1, 'only the mobile header names the self view');
+test('without a call one row offers to turn on the camera, and nothing looks switched on', () => {
+  for (const isOpponentPresent of [true, false]) {
+    const html = renderPanel({ isMediaEnabled: false, isOpponentPresent });
+    assert.match(html, /Camera and microphone are off/);
+    assert.equal(count(html, '<button'), 1);
+    assert.match(html, /<button[^>]*aria-label="Enable camera and microphone"[^>]*>Enable</);
+    assert.doesNotMatch(html, /<video|aria-pressed|Show Me/);
+  }
 });
 
-test('self preview shows corner media toggles once media is enabled', () => {
-  const html = renderPanel({ isMediaEnabled: true });
-  assert.equal(count(html, 'aria-label="Mute microphone"'), 2);
-  assert.equal(count(html, 'aria-label="Turn camera off"'), 2);
+test('the camera cannot be turned on before the player has a seat', () => {
+  assert.match(renderPanel({ canEnableMedia: false }), /<button[^>]*disabled=""/);
+  assert.doesNotMatch(renderPanel({ canEnableMedia: true }), /disabled=""/);
+});
+
+test('a call shows both players and labelled, touch-sized toggles', () => {
+  const html = renderPanel({ isMediaEnabled: true, isMicOn: true, isVideoOn: false });
+  assert.equal(count(html, '<video'), 1, 'only the own picture until the opponent sends one');
+  // One pair on each tile: a phone shows one tile at a time.
+  assert.equal(html.match(/<button[^>]*min-h-11 min-w-11[^>]*aria-label="Mute microphone"[^>]*aria-pressed="true"/g)?.length, 2);
+  assert.equal(html.match(/<button[^>]*min-h-11 min-w-11[^>]*aria-label="Turn camera on"[^>]*aria-pressed="false"/g)?.length, 2);
   assert.equal(count(html, 'You (Alice)'), 2);
+  assert.doesNotMatch(html, /Camera and microphone are off/);
 });
 
-test('enable-media prompt is compact enough for the capped mobile preview', () => {
-  const source = readFileSync(path.resolve(process.cwd(), 'src/components/game-room/MediaPanel.tsx'), 'utf8');
-  assert.match(source, /absolute inset-0 flex flex-col items-center justify-center gap-1\.5 bg-slate-950\/90 p-2 text-center text-xs[^"]*md:gap-3 md:p-4 md:text-sm/);
+test('a blocked opponent is not described as someone without a camera', () => {
+  const hidden = /Messages, video and sound from others are hidden/;
+  const call = renderPanel({ isMediaEnabled: true, isOpponentBlocked: true });
+  assert.match(call, hidden);
+  assert.doesNotMatch(call, /No video from your opponent yet/);
+  // Turning on the camera would show the player to the person they blocked.
+  const idle = renderPanel({ isMediaEnabled: false, isOpponentBlocked: true });
+  assert.match(idle, hidden);
+  assert.doesNotMatch(idle, /<button/);
 });
 
 test('landscape board sizing stays flexible in the md row layout', () => {
@@ -73,6 +89,6 @@ test('every button-* style class used by components is defined in index.css', ()
 });
 
 test('an opponent without video is not described as missing', () => {
-  assert.match(renderPanel({ isOpponentPresent: true }), /No video from your opponent yet/);
-  assert.match(renderPanel({ isOpponentPresent: false }), /Waiting for opponent/);
+  assert.match(renderPanel({ isMediaEnabled: true, isOpponentPresent: true }), /No video from your opponent yet/);
+  assert.match(renderPanel({ isMediaEnabled: true, isOpponentPresent: false }), /Waiting for opponent/);
 });

@@ -47,3 +47,24 @@ test('player rows follow orientation and stop showing turns at game end', () => 
   assert.match(html, /data-player="w".*Ada.*Captured.*pawn.*\+1.*data-player="b".*Lin.*Black to move/);
   assert.doesNotMatch(render(true), /Black to move|White to move/);
 });
+
+test('the side to move is marked until its clock takes over', () => {
+  const render = (props: Partial<React.ComponentProps<typeof BoardStage>>) => renderToStaticMarkup(
+    React.createElement(I18nProvider, {
+      children: React.createElement(BoardStage, {
+        fen: new Chess().fen(), bottom: 'w', names: { w: 'Ada', b: 'Lin' }, captures: { w: [], b: [] },
+        inCheck: false, finished: false, clocks: { w: '5:00', b: '5:00' }, children: null, ...props,
+      }),
+    }),
+  );
+  const pill = />(Your turn|To move)</;
+  // Clocks start only after both first moves, and until then nothing else says who begins.
+  assert.equal(render({ you: 'w' }).match(pill)?.[1], 'Your turn');
+  assert.equal(render({ you: 'b' }).match(pill)?.[1], 'To move');
+  assert.equal(render({}).match(pill)?.[1], 'To move');
+  assert.doesNotMatch(render({ you: 'w', clockRunning: true }), pill);
+  assert.match(render({ you: 'w', clockRunning: true }), /White to move/);
+  assert.doesNotMatch(render({ you: 'w', finished: true }), pill);
+  // A position from earlier in the game is not one to move in.
+  assert.equal(render({ you: 'w', reviewLabel: 'Reviewing move 1' }).match(pill)?.[1], 'To move');
+});

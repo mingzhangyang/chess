@@ -51,6 +51,18 @@ test('wrangler deploys the Worker that Cloudflare Workers Builds serves', () => 
   assert.match(source, /^name\s*=\s*"chess"\s*$/m);
 });
 
+test('every Durable Object is bound in both environments and has a migration', () => {
+  const source = readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
+  const worker = readFileSync(path.resolve(process.cwd(), 'worker/src/index.ts'), 'utf8');
+  const classes = [...new Set(worker.match(/\w+DurableObject\b/g))];
+
+  assert.ok(classes.length >= 2);
+  for (const name of classes) {
+    assert.equal(source.match(new RegExp(`class_name = "${name}"`, 'g'))?.length, 2, `${name} bindings`);
+    assert.match(source, new RegExp(`new_sqlite_classes = \\[[^\\]]*"${name}"`), `${name} migration`);
+  }
+});
+
 test('vite dev and preview servers are cross-origin isolated for Stockfish WASM', () => {
   const source = readFileSync(viteConfigPath, 'utf8');
   const headers = source.match(/const crossOriginIsolationHeaders = \{([\s\S]*?)\};/)?.[1] ?? '';

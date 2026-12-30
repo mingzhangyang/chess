@@ -37,6 +37,13 @@ test('a reload returns to the room this tab was in, and only to that one', () =>
   assert.equal(readActiveRoom('ABCDEFGHJK', storage), null);
 });
 
+test('a reload remembers that the opponent was found by matching', () => {
+  const storage = memoryStorage();
+  const room = { roomId: 'ABCDEFGHJK', userName: 'Alice', matchedTimeControl: '' };
+  rememberActiveRoom(room, storage);
+  assert.deepEqual(readActiveRoom('ABCDEFGHJK', storage), room);
+});
+
 test('damaged or blocked storage just means the lobby is shown', () => {
   const storage = memoryStorage();
   storage.setItem('active-room', '{"roomId":5}');

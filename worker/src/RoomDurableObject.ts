@@ -33,6 +33,7 @@ interface JoinPayload {
   supportsResetApproval?: unknown;
   resumeToken?: unknown;
   timeControl?: unknown;
+  color?: unknown;
 }
 
 interface PendingRoomAction {
@@ -395,7 +396,8 @@ export class RoomDurableObject {
     session.joined = true;
     session.resumeToken = token;
     session.supportsResetApproval = payload?.supportsResetApproval === true;
-    session.color = this.seats.claim(token, occupied, Date.now());
+    const preferred = payload?.color === 'w' || payload?.color === 'b' ? payload.color : undefined;
+    session.color = this.seats.claim(token, occupied, Date.now(), preferred);
     session.role = session.color ? 'player' : 'spectator';
     ws.serializeAttachment(session);
     if (this.sessions.joined().length === 1 && isTimeControl(payload?.timeControl)) {
@@ -562,12 +564,19 @@ export class RoomDurableObject {
       this.sendError(ws, 'spectator-cannot-reset');
       return;
     }
-    if (this.pendingRoomAction) {
+    const pending = this.pendingRoomAction;
+    if (pending?.action === 'reset') {
+      // Both want it: the second request is the consent. A repeated one adds nothing.
+      if (pending.approverId === session.id) {
+        await this.handleActionResponse(ws, session, { requestId: pending.requestId, accept: true });
+      }
+      return;
+    }
+    if (pending) {
       this.sendError(ws, 'action-request-pending');
       return;
     }
-    if (this.sessions.findOpponentPlayer(session.id)
-      && !this.roomState.isFinished()) {
+    if (this.sessions.findOpponentPlayer(session.id)) {
       return this.handleActionRequest(ws, session, 'reset');
     }
     const result = await this.roomState.reset(session.role);

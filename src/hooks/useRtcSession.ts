@@ -12,6 +12,8 @@ interface UseRtcSessionOptions {
   roomId: string;
   userName: string;
   canUseMedia?: boolean;
+  /** Keeps the call going without showing or playing the other side. */
+  isRemoteHidden?: boolean;
   /** Asks the room for relay servers. An empty list means it has none. */
   loadIceServers?: () => Promise<RTCIceServer[]>;
   onMediaError?: (error: unknown) => void;
@@ -66,13 +68,15 @@ export function useRtcSession({
   roomId,
   userName,
   canUseMedia = false,
+  isRemoteHidden = false,
   loadIceServers,
   onMediaError,
   onIceCandidateError,
   onIceConfigWarning,
 }: UseRtcSessionOptions): UseRtcSessionResult {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [incomingStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const remoteStream = isRemoteHidden ? null : incomingStream;
   const [isMediaEnabled, setIsMediaEnabled] = useState(false);
   const [isMicOn, setIsMicOn] = useState(true);
   const [isVideoOn, setIsVideoOn] = useState(true);

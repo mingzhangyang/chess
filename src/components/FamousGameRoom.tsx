@@ -245,6 +245,7 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
           exitReview={complete ? undefined : review.live}
           fen={fen}
           bottom={guess.playerColor}
+          you={guess.playerColor}
           names={game.players}
           captures={review.frame?.captures ?? captures}
           inCheck={inCheck}

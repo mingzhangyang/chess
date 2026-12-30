@@ -183,3 +183,22 @@ test('an abandoned room is deleted and an occupied one is kept', async (t) => {
   assert.equal(seatOf(visitor), 'player/w');
   assert.equal(visitor.roomFen, new Chess().fen());
 });
+
+test('matched players get the colors they were given, whoever arrives first', async () => {
+  const { room } = await createRoom();
+  const black = await joinRoom(room, 'Bob', { resumeToken: TOKEN_B, color: 'b' });
+  const white = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A, color: 'w' });
+  assert.deepEqual([black, white].map(seatOf), ['player/b', 'player/w']);
+});
+
+test('asking for a color never takes a seat from its owner', async () => {
+  const { room, white } = await openMatch();
+  await closeSocket(room, white);
+  assert.equal(seatOf(await joinRoom(room, 'Carol', { resumeToken: TOKEN_C, color: 'w' })), 'spectator/null');
+  // Alice returns to her own seat even if she asks for another one.
+  assert.equal(seatOf(await joinRoom(room, 'Alice', { resumeToken: TOKEN_A, color: 'b' })), 'player/w');
+
+  const { room: other } = await createRoom();
+  assert.equal(seatOf(await joinRoom(other, 'Dave', { color: 'purple' })), 'player/w');
+  assert.equal(seatOf(await joinRoom(other, 'Erin', { color: 'w' })), 'player/b');
+});

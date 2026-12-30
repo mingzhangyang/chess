@@ -56,9 +56,17 @@ export class SeatStore {
     return COLORS.find((color) => !!token && !occupied.has(color) && this.seats[color]?.token === token) ?? null;
   }
 
-  claim(token: string | undefined, occupied: ReadonlySet<PlayerColor>, now: number): PlayerColor | null {
+  /** `preferred` chooses between open seats. It never opens one. */
+  claim(
+    token: string | undefined,
+    occupied: ReadonlySet<PlayerColor>,
+    now: number,
+    preferred?: PlayerColor,
+  ): PlayerColor | null {
+    const open = COLORS.filter((candidate) => !occupied.has(candidate) && this.isOpen(candidate, now));
     const color = this.owns(token, occupied)
-      ?? COLORS.find((candidate) => !occupied.has(candidate) && this.isOpen(candidate, now))
+      ?? open.find((candidate) => candidate === preferred)
+      ?? open[0]
       ?? null;
     if (color) {
       this.assign(color, token);
