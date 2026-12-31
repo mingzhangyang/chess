@@ -11,9 +11,9 @@ import {
 } from '../utils/positionSetup';
 import { sharePosition, type ShareResult } from '../utils/sharePosition';
 import { useMaxBoardSize } from '../utils/useMaxBoardSize';
-import { boardAspect, useBoardAppearance } from '../hooks/useBoardAppearance';
+import { useBoardTilt } from '../hooks/useBoardAppearance';
 import { AccessibleChessboard } from './AccessibleChessboard';
-import { BoardPiece } from './BoardPiece';
+import { PieceChoice } from './PieceChoice';
 
 const panelButton = 'flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45';
 const PIECE_NAMES = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' } as const;
@@ -55,7 +55,7 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
   }, [fen]);
 
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxBoardSize(viewport, boardAspect(useBoardAppearance()));
+  const size = useMaxBoardSize(viewport, useBoardTilt()?.aspect ?? 1);
 
   const boardOptions = useMemo((): ChessboardOptions => ({
     position: fen,
@@ -115,7 +115,7 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
                 {PIECE_CODES.map((code) => (
                   <button key={code} type="button" aria-pressed={tool === code} title={pieceLabel(code)}
                     aria-label={pieceLabel(code)} onClick={() => setTool(code)}>
-                    <span aria-hidden="true"><BoardPiece color={code[0] as Color} type={code[1].toLowerCase() as PieceSymbol} /></span>
+                    <span aria-hidden="true"><PieceChoice color={code[0] as Color} type={code[1].toLowerCase() as PieceSymbol} /></span>
                   </button>
                 ))}
                 <button type="button" aria-pressed={tool === null} className="position-palette-eraser"

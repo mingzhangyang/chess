@@ -6,8 +6,8 @@ import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { ChessboardOptions, SquareHandlerArgs } from 'react-chessboard';
 import { useI18n } from '../i18n/I18nContext';
-import { useBoardAppearance } from '../hooks/useBoardAppearance';
-import { RIM_IN_SQUARES, squareTilt, tiltedBoardStyle } from '../utils/boardTilt';
+import { useBoardAppearance, useBoardTilt } from '../hooks/useBoardAppearance';
+import { RIM_IN_SQUARES } from '../utils/boardTilt';
 import { modernPieces } from './ModernPieces';
 import { sculptedPieces } from './SculptedPieces';
 
@@ -36,7 +36,7 @@ const PIECE_NAMES = {
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
   const { palette, pieces, view: boardView, material } = useBoardAppearance();
-  const tilted = boardView === 'tilted';
+  const tilt = useBoardTilt();
 
   const view = React.useContext(BoardViewContext);
   const bottom = view?.bottom ?? (options.boardOrientation === 'black' ? 'b' : 'w');
@@ -91,7 +91,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
-    const tilt = tilted && squareTilt(square, bottom);
+    const look = tilt?.squareTilt(square, bottom);
     return (
       <div
         role="button"
@@ -104,14 +104,14 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         className="relative flex h-full w-full items-center justify-center"
         style={{
           ...options.squareStyles?.[square],
-          ...(tilt && { '--box-width': tilt.boxWidth, '--upright': tilt.upright }),
+          ...(look && { '--box-width': look.boxWidth, '--upright': look.upright }),
         } as React.CSSProperties}
       >
         {children}
         {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
       </div>
     );
-  }, [activeSquare, orientation, bottom, tilted, drawing, locked, exitReview, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, orientation, bottom, tilt, drawing, locked, exitReview, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo((): ChessboardOptions => ({
     ...options,
@@ -138,15 +138,15 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       pointerEvents: 'none',
     } as React.CSSProperties,
     dropSquareStyle: { boxShadow: 'inset 0 0 0 3px var(--accent), inset 0 0 0 4px var(--accent-contrast)' },
-    pieces: tilted ? sculptedPieces[material] : pieces === 'modern' ? modernPieces : options.pieces,
-    boardStyle: tilted ? tiltedBoardStyle : options.boardStyle,
+    pieces: tilt ? sculptedPieces[material] : pieces === 'modern' ? modernPieces : options.pieces,
+    boardStyle: tilt ? tilt.style : options.boardStyle,
     darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
     lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
     alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
     numericNotationStyle: { ...notation, top: 2, left: 2 },
-    ...(tilted && tiltedNotation),
+    ...(tilt && tiltedNotation),
     squareRenderer,
-  }), [options, pieces, tilted, material, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
+  }), [options, pieces, tilt, material, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
 
   return (
     <div

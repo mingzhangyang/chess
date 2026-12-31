@@ -5,7 +5,7 @@ import type { Color, PieceSymbol } from 'chess.js';
 import { BoardPiece } from './BoardPiece';
 import { useI18n } from '../i18n/I18nContext';
 import { useMaxBoardSize } from '../utils/useMaxBoardSize';
-import { boardAspect, useBoardAppearance } from '../hooks/useBoardAppearance';
+import { useBoardTilt } from '../hooks/useBoardAppearance';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
 import { Flag, Handshake, Trophy } from 'lucide-react';
@@ -126,7 +126,7 @@ export function BoardStage({
   }), [bottom, drawing, cleared, reviewLabel, exitReview]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxBoardSize(viewport, boardAspect(useBoardAppearance()), expanded ? Infinity : undefined);
+  const size = useMaxBoardSize(viewport, useBoardTilt()?.aspect ?? 1, expanded ? Infinity : undefined);
   const balance = materialBalance(fen);
   const turn = fen.split(' ')[1];
   const shownResult = finished ? result : undefined;

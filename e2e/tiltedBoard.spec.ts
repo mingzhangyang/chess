@@ -6,6 +6,9 @@ test.use({ serviceWorkers: 'block' });
 
 const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
 
+const seeTilted = (page: Page, material: string) => page.addInitScript(
+  saved => localStorage.setItem('chess.boardAppearance', saved), JSON.stringify({ view: 'tilted', material }));
+
 async function startTiltedGame(page: Page, reply: string, material = 'ivory') {
   await page.route('**/chessAiWorker*', route => route.fulfill({
     contentType: 'text/javascript',
@@ -13,7 +16,7 @@ async function startTiltedGame(page: Page, reply: string, material = 'ivory') {
     body: `self.onmessage = ({ data }) => data.type === 'compute-best-move' && setTimeout(() => self.postMessage({
       type: 'best-move-result', requestId: data.requestId, fen: data.fen, bestMove: '${reply}' }), 100);`,
   }));
-  await page.addInitScript(saved => localStorage.setItem('chess.boardAppearance', saved), JSON.stringify({ view: 'tilted', material }));
+  await seeTilted(page, material);
   await page.goto('/');
   await page.getByRole('button', { name: 'vs Computer' }).click();
   await page.locator('form button[type=submit]').click();
@@ -52,6 +55,44 @@ test('pieces whose picture cannot be loaded are shown in the default material', 
   await startTiltedGame(page, 'Nf6', 'brass');
   await expect(page.locator('[data-piece="bN"] image[href*="ivory-bN"]')).toHaveCount(2);
   await expect(page.locator('[data-board-cell] image[href*="brass-"]')).toHaveCount(30);
+});
+
+test('pieces to choose from look like those on the board', async ({ page }) => {
+  await seeTilted(page, 'jade');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'vs Computer' }).click();
+  await page.getByRole('button', { name: 'Set up a position' }).click();
+  await expect(page.getByRole('button', { name: 'Black king', exact: true }).locator('img')).toHaveAttribute('src', /jade-bK/);
+
+  await page.goto('/?fen=4k3/1P6/8/8/8/8/8/4K3_w_-_-_0_1');
+  await page.getByRole('button', { name: 'Play the computer from here' }).click();
+  await page.locator('form button[type=submit]').click();
+  await move(page, 'b7', 'b8');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Queen' }).locator('img')).toHaveAttribute('src', /jade-wQ/);
+});
+
+test('the board in the lobby is seen like the one in a game', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const board = page.locator('.showcase-board');
+  await expect(board).toBeVisible();
+  const flat = await box(board);
+  expect(Math.abs(flat.width - flat.height)).toBeLessThan(2);
+
+  await seeTilted(page, 'jade');
+  await page.reload();
+  await expect(board.locator('image[href*="jade-"]').first()).toBeVisible();
+  const { width, height } = await box(board);
+  expect(height / width).toBeLessThan(0.9);
+  const caption = await box(page.locator('.showcase figcaption'));
+  expect(caption.y + caption.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  // Nearer pieces stand in front of those behind them.
+  const [near, far] = await board.evaluate(element => {
+    const pieces = [...element.querySelectorAll<HTMLElement>('.showcase-piece:not([data-captured])')]
+      .sort((one, other) => other.getBoundingClientRect().y - one.getBoundingClientRect().y);
+    return [pieces[0], pieces[pieces.length - 1]].map(piece => Number(getComputedStyle(piece).zIndex));
+  });
+  expect(near).toBeGreaterThan(far);
 });
 
 test('pieces move by click and by dragging, and a reply slides onto its square', async ({ page }) => {
@@ -122,6 +163,8 @@ test.describe('on a phone', () => {
     expect(king.y).toBeGreaterThanOrEqual(opponent.y + opponent.height - 1);
     expect(corner.y + corner.height).toBeLessThan(you.y);
     expect(corner.x).toBeGreaterThan(0);
+    // The screen is tall enough for rows that are easy to hit.
+    expect((await box(page.locator('[data-square="a8"]'))).height).toBeGreaterThan(32);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     await page.locator('[data-board-cell="b1"]').tap();

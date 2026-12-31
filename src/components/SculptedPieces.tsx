@@ -26,6 +26,16 @@ function useAvailableImage(material: Material, piece: string): string {
   return missing ? pieceImage('ivory', piece) : wanted;
 }
 
+/** The picture of a piece beside the board, as large as on a square that fills the parent. */
+export function PiecePicture({ material, piece }: { material: Material; piece: string }) {
+  const heightInSquares = SPRITE.top - SPRITE.bottom;
+  return (
+    <span className="piece-picture flex h-full items-center justify-center">
+      <img src={useAvailableImage(material, piece)} alt="" className="w-auto max-w-none" style={{ height: `${heightInSquares * 100}%` }} />
+    </span>
+  );
+}
+
 function sculpt(material: Material): PieceRenderObject {
   return Object.fromEntries(['w', 'b'].flatMap(side => ['P', 'N', 'B', 'R', 'Q', 'K'].map(type => {
     const piece = side + type;

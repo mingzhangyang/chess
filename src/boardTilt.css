@@ -61,3 +61,20 @@
    to slide, but moves it within the plane, where all squares are equally wide. */
 [data-board-view="tilted"] [data-board-cell] [data-piece] { scale: calc(1 / var(--box-width)); }
 [data-board-view="tilted"] [data-board-cell] .sculpted-piece { scale: var(--box-width); }
+
+/* The board in the lobby places its pieces by itself. */
+[data-board-view="tilted"] .showcase-squares { overflow: visible; border-radius: 0; }
+[data-board-view="tilted"] .showcase-piece { z-index: var(--row); }
+[data-board-view="tilted"] .showcase-piece:not([data-captured]) { z-index: calc(var(--row) + 1); }
+[data-board-view="tilted"] .showcase-piece image {
+  transform-origin: 0.5px 0.5px;
+  transform: scaleY(var(--upright));
+  transition: transform 420ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+/* Beside the board, dark pieces need some light behind them in the dark theme. */
+.dark .piece-picture {
+  border-radius: 50%;
+  background: rgb(255 255 255 / 18%);
+  box-shadow: 0 0 0.625rem 0.25rem rgb(255 255 255 / 18%);
+}

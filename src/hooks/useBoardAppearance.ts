@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { TILTED_ASPECT } from '../utils/boardTilt';
+import { TILTS, type BoardTilt } from '../utils/boardTilt';
+import { useMediaQuery } from './useMediaQuery';
 
 export const PALETTES = ['green', 'walnut', 'slate'] as const;
 export const PIECE_SETS = ['classic', 'modern'] as const;
@@ -51,9 +52,14 @@ export function setBoardAppearance(change: Partial<BoardAppearance>) {
   listeners.forEach(listener => listener());
 }
 
-/** Height of the board by its width. */
-export const boardAspect = ({ view }: BoardAppearance) => (view === 'tilted' ? TILTED_ASPECT : 1);
-
 export function useBoardAppearance() {
   return useSyncExternalStore(subscribe, () => current, () => defaults);
+}
+
+/** How the board leans on this screen, or null while it is seen flat. */
+export function useBoardTilt(): BoardTilt | null {
+  const { view } = useBoardAppearance();
+  const tall = useMediaQuery('(orientation: portrait)');
+  if (view === 'flat') return null;
+  return tall ? TILTS.tall : TILTS.wide;
 }
