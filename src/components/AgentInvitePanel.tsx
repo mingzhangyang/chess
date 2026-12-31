@@ -1,7 +1,8 @@
-import { Bot, Copy, X } from 'lucide-react';
+import { Bot, X } from 'lucide-react';
 import { formatAgentCode } from '../../shared/agentCode';
 import { AGENT_ROLES, type AgentInvitePayload, type AgentRole, type PlayerColor, type RoomUser } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
+import { CopyButton } from './CopyButton';
 
 /** The address an agent's MCP client connects to. */
 export function agentServerUrl(origin: string): string {
@@ -49,7 +50,6 @@ interface AgentInvitePanelProps {
   onRequestInvite: () => void;
   onChooseRole: (role: AgentRole) => void;
   onCancelInvite: () => void;
-  onCopy: (text: string, copied: string, failed: string) => void;
 }
 
 const BUTTON = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors';
@@ -59,7 +59,7 @@ const TO_COPY = 'select-all break-all rounded-lg border border-[var(--panel-bord
  * Lets a player bring their own AI agent to the empty seat, or two agents to watch.
  * Those two can stop at any time, so for them the panel stays during the game.
  */
-export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite, onCopy }: AgentInvitePanelProps) {
+export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite }: AgentInvitePanelProps) {
   const { t } = useI18n();
   const cancel = isSeatReserved && (
     <button type="button" onClick={onCancelInvite} className={`button-neutral ${BUTTON}`}>
@@ -107,14 +107,15 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
             className={`${TO_COPY} ${isExhibition ? 'max-h-24 overflow-y-auto' : ''}`}
           >{message}</p>
         )}
-        <button
-          type="button"
-          onClick={() => onCopy(message, t('agent.copied'), t('agent.copyFailed'))}
+        <CopyButton
+          text={message}
+          labels={{
+            idle: isExhibition ? t('agent.copySide', { side }) : t('agent.copy'),
+            copied: t('agent.copied'),
+            failed: t('agent.copyFailed'),
+          }}
           className={`${agent && !agent.quiet ? 'button-neutral' : 'button-accent'} ${BUTTON}`}
-        >
-          <Copy aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>{isExhibition ? t('agent.copySide', { side }) : t('agent.copy')}</span>
-        </button>
+        />
       </div>
     );
   };
@@ -129,7 +130,8 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
         <p className="text-[var(--text-muted)]">{t('agent.resumeHelp')}</p>
       ) : (
         <>
-          <div role="group" aria-label={t('agent.roleLabel')} className="segmented">
+          {/* Long words get more room than short ones: the panel is narrow on tablets. */}
+          <div role="group" aria-label={t('agent.roleLabel')} className="segmented auto-cols-auto!">
             {AGENT_ROLES.map((choice) => (
               <button key={choice} type="button" onClick={() => onChooseRole(choice)} aria-pressed={choice === role}>
                 {t(`agent.${choice}`)}
@@ -144,15 +146,12 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
           <p className="text-[var(--text-muted)]">1. {t('agent.connectStep')}</p>
           <div className="flex items-center gap-2">
             <code className={`min-w-0 flex-1 ${TO_COPY}`}>{address}</code>
-            <button
-              type="button"
-              onClick={() => onCopy(address, t('agent.addressCopied'), t('agent.copyFailed'))}
+            <CopyButton
+              text={address}
+              labels={{ idle: t('agent.copyAddress'), copied: t('agent.addressCopied'), failed: t('agent.copyFailed') }}
+              isIconOnly
               className="icon-button shrink-0"
-              title={t('agent.copyAddress')}
-              aria-label={t('agent.copyAddress')}
-            >
-              <Copy aria-hidden="true" className="h-4 w-4" />
-            </button>
+            />
           </div>
           <p className="text-[var(--text-muted)]">2. {t(isExhibition ? 'agent.sendBothStep' : 'agent.sendStep')}</p>
         </>

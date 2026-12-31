@@ -66,7 +66,7 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentInvitePanel
   };
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(AgentInvitePanel, {
     roomId: 'ROOM123456', invites: [], agents: [], isSeatReserved: false,
-    onRequestInvite: () => undefined, onChooseRole: () => undefined, onCancelInvite: () => undefined, onCopy: () => undefined, ...props,
+    onRequestInvite: () => undefined, onChooseRole: () => undefined, onCancelInvite: () => undefined, ...props,
   })));
   delete scope.window;
   return html;

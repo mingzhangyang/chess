@@ -763,7 +763,6 @@ export default function GameRoom({
                 onRequestInvite={() => inviteAgent()}
                 onChooseRole={inviteAgent}
                 onCancelInvite={() => socket?.emit('cancel-agent-invite')}
-                onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
               />
             )}
           </header>

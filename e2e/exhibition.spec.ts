@@ -74,6 +74,9 @@ test('after a reload the host still has the invites, ends the game and starts an
   await expectPiece(page, 'e4');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Copy message for Black' }).click();
+  await expect(page.getByRole('button', { name: 'Message copied' })).toHaveCount(1);
+  // The other one has yet to be sent.
+  await expect(page.getByRole('button', { name: 'Copy message for White' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(black);
 
   await page.getByRole('button', { name: 'End game' }).click();

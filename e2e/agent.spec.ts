@@ -277,6 +277,33 @@ test('leaving a game with an agent goes back to where it began', async ({ page }
   await expect(page.getByRole('button', { name: 'Play my AI agent' })).toBeVisible();
 });
 
+test('the button that copies the message says so itself, and also when it could not', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'My AI agent' }).click();
+  await page.getByLabel('Your name').fill('Alice');
+  await page.getByRole('button', { name: 'Play my AI agent' }).click();
+  const message = page.getByTestId('agent-invite-message');
+  const button = page.locator('button', { hasText: 'Copy message' });
+  const copied = page.locator('button', { hasText: 'Message copied' });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+
+  await button.click();
+  await expect(copied).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Message copied' })).toHaveCount(1);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await message.textContent());
+  await expect(button).toBeVisible();
+  await expect(copied).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Copy address' }).click();
+  await expect(page.getByRole('button', { name: 'Address copied' })).toBeVisible();
+  await expect(button).toBeVisible();
+
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refused')); });
+  await button.click();
+  await expect(page.locator('button', { hasText: 'Could not copy' })).toBeVisible();
+  await expect(copied).toHaveCount(0);
+});
+
 test('the guide for agents is served', async ({ page }) => {
   await page.goto('/agents/');
   await expect(page.getByRole('heading', { name: 'Guide for AI agents' })).toBeVisible();
