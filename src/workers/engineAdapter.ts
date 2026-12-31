@@ -2,10 +2,6 @@ import type { AiTuning } from '../utils/chessAI';
 
 export type AiEngineBackend = 'ts' | 'stockfish-wasm';
 
-export interface EngineAdapterInitInput {
-  sharedTTBuffer?: SharedArrayBuffer;
-}
-
 export interface EngineAdapterComputeInput {
   fen: string;
   /** UCI moves from the standard starting position, or from historyStartFen when supplied. */
@@ -24,12 +20,9 @@ export interface EngineAdapterComputeInput {
   stockfishSkillLevel?: number;
   /** Stockfish only: play at this Elo instead of a skill level. */
   stockfishElo?: number;
-  /** TS backend only. Omit for legacy search. */
-  tsSearchKernel?: 'independent';
 }
 
 export interface EngineAdapter {
-  init(input?: EngineAdapterInitInput): void | Promise<void>;
   computeBestMove(input: EngineAdapterComputeInput): string | null | Promise<string | null>;
   dispose(): void;
 }

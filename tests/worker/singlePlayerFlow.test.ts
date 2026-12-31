@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { getBestMove } from '../../src/utils/chessAI';
 import { cloneGameWithHistory } from '../../src/utils/cloneGameWithHistory';
+import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
 
 test('single-player undo reverts both player and AI moves', () => {
   const startGame = new Chess();
@@ -13,7 +13,7 @@ test('single-player undo reverts both player and AI moves', () => {
   assert.ok(playerMove, 'expected player move to be legal');
   assert.equal(playerTurnGame.history().length, 1);
 
-  const aiMoveSan = getBestMove(playerTurnGame, 'hard');
+  const aiMoveSan = new TsEngineAdapter().computeBestMove({ fen: playerTurnGame.fen(), history: ['e2e4'], difficulty: 'hard' });
   assert.ok(aiMoveSan, 'expected AI to find a move');
 
   const withAiResponse = cloneGameWithHistory(playerTurnGame);

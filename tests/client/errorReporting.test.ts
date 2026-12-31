@@ -18,7 +18,7 @@ test('an error is sent with its stack, page and build', () => {
 
 test('room ids never leave the browser', () => {
   const { sent, report } = setup();
-  report('socket', new Error('failed: wss://chess.example/api/ws/ABCDEFGHJK on /?aiKernel=x&room=abcdefghjk'));
+  report('socket', new Error('failed: wss://chess.example/api/ws/ABCDEFGHJK on /?theme=x&room=abcdefghjk'));
   assert.doesNotMatch(JSON.stringify(sent), /ABCDEFGHJK/i);
 });
 

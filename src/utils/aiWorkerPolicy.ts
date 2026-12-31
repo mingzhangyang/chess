@@ -42,22 +42,6 @@ export const resolveStockfishDefaultMoveTimeMs = (difficulty: string): number =>
 export const resolveStockfishMaxMoveTimeMs = (difficulty: string): number =>
   getStockfishLevel(difficulty)?.customMaxMs ?? resolveStockfishDefaultMoveTimeMs(difficulty);
 
-export function resolveAiWorkerCount(
-  backend: AiWorkerBackend,
-  difficulty: string,
-  canShare: boolean,
-  hardwareConcurrency = 2,
-): number {
-  if (backend === 'stockfish-wasm' || !canShare || difficulty !== 'hard') {
-    return 1;
-  }
-
-  const availableCores = Number.isFinite(hardwareConcurrency)
-    ? Math.max(1, Math.floor(hardwareConcurrency))
-    : 2;
-  return Math.min(availableCores, 2);
-}
-
 /** Preserve the existing response allowance for the TypeScript engine. */
 export const AI_WORKER_RESPONSE_GRACE_MS = 8_000;
 

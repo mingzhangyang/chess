@@ -86,7 +86,7 @@ const openings = (count: number): string[][] => {
     if (game.isGameOver()) continue;
     const key = positionKey(game.fen());
     if (seen.has(key)) continue;
-    const result = searchForComparison({ backend: 'independent', input: { fen: game.fen(), history: moves, difficulty: 'expert' },
+    const result = searchForComparison({ input: { fen: game.fen(), history: moves, difficulty: 'expert' },
       // The same kernel as the games, so the balance filter and the play share one evaluation.
       maxDepth: 4, timeLimitMs: 60_000, kernelFeatures: SELFPLAY_FEATURES });
     if (result.score === null || Math.abs(result.score) > 100) continue;

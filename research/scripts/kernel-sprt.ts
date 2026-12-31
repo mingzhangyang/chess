@@ -1,8 +1,8 @@
 /**
  * SPRT gate for search changes that alter the kernel's tree (phase 10): the
  * working tree's kernel against a frozen baseline kernel, both through the
- * production adapter path (TsEngineAdapter with tsSearchKernel), expert, book
- * off, the same time per move.
+ * production adapter path (kernel-revision.ts), expert, book off,
+ * the same time per move.
  *
  *   git worktree add .sprt-base <baseline-commit>
  *   ln -s ../node_modules .sprt-base/node_modules
@@ -26,9 +26,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { Chess } from 'chess.js';
-import { dirname, resolve, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { getLastSearchDiagnostics as getNewSearchDiagnostics } from '../../src/utils/chess-ai/chessAISearchDiagnostics';
 import {
   assertCandidateWorkingDirectory, assertSeparateWorktrees, auditProspectiveRun, establishExperiment, gitHead, gitIsClean, loadProspectiveRecords, parseKernelFeatureOverrides, persistProspectiveGame,
   snapshotIdentity, withShardLock, type ExperimentManifest, type ProspectiveGame, type SearchTotals,
@@ -37,8 +36,8 @@ import { HARD_OPENING_BOOK, COMMITTED_LINES_BLACK, COMMITTED_LINES_WHITE } from 
 import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { describeGameResult } from '../../src/utils/gameResult';
 import { loadRunOpenings, sprtVerdict } from './sprt-stats';
-import { DEFAULT_OPENING_SEED, loadShuffledRunOpenings, openingSlotForGame, parseOpeningList, parseOpeningSeed, readRunOpeningOrder } from './sprt-openings';
-import { clearLoadedKernelSearchTable as clearNewTable, TsEngineAdapter as NewAdapter } from '../../src/workers/tsEngineAdapter';
+import { DEFAULT_OPENING_SEED, loadShuffledRunOpenings, openingSlotForGame, parseOpeningList, parseOpeningSeed } from './sprt-openings';
+import { loadKernel, type KernelRevision } from './kernel-revision';
 
 const CANDIDATE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -106,7 +105,7 @@ const openings = (): string[][] => {
     if (game.isGameOver()) return false;
     const key = game.fen().split(' ').slice(0, 4).join(' ');
     if (seen.has(key)) return false;
-    const result = searchForComparison({ backend: 'independent', input: { fen: game.fen(), history: moves, difficulty: 'expert' },
+    const result = searchForComparison({ input: { fen: game.fen(), history: moves, difficulty: 'expert' },
       maxDepth: 4, timeLimitMs: 60_000 });
     if (result.score === null || Math.abs(result.score) > 80) return false;
     seen.add(key);
@@ -170,8 +169,7 @@ export const summarize = (records: Record_[], config: { elo0?: number; elo1?: nu
 };
 
 const playGame = async (id: number, opening: string[], newColor: 'w' | 'b',
-  engines: Record<'new' | 'base', { computeBestMove: (input: never) => unknown }>,
-  diagnostics: Record<'new' | 'base', typeof getNewSearchDiagnostics>): Promise<ProspectiveGame> => {
+  kernels: Record<'new' | 'base', KernelRevision>): Promise<ProspectiveGame> => {
   const game = new Chess();
   const history: string[] = [];
   for (const uci of opening) { play(game, uci); history.push(uci); }
@@ -181,11 +179,9 @@ const playGame = async (id: number, opening: string[], newColor: 'w' | 'b',
   while (!result && history.length < MAX_PLIES) {
     const side = game.turn() === newColor ? 'new' : 'base';
     const started = performance.now();
-    const san = await engines[side].computeBestMove({ fen: game.fen(), history: [...history], difficulty: 'expert',
-      tuning: { openingBookEnabled: false }, timeLimitMs: MOVE_TIME_MS, tsSearchKernel: 'independent' } as never) as string | null;
+    const san = await kernels[side].chooseMove(game.fen(), history, MOVE_TIME_MS);
     const elapsed = performance.now() - started;
-    if (!san) throw new Error(`game ${id}: no move in ${game.fen()}`);
-    const measure = diagnostics[side]();
+    const measure = kernels[side].diagnostics();
     search[side].moves += 1;
     search[side].completedDepthSum += measure.completedDepth;
     search[side].nodes += measure.nodes;
@@ -205,7 +201,7 @@ const run = async (shard: number, shards: number) => {
   if (!Number.isSafeInteger(shards) || shards < 1 || !Number.isSafeInteger(shard) || shard < 0 || shard >= shards) {
     throw new Error('--shard must be an index/count such as 0/4');
   }
-  // Candidate adapters are statically imported from this file's repository.
+  // The candidate is always this file's repository.
   // An unrelated cwd would otherwise record the wrong SHA and configure the wrong kernel.
   assertCandidateWorkingDirectory(CANDIDATE_ROOT, process.cwd());
   // Distinct git roots are required: an aliased --base silently overwrites the candidate's features.
@@ -228,26 +224,18 @@ const run = async (shard: number, shards: number) => {
     newFeatures: NEW_FEATURES ?? null, baseFeatures: BASE_FEATURES ?? null,
     ...snapshotIdentity(runFile),
   });
-  const moduleUrl = (root: string, path: string) => pathToFileURL(join(root, path)).href;
   await withShardLock(DIR, shard, async () => {
-    const candidateRoot = CANDIDATE_ROOT;
-    const baselineRoot = resolve(BASE);
-    const { TsEngineAdapter: BaseAdapter, clearLoadedKernelSearchTable: clearBaseTable } = (await import(moduleUrl(baselineRoot, 'src/workers/tsEngineAdapter.ts'))) as typeof import('../../src/workers/tsEngineAdapter');
-    const { getLastSearchDiagnostics: getBaseSearchDiagnostics } =
-      (await import(moduleUrl(baselineRoot, 'src/utils/chess-ai/chessAISearchDiagnostics.ts'))) as typeof import('../../src/utils/chess-ai/chessAISearchDiagnostics');
-    const engines = { new: new NewAdapter(), base: new BaseAdapter() };
-    const diagnostics = { new: getNewSearchDiagnostics, base: getBaseSearchDiagnostics };
-    const setFeatures = async (root: string, overrides: object | undefined) => {
-      if (!overrides) return;
-      const kernelEngine = (await import(moduleUrl(root, 'src/utils/chess-ai/independent/kernelEngine.ts'))) as typeof import('../../src/utils/chess-ai/independent/kernelEngine');
-      const { KERNEL_FEATURES } = (await import(moduleUrl(root, 'src/utils/chess-ai/independent/kernelSearch.ts'))) as typeof import('../../src/utils/chess-ai/independent/kernelSearch');
+    const load = async (root: string, overrides: object | undefined): Promise<KernelRevision> => {
+      const kernel = await loadKernel(root);
+      if (!overrides) return kernel;
+      const { KERNEL_FEATURES } = (await import(pathToFileURL(join(root, 'src/utils/chess-ai/independent/kernelSearch.ts')).href)) as typeof import('../../src/utils/chess-ai/independent/kernelSearch');
       if (Object.keys(overrides).some((key) => !Object.prototype.hasOwnProperty.call(KERNEL_FEATURES, key))) {
         throw new Error('invalid kernel feature override: unavailable in this engine worktree');
       }
-      kernelEngine.setKernelFeaturesForTesting({ ...KERNEL_FEATURES, ...overrides });
+      kernel.setFeatures({ ...KERNEL_FEATURES, ...overrides });
+      return kernel;
     };
-    await setFeatures(candidateRoot, NEW_FEATURES);
-    await setFeatures(baselineRoot, BASE_FEATURES);
+    const kernels = { new: await load(CANDIDATE_ROOT, NEW_FEATURES), base: await load(resolve(BASE), BASE_FEATURES) };
     const file = `${DIR}/shard-${shard}.jsonl`;
     for (let id = 0; id < set.length * 2; id += 1) {
       // Slot IDs are unique across shards: a fixed upper ID bound also prevents
@@ -260,8 +248,8 @@ const run = async (shard: number, shards: number) => {
       if ((manifest.stopAtVerdict && summary.verdict !== 'undecided') || records.length >= manifest.maxGames) break;
       const { opening, newColor } = openingSlotForGame(id, set);
       // Preserve persistent TT *within* a game, never leak cached positions into the next game.
-      clearNewTable(); clearBaseTable();
-      const game = await playGame(id, opening, newColor, engines, diagnostics);
+      kernels.new.newGame(); kernels.base.newGame();
+      const game = await playGame(id, opening, newColor, kernels);
       persistProspectiveGame(file, game);
       const after = summarize(readRecords(), manifest);
       console.log(`game ${id}: new ${game.newColor} ${game.score} (${game.reason}, ${game.plies}); ${after.games} games, LLR ${after.llr} ${JSON.stringify(after.bounds)}`);

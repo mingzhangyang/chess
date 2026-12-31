@@ -80,7 +80,7 @@ test('each feature changes the tree and completes the depth', () => {
   for (const flag of FLAGS) {
     let changed = false;
     for (const [input, depth] of [[history.get(40)!, 7], [history.get(80)!, 9]] as const) {
-      const run = (on: boolean) => searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000,
+      const run = (on: boolean) => searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000,
         kernelFeatures: { ...ALL_FEATURES, [flag]: on } });
       const [without, withFlag] = [run(false), run(true)];
       assert.equal(withFlag.completedDepth, depth, flag);
@@ -93,7 +93,7 @@ test('each feature changes the tree and completes the depth', () => {
 
 test('the position key shrinks the tree at a fixed depth', () => {
   const input = fenInput('8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1');
-  const nodes = (positionKey: boolean) => searchForComparison({ backend: 'independent', input, maxDepth: 10, timeLimitMs: 60_000,
+  const nodes = (positionKey: boolean) => searchForComparison({ input, maxDepth: 10, timeLimitMs: 60_000,
     kernelFeatures: { ...PHASE_11_FEATURES, positionKey } }).diagnostics.nodes;
   const [without, withKey] = [nodes(false), nodes(true)];
   assert.ok(withKey < without, `${withKey} vs ${without}`);
@@ -108,7 +108,7 @@ test('with the position key a draw by repetition is still seen', () => {
   assert.equal(position.repetitionCount, 2);
   const input: EngineAdapterComputeInput = { fen: position.toFen(), historyStartFen: fen, history: [...cycle, ...cycle.slice(0, 2)],
     historyTruncated: false, difficulty: 'expert' };
-  const result = searchForComparison({ backend: 'independent', input, maxDepth: 4, timeLimitMs: 60_000,
+  const result = searchForComparison({ input, maxDepth: 4, timeLimitMs: 60_000,
     kernelFeatures: { ...KERNEL_FEATURES, positionKey: true } });
   assert.ok(result.score !== null && Math.abs(result.score) < MATE_SCORE);
   assert.equal(result.completedDepth, 4);
@@ -153,7 +153,7 @@ test('correction history moves towards the observed error, per pawn structure an
 test('singular tests and stalemate-aware pruning keep forced mates and stalemates', () => {
   const on = { ...KERNEL_FEATURES, positionKey: true, singularExtension: true, reverseFutility: true, latePruning: true,
     seePruning: true, quiescenceTable: true, adaptiveNullMove: true, symmetricPruning: true };
-  const search = (fen: string, maxDepth: number) => searchForComparison({ backend: 'independent', input: fenInput(fen), maxDepth, timeLimitMs: 60_000, kernelFeatures: on });
+  const search = (fen: string, maxDepth: number) => searchForComparison({ input: fenInput(fen), maxDepth, timeLimitMs: 60_000, kernelFeatures: on });
   // Mate in one, in two and in four (queen against a bare king).
   assert.ok(search('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 7).score! >= MATE_SCORE - 1000);
   assert.ok(search('6k1/5p1p/6p1/8/8/8/1Q3PPP/1R4K1 w - - 0 1', 9).score! >= MATE_SCORE - 1000);

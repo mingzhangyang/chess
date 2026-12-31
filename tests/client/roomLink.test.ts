@@ -14,10 +14,10 @@ const memoryStorage = () => {
 };
 
 test('an invite link keeps the language page and other parameters', () => {
-  assert.equal(withRoom('https://chess.example/zh/?aiKernel=default#x', 'ABCDEFGHJK'),
-    'https://chess.example/zh/?aiKernel=default&room=ABCDEFGHJK#x');
-  assert.equal(withRoom('https://chess.example/zh/?aiKernel=default&room=ABCDEFGHJK', null),
-    'https://chess.example/zh/?aiKernel=default');
+  assert.equal(withRoom('https://chess.example/zh/?theme=dark#x', 'ABCDEFGHJK'),
+    'https://chess.example/zh/?theme=dark&room=ABCDEFGHJK#x');
+  assert.equal(withRoom('https://chess.example/zh/?theme=dark&room=ABCDEFGHJK', null),
+    'https://chess.example/zh/?theme=dark');
 });
 
 test('room ids in links are normalized and bad ones ignored', () => {

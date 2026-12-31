@@ -52,7 +52,7 @@ class FakeStockfishEngine {
   }
 }
 
-test('bootstraps UCI and applies base options on init', async () => {
+test('bootstraps UCI and applies base options before the first move', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
     createEngine: engine.start,
@@ -61,9 +61,9 @@ test('bootstraps UCI and applies base options on init', async () => {
     resolveHashMb: () => 48,
   });
 
-  await adapter.init();
+  await adapter.computeBestMove({ fen: 'start', difficulty: 'expert' });
 
-  assert.deepEqual(engine.commands, [
+  assert.deepEqual(engine.commands.slice(0, 5), [
     'uci',
     'setoption name Threads value 2',
     'setoption name Hash value 48',
@@ -86,7 +86,7 @@ test('a crashed engine fails the request at once and the next one starts a new e
     loadTimeoutMs: 60_000,
   });
 
-  await assert.rejects(adapter.init(), /no shared memory/);
+  await assert.rejects(adapter.computeBestMove({ fen: 'start', difficulty: 'expert' }) as Promise<unknown>, /no shared memory/);
   assert.equal(broken.terminateCalls, 1);
   assert.equal(await adapter.computeBestMove({ fen: 'start', difficulty: 'expert' }), 'e4');
 
@@ -108,7 +108,7 @@ test('downloading and compiling the engine get more time than its other answers'
     loadTimeoutMs: 500,
   });
 
-  await adapter.init();
+  assert.equal(await adapter.computeBestMove({ fen: 'start', difficulty: 'expert' }), 'e4');
   assert.equal(engine.terminateCalls, 0);
   adapter.dispose();
 });

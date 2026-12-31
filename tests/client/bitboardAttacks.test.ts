@@ -1,14 +1,12 @@
 /**
  * Phase 9 bitboard shortcuts must give exactly the answers of the square-by-
- * square code they speed up: attack tests against a naive board scan, and the
- * kernel's mobility and king-safety terms against the shared evaluator's.
+ * square code they speed up. (incrementalEvaluation.test.ts compares the
+ * whole evaluation, king safety included, with the frozen reference.)
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { evaluateKingSafety, pseudoMobility } from '../../src/utils/chess-ai/chessAIEvaluation';
-import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
-import { kernelKingSafety, kernelMobility } from '../../src/utils/chess-ai/independent/kernelEvaluation';
+import { kernelMobility } from '../../src/utils/chess-ai/independent/kernelEvaluation';
 import { SearchPosition } from '../../src/utils/chess-ai/searchPosition';
 
 const SPECIAL_FENS = [
@@ -88,39 +86,35 @@ test('the slider bitboards hold exactly the bishops, rooks and queens of each si
   }
 });
 
-test('kernel mobility equals the shared pseudo-mobility for every piece', () => {
-  let pieces = 0;
-  for (const position of positions()) {
-    const squares = position.squares;
-    for (let square = 0; square < 64; square += 1) {
-      const piece = squares[square];
-      const type = Math.abs(piece);
-      if (type < 2 || type > 5) continue;
-      assert.equal(kernelMobility(position, square, type, piece > 0), pseudoMobility(squares, square, type, piece > 0), `${position.toFen()} ${square}`);
-      pieces += 1;
+/** Squares a knight or slider attacks that hold no piece of its own side. */
+const naiveMobility = (squares: Int8Array, square: number, type: number, white: boolean): number => {
+  const steps: number[][] = [];
+  if (type === 2) steps.push([-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]);
+  if (type === 3 || type === 5) steps.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+  if (type === 4 || type === 5) steps.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+  let count = 0;
+  for (const [dr, df] of steps) {
+    for (let r = (square >> 3) + dr, f = (square & 7) + df; r >= 0 && r < 8 && f >= 0 && f < 8; r += dr, f += df) {
+      const piece = squares[r * 8 + f];
+      if (piece === 0 || piece > 0 !== white) count += 1;
+      if (piece !== 0 || type === 2) break;
     }
   }
+  return count;
+};
+
+test('kernel mobility matches a square-by-square count for every piece', () => {
+  let pieces = 0;
+  for (const position of positions()) position.squares.forEach((piece, square) => {
+    const type = Math.abs(piece);
+    if (type < 2 || type > 5) return;
+    assert.equal(kernelMobility(position, square, type, piece > 0), naiveMobility(position.squares, square, type, piece > 0), `${position.toFen()} ${square}`);
+    pieces += 1;
+  });
   assert.ok(pieces > 5_000, `${pieces}`);
 });
 
-test('kernel king safety equals the shared king safety for both kings and both settings', () => {
-  const pawnFiles = (squares: Int8Array, white: boolean): Uint8Array => {
-    const files = new Uint8Array(8);
-    squares.forEach((piece, square) => { if (piece === (white ? 1 : -1)) files[square & 7] |= 1 << (square >> 3); });
-    return files;
-  };
-  for (const position of positions()) for (const enableNonlinearKingSafety of [true, false]) {
-    const tuning = { ...DEFAULT_AI_TUNING, enableNonlinearKingSafety };
-    for (const color of ['w', 'b'] as const) {
-      const king = color === 'w' ? position.whiteKingSquare : position.blackKingSquare;
-      const pawns = pawnFiles(position.squares, color === 'w');
-      assert.equal(kernelKingSafety(position, king, pawns, color, tuning),
-        evaluateKingSafety(position.squares, king >> 3, king & 7, pawns, color, tuning), `${position.toFen()} ${color}`);
-    }
-  }
-});
-
-test('slider mobility matches a ray walk for every origin and both occupancies', () => {
+test('mobility matches that count for every origin and random occupancies', () => {
   const position = { squares: new Int8Array(64), occupancy: new Int32Array(4) } as SearchPosition;
   let seed = 137;
   for (let i = 0; i < 256; i++) {
@@ -131,8 +125,8 @@ test('slider mobility matches a ray walk for every origin and both occupancies',
       position.squares[s] = piece;
       if (piece) position.occupancy[(piece > 0 ? 0 : 2) + (s >> 5)] |= 1 << s;
     }
-    for (let s = 0; s < 64; s++) for (const white of [true, false]) for (const type of [3, 4, 5]) {
-      assert.equal(kernelMobility(position, s, type, white), pseudoMobility(position.squares, s, type, white));
+    for (let s = 0; s < 64; s++) for (const white of [true, false]) for (const type of [2, 3, 4, 5]) {
+      assert.equal(kernelMobility(position, s, type, white), naiveMobility(position.squares, s, type, white));
     }
   }
 });

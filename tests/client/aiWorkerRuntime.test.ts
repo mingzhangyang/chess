@@ -4,16 +4,13 @@ import { Chess } from 'chess.js';
 import type { EngineAdapter } from '../../src/workers/engineAdapter';
 import {
   handleAiComputeRequest,
-  handleInitSharedTT,
   isAiComputeRequest,
-  isAiInitSharedTTMessage,
   MAX_AI_FEN_LENGTH,
   MAX_AI_HISTORY_LENGTH,
   EMERGENCY_TS_FALLBACK_TIME_MS,
   resolveAiFallbackTimeLimit,
   type AiWorkerRuntimeDeps,
 } from '../../src/workers/aiWorkerRuntime';
-import { TT_BYTES } from '../../src/utils/chess-ai/chessAITranspositionTable';
 import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
 
 const withAdapter = (adapter: EngineAdapter): AiWorkerRuntimeDeps => ({
@@ -30,7 +27,6 @@ test('returns best move payload for valid request', async () => {
       difficulty: 'easy',
     },
     withAdapter({
-      init: () => {},
       computeBestMove: () => 'e4',
       dispose: () => {},
     }),
@@ -50,7 +46,6 @@ test('returns null for unsupported message type', async () => {
       difficulty: 'easy',
     } as never,
     withAdapter({
-      init: () => {},
       computeBestMove: () => 'e4',
       dispose: () => {},
     }),
@@ -69,7 +64,6 @@ test('returns a terminal error for malformed compute requests', async () => {
       timeLimitMs: Number.POSITIVE_INFINITY,
     } as never,
     withAdapter({
-      init: () => {},
       computeBestMove: () => 'e4',
       dispose: () => {},
     }),
@@ -110,14 +104,6 @@ test('worker request validators enforce bounded protocol inputs', () => {
   assert.equal(isAiComputeRequest({ ...valid, historyTruncated: true }), false);
   assert.equal(isAiComputeRequest({ ...valid, timeLimitMs: Number.POSITIVE_INFINITY }), false);
   assert.equal(isAiComputeRequest({ ...valid, backend: 'unknown' }), false);
-  assert.equal(isAiInitSharedTTMessage({
-    type: 'init-shared-tt',
-    buffer: new SharedArrayBuffer(TT_BYTES),
-  }), true);
-  assert.equal(isAiInitSharedTTMessage({
-    type: 'init-shared-tt',
-    buffer: new SharedArrayBuffer(64),
-  }), false);
 });
 
 test('returns error in payload when adapter throws', async () => {
@@ -131,7 +117,6 @@ test('returns error in payload when adapter throws', async () => {
     },
     {
       ...withAdapter({
-        init: () => {},
         computeBestMove: () => {
           throw new Error('invalid-fen');
         },
@@ -170,7 +155,6 @@ test('passes tuning overrides to selected adapter', async () => {
     {
       resolveBackend: () => 'ts',
       getAdapter: () => ({
-        init: () => {},
         computeBestMove: (input) => {
           received = input;
           return 'Nf3';
@@ -209,7 +193,6 @@ test('forwards UCI move history to the selected adapter', async () => {
     {
       resolveBackend: () => 'ts',
       getAdapter: () => ({
-        init: () => {},
         computeBestMove: (input) => {
           received = input;
           return 'Nc6';
@@ -249,7 +232,6 @@ test('forwards bounded history-window metadata to the selected adapter', async (
     {
       resolveBackend: () => 'ts',
       getAdapter: () => ({
-        init: () => {},
         computeBestMove: (input) => {
           received = input;
           return 'e5';
@@ -337,7 +319,6 @@ test('passes stockfish custom overrides to selected adapter', async () => {
     {
       resolveBackend: () => 'stockfish-wasm',
       getAdapter: () => ({
-        init: () => {},
         computeBestMove: (input) => {
           received = input;
           return 'e2e4';
@@ -355,31 +336,6 @@ test('passes stockfish custom overrides to selected adapter', async () => {
     timeLimitMs: 1900,
     stockfishSkillLevel: 12,
   });
-});
-
-test('initializes selected adapter with shared TT buffer', async () => {
-  const shared = new SharedArrayBuffer(TT_BYTES);
-  let initInput: unknown;
-
-  await handleInitSharedTT(
-    {
-      type: 'init-shared-tt',
-      buffer: shared,
-      backend: 'stockfish-wasm',
-    },
-    {
-      resolveBackend: () => 'ts',
-      getAdapter: () => ({
-        init: (input) => {
-          initInput = input;
-        },
-        computeBestMove: () => null,
-        dispose: () => {},
-      }),
-    },
-  );
-
-  assert.deepEqual(initInput, { sharedTTBuffer: shared });
 });
 
 test('falls back to ts adapter when stockfish compute fails', async () => {
@@ -400,7 +356,6 @@ test('falls back to ts adapter when stockfish compute fails', async () => {
       getAdapter: (backend) => {
         if (backend === 'stockfish-wasm') {
           return {
-            init: () => {},
             computeBestMove: () => {
               stockfishCalls += 1;
               throw new Error('stockfish-init-failed');
@@ -409,7 +364,6 @@ test('falls back to ts adapter when stockfish compute fails', async () => {
           };
         }
         return {
-          init: () => {},
           computeBestMove: () => {
             tsCalls += 1;
             return 'e4';
@@ -445,50 +399,6 @@ test('deducts elapsed Stockfish time before capping the remaining Custom budget 
   assert.equal(resolveAiFallbackTimeLimit('expert', 60_000, 15_000), EMERGENCY_TS_FALLBACK_TIME_MS);
 });
 
-test('falls back to ts adapter when stockfish init fails', async () => {
-  const shared = new SharedArrayBuffer(TT_BYTES);
-  let stockfishInitCalls = 0;
-  let tsInitCalls = 0;
-  const telemetryEvents: Array<{ name: string; level: string }> = [];
-
-  await handleInitSharedTT(
-    {
-      type: 'init-shared-tt',
-      buffer: shared,
-      backend: 'stockfish-wasm',
-    },
-    {
-      resolveBackend: () => 'stockfish-wasm',
-      getAdapter: (backend) => {
-        if (backend === 'stockfish-wasm') {
-          return {
-            init: () => {
-              stockfishInitCalls += 1;
-              throw new Error('stockfish-module-missing');
-            },
-            computeBestMove: () => null,
-            dispose: () => {},
-          };
-        }
-        return {
-          init: () => {
-            tsInitCalls += 1;
-          },
-          computeBestMove: () => null,
-          dispose: () => {},
-        };
-      },
-      emitTelemetry: (event) => {
-        telemetryEvents.push({ name: event.name, level: event.level });
-      },
-    },
-  );
-
-  assert.equal(stockfishInitCalls, 1);
-  assert.equal(tsInitCalls, 1);
-  assert.deepEqual(telemetryEvents, [{ name: 'backend-init-fallback', level: 'warn' }]);
-});
-
 test('late Stockfish failure still computes a fallback move after its deadline', async () => {
   let fallbackBudget = 0;
   const response = await handleAiComputeRequest(
@@ -504,7 +414,6 @@ test('late Stockfish failure still computes a fallback move after its deadline',
       resolveBackend: () => 'stockfish-wasm',
       getAdapter: (backend) => backend === 'stockfish-wasm'
         ? {
-          init: () => {},
           computeBestMove: async () => {
             await new Promise((resolve) => setTimeout(resolve, 220));
             throw new Error('stockfish-wasm-timeout');
@@ -512,7 +421,6 @@ test('late Stockfish failure still computes a fallback move after its deadline',
           dispose: () => {},
         }
         : {
-          init: () => {},
           computeBestMove: (input) => {
             fallbackBudget = input.timeLimitMs ?? 0;
             return 'e4';

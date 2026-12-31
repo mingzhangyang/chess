@@ -2,26 +2,26 @@
  * Phase 10 search features change the kernel's tree on purpose, so they are
  * gated by SPRT matches (research/scripts/kernel-sprt.ts). These tests check
  * the mechanics: each feature is active, and it does not lose forced mates
- * that the reference search finds at the same depth.
+ * that the plain kernel finds at the same depth.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
-import { ALL_FEATURES, REFERENCE_FEATURES, MATE_SCORE, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
+import { ALL_FEATURES, NO_FEATURES, MATE_SCORE, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
 import type { EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
 import { selfPlayHistoryPositions } from './fixtures/selfPlayHistory';
 
 const fenInput = (fen: string): EngineAdapterComputeInput => ({ fen, historyStartFen: fen, history: [], historyTruncated: false, difficulty: 'expert' });
 /** Every feature of phases 10 and 11; the later ones have their own tests (kernelSearchUpgrades.test.ts). */
-const KERNEL_FEATURES: Readonly<KernelFeatures> = { ...REFERENCE_FEATURES, symmetricPruning: true, persistentTable: true, seeQuiescence: true,
+const KERNEL_FEATURES: Readonly<KernelFeatures> = { ...NO_FEATURES, symmetricPruning: true, persistentTable: true, seeQuiescence: true,
   seeOrdering: true, checkExtension: true, allPlyKillers: true, iir: true, aspirationWidening: true, tunedEvaluation: true };
 const MATE_THRESHOLD = MATE_SCORE - 1000;
 
 test("symmetric null-move pruning also prunes the opponent's nodes", () => {
   const history = selfPlayHistoryPositions([40]);
   for (const input of [history.get(40)!, fenInput('r2q1rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN1B3/PPP2PPP/R2Q1RK1 w - - 0 11')]) {
-    const reference = searchForComparison({ backend: 'independent', input, maxDepth: 6, timeLimitMs: 60_000, kernelFeatures: REFERENCE_FEATURES });
-    const kernel = searchForComparison({ backend: 'independent', input, maxDepth: 6, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
+    const reference = searchForComparison({ input, maxDepth: 6, timeLimitMs: 60_000, kernelFeatures: NO_FEATURES });
+    const kernel = searchForComparison({ input, maxDepth: 6, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
     assert.ok(kernel.diagnostics.nullMoveAttempts > reference.diagnostics.nullMoveAttempts,
       `${kernel.diagnostics.nullMoveAttempts} vs ${reference.diagnostics.nullMoveAttempts}`);
     assert.ok(kernel.move);
@@ -49,8 +49,8 @@ test('the kernel with its features finds every mate the reference finds at the s
   let mates = 0;
   for (const fen of MATES) for (const depth of [3, 5]) {
     const input = fenInput(fen);
-    const reference = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: REFERENCE_FEATURES });
-    const kernel = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
+    const reference = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: NO_FEATURES });
+    const kernel = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
     if (reference.score === null || Math.abs(reference.score) < MATE_THRESHOLD) continue;
     mates += 1;
     assert.ok(kernel.score !== null && Math.sign(kernel.score) === Math.sign(reference.score) && Math.abs(kernel.score) >= MATE_THRESHOLD,
@@ -64,9 +64,9 @@ test('with every feature on, those mates are found at most two plies later', () 
   let mates = 0;
   for (const fen of MATES) for (const depth of [3, 5]) {
     const input = fenInput(fen);
-    const reference = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: REFERENCE_FEATURES });
+    const reference = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: NO_FEATURES });
     if (reference.score === null || Math.abs(reference.score) < MATE_THRESHOLD) continue;
-    const kernel = searchForComparison({ backend: 'independent', input, maxDepth: depth + 2, timeLimitMs: 60_000, kernelFeatures: ALL_FEATURES });
+    const kernel = searchForComparison({ input, maxDepth: depth + 2, timeLimitMs: 60_000, kernelFeatures: ALL_FEATURES });
     mates += 1;
     assert.ok(kernel.score !== null && Math.sign(kernel.score) === Math.sign(reference.score) && Math.abs(kernel.score) >= MATE_THRESHOLD,
       `${fen} depth ${depth}: reference ${reference.score} ${reference.move}, kernel ${kernel.score} ${kernel.move}`);
@@ -77,9 +77,9 @@ test('with every feature on, those mates are found at most two plies later', () 
 test('static-exchange pruning shrinks the quiescence search', () => {
   const history = selfPlayHistoryPositions([40, 80]);
   for (const input of [history.get(40)!, history.get(80)!, fenInput('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1')]) {
-    const without = searchForComparison({ backend: 'independent', input, maxDepth: 5, timeLimitMs: 60_000,
+    const without = searchForComparison({ input, maxDepth: 5, timeLimitMs: 60_000,
       kernelFeatures: { ...KERNEL_FEATURES, seeQuiescence: false } });
-    const withSee = searchForComparison({ backend: 'independent', input, maxDepth: 5, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
+    const withSee = searchForComparison({ input, maxDepth: 5, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
     assert.ok(withSee.diagnostics.qNodes < without.diagnostics.qNodes, `${withSee.diagnostics.qNodes} vs ${without.diagnostics.qNodes}`);
     assert.ok(withSee.move);
   }
@@ -130,8 +130,8 @@ test('check extension keeps every mate and finds some at a lower depth', () => {
   let earlier = 0;
   for (const fen of MATES) for (const depth of [2, 3, 4]) {
     const input = fenInput(fen);
-    const plain = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: without });
-    const extended = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
+    const plain = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: without });
+    const extended = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
     const mate = (score: number | null) => score !== null && Math.abs(score) >= MATE_THRESHOLD;
     if (mate(plain.score)) assert.ok(mate(extended.score) && Math.sign(extended.score!) === Math.sign(plain.score!), `${fen} depth ${depth}`);
     if (mate(extended.score) && !mate(plain.score)) earlier += 1;
@@ -146,9 +146,9 @@ test('killers at every ply, IIR and aspiration widening each change the search a
     // Ply 80 at depth 9 already shows each flag's change, in about 1.5 s per
     // search; depth 11 took about 15 s, too close to the 20 s cap on slower CI runners.
     for (const [input, depth] of [[history.get(40)!, 7], [history.get(80)!, 9]] as const) {
-      const without = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000,
+      const without = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000,
         kernelFeatures: { ...KERNEL_FEATURES, [flag]: false } });
-      const withFlag = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
+      const withFlag = searchForComparison({ input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: KERNEL_FEATURES });
       assert.equal(withFlag.completedDepth, depth, flag);
       assert.ok(withFlag.move, flag);
       if (withFlag.diagnostics.nodes !== without.diagnostics.nodes) changed = true;

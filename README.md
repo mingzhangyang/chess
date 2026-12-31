@@ -11,7 +11,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Single-player mode with difficulty levels
 - Level test: play computer opponents of known strength and see your likely rating range
 - Famous games: watch twelve real games from 1750 to 1999 move by move, or choose **Guess the moves** from a game or the **vs Computer** tab to practice
-- Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
+- Medium and Hard play with the app's own search engine, written in TypeScript. It also takes over when Stockfish cannot run, except in the level test.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
 - Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces in eight materials, from ivory and wood to crystal and blue and white porcelain

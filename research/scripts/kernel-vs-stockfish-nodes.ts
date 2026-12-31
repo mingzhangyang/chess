@@ -13,16 +13,14 @@
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
-import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { Chess } from 'chess.js';
 import { describeGameResult } from '../../src/utils/gameResult';
+import { loadKernel } from './kernel-revision';
 import { startStockfishProcess } from './stockfish-node';
 
 type Version = 'old' | 'new';
 type GameRecord = { opening: number; kernelColor: 'w' | 'b'; kernel: Version; score: number; plies: number };
-type Kernel = { chooseMove: (game: Chess, history: string[]) => Promise<string>; clear: () => void };
 
 const arg = (name: string, fallback?: string): string => {
   const index = process.argv.indexOf(`--${name}`);
@@ -38,23 +36,7 @@ const jobs = Number(arg('jobs', '4'));
 const shard = Number(arg('shard', '-1'));
 const MAX_PLIES = 400;
 
-const play = (game: Chess, uci: string) => game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-
-const loadKernel = async (root: string): Promise<Kernel> => {
-  const { TsEngineAdapter, clearLoadedKernelSearchTable } = await import(
-    pathToFileURL(join(resolve(root), 'src/workers/tsEngineAdapter.ts')).href) as typeof import('../../src/workers/tsEngineAdapter');
-  const adapter = new TsEngineAdapter();
-  return {
-    clear: clearLoadedKernelSearchTable,
-    chooseMove: async (game, history) => {
-      const san = await adapter.computeBestMove({ fen: game.fen(), history: [...history], difficulty: 'expert',
-        tuning: { openingBookEnabled: false }, timeLimitMs: moveTimeMs, tsSearchKernel: 'independent' });
-      if (!san) throw new Error(`no move in ${game.fen()}`);
-      const { from, to, promotion } = new Chess(game.fen()).move(san);
-      return `${from}${to}${promotion ?? ''}`;
-    },
-  };
-};
+const parseUci = (uci: string) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 
 const startStockfish = async () => {
   let onLine: (line: string) => void = () => {};
@@ -72,7 +54,7 @@ const startStockfish = async () => {
 };
 
 const playShard = async (): Promise<void> => {
-  const kernels: Record<Version, Kernel> = { old: await loadKernel(arg('old')), new: await loadKernel(arg('new')) };
+  const kernels = { old: await loadKernel(arg('old')), new: await loadKernel(arg('new')) };
   const stockfish = await startStockfish();
   const openings = JSON.parse(readFileSync('research/results/kernel-sprt/openings.json', 'utf8')) as string[][];
   for (let opening = shard; opening < openingCount; opening += jobs) {
@@ -82,14 +64,14 @@ const playShard = async (): Promise<void> => {
       for (const kernel of order) {
         const game = new Chess();
         const history = [...openings[(opening * 97) % openings.length]];
-        history.forEach((uci) => play(game, uci));
-        kernels[kernel].clear();
+        history.forEach((uci) => game.move(parseUci(uci)));
+        kernels[kernel].newGame();
         await stockfish.newGame();
         let result = describeGameResult(game, null);
         while (!result && history.length < MAX_PLIES) {
-          const uci = game.turn() === kernelColor ? await kernels[kernel].chooseMove(game, history) : await stockfish.chooseMove(history);
-          play(game, uci);
-          history.push(uci);
+          const move = game.turn() === kernelColor
+            ? await kernels[kernel].chooseMove(game.fen(), history, moveTimeMs) : parseUci(await stockfish.chooseMove(history));
+          history.push(game.move(move).lan);
           result = describeGameResult(game, null);
         }
         const winner = result?.winner ?? null;

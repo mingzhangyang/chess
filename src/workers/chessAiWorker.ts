@@ -1,15 +1,4 @@
-import type { AiComputeRequest, AiInitSharedTTMessage, AiTelemetryMessage } from './aiWorkerRuntime';
-import {
-  handleAiComputeRequest,
-  handleInitSharedTT,
-  isAiComputeRequest,
-  isAiInitSharedTTMessage,
-} from './aiWorkerRuntime';
-
-const isWorkerMessage = (data: unknown): data is AiComputeRequest | AiInitSharedTTMessage => {
-  if (typeof data !== 'object' || data === null) return false;
-  return isAiComputeRequest(data) || isAiInitSharedTTMessage(data);
-};
+import { handleAiComputeRequest, isAiComputeRequest, type AiTelemetryMessage } from './aiWorkerRuntime';
 
 const getRequestEnvelope = (data: unknown): { requestId: number; fen: string } | undefined => {
   if (typeof data !== 'object' || data === null) return undefined;
@@ -29,7 +18,7 @@ const handleWorkerMessage = async (data: unknown): Promise<void> => {
   };
 
   try {
-    if (!isWorkerMessage(data)) {
+    if (!isAiComputeRequest(data)) {
       const request = getRequestEnvelope(data);
       self.postMessage({
         type: 'ai-telemetry',
@@ -51,16 +40,8 @@ const handleWorkerMessage = async (data: unknown): Promise<void> => {
       }
       return;
     }
-    if (data.type === 'init-shared-tt') {
-      await handleInitSharedTT(data, runtimeDeps);
-      return;
-    }
-    if (data.type === 'compute-best-move') {
-      const response = await handleAiComputeRequest(data, runtimeDeps);
-      if (response) {
-        self.postMessage(response);
-      }
-    }
+    const response = await handleAiComputeRequest(data, runtimeDeps);
+    if (response) self.postMessage(response);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const request = getRequestEnvelope(data);

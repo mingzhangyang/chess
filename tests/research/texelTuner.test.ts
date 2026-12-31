@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
 import {
   DEFAULT_KERNEL_EVAL_WEIGHTS, flattenWeights, unflattenWeights, WEIGHT_COUNT, WEIGHT_OFFSETS,
 } from '../../src/utils/chess-ai/independent/kernelEvalWeights';
@@ -45,28 +44,23 @@ const perturbed = (seed0: number, size: number): Float64Array => {
 
 test('the linear features reproduce the kernel evaluation exactly for any weights', () => {
   const fens = randomFens(12, 140, 0x7e5e1);
-  const variants = [{}, { enableNonlinearKingSafety: false }, { enableBackwardPawn: false, enableKnightOutpost: false },
-    { enablePassedPawnKingDistance: false, enableRookBehindPassedPawn: false, enableTempoBonus: false }];
   let compared = 0;
-  for (const [v, variant] of variants.entries()) {
-    const tuning = { ...DEFAULT_AI_TUNING, ...variant };
-    for (const vector of [flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS), perturbed(11 + v, 6), perturbed(97 + v, 40)]) {
-      const evaluator = new KernelEvaluator(tuning, 12, unflattenWeights(vector));
-      for (const fen of fens) {
-        const features = extractFeatures(new SearchPosition(fen), tuning);
-        // + 0 folds -0 into 0.
-        assert.equal(linearEvaluation(features, vector) + 0, evaluator.evaluate(new SearchPosition(fen), 'w') + 0, `${fen} ${JSON.stringify(variant)}`);
-        compared += 1;
-      }
+  for (const vector of [flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS), ...[6, 6, 40, 40].map((size, i) => perturbed(11 + i, size))]) {
+    const evaluator = new KernelEvaluator('balanced', 12, unflattenWeights(vector));
+    for (const fen of fens) {
+      const features = extractFeatures(new SearchPosition(fen));
+      // + 0 folds -0 into 0.
+      assert.equal(linearEvaluation(features, vector) + 0, evaluator.evaluate(new SearchPosition(fen), 'w') + 0, fen);
+      compared += 1;
     }
   }
-  assert.ok(compared > 15000, `${compared}`);
+  assert.ok(compared > 6000, `${compared}`);
 });
 
 // A synthetic data set: real positions, results drawn from known weights and a known K.
 const synthetic = (() => {
   const fens = randomFens(30, 120, 0x51a7);
-  const features = fens.map((fen) => extractFeatures(new SearchPosition(fen), DEFAULT_AI_TUNING));
+  const features = fens.map((fen) => extractFeatures(new SearchPosition(fen)));
   const truth = flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS);
   truth[WEIGHT_OFFSETS.materialMg + 2] += 40; // knight
   truth[WEIGHT_OFFSETS.materialEg + 3] -= 30; // bishop

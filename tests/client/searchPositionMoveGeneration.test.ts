@@ -26,7 +26,6 @@ const compare = (p: SearchPosition, game: Chess, label: string) => {
   assert.equal(new Set(actual).size, actual.length, `${label}: duplicates`);
   const tactical = refMoves.filter((m) => m.isCapture() || m.isEnPassant() || m.isPromotion()).map(referenceUci).sort();
   assert.deepEqual(p.generateTacticalMoves().map(uci).sort(), tactical, `${label}: tactical`);
-  assert.deepEqual(p.generateQuiescenceMoves().map(uci).sort(), p.isInCheck() ? expected : tactical, `${label}: quiescence`);
   assert.deepEqual(snapshot(p), before, `${label}: generation restores state`);
 };
 
@@ -76,7 +75,6 @@ test('special moves, check evasions and king captures are classified correctly',
   assert.ok(!epPinned.includes('c4d3'));
   const evasion = new SearchPosition('6k1/8/8/3pP3/4K3/8/8/8 w - d6 0 2');
   assert.ok(evasion.generateTacticalMoves().map(uci).includes('e5d6'));
-  assert.ok(evasion.generateQuiescenceMoves().length > evasion.generateTacticalMoves().length);
   const doubleCheck = moves('4r1k1/8/8/8/1b6/8/8/R3K3 w - - 0 1');
   assert.ok(doubleCheck.length > 0 && doubleCheck.every((m) => m.startsWith('e1')));
   assert.ok(!moves('4k3/8/8/8/8/8/8/4R1K1 w - - 0 1').includes('e1e8'), 'never capture the opponent king');

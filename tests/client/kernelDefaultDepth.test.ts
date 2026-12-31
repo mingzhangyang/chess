@@ -10,7 +10,7 @@ test('default kernel keeps its deep search trees (phase 17)', () => {
     [80, 16, 'b4b5', 999988, 120195, 24182],
   ] as const) {
     const result = searchForComparison({
-      backend: 'independent', input: inputs.get(ply)!, maxDepth, timeLimitMs: 60_000, random: () => 0,
+      input: inputs.get(ply)!, maxDepth, timeLimitMs: 60_000, random: () => 0,
     });
     assert.deepEqual([result.completedDepth, result.uci, result.score, result.diagnostics.nodes, result.diagnostics.qNodes],
       [maxDepth, move, score, nodes, qNodes]);

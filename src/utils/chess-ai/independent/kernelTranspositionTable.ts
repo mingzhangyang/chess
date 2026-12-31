@@ -1,7 +1,6 @@
 import type { SearchPosition } from '../searchPosition';
 
 export const KERNEL_TT_DEFAULT_BITS = 20;
-export const KERNEL_TT_ENTRY_BYTES = 16;
 
 export const TT_EXACT = 1;
 export const TT_LOWER = 2;

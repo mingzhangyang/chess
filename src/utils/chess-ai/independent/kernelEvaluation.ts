@@ -1,8 +1,6 @@
 /**
  * Evaluation of the independent kernel. Its weights are a KernelEvalWeights
- * object (kernelEvalWeights.ts). With DEFAULT_KERNEL_EVAL_WEIGHTS it returns
- * exactly the score of the shared evaluateBoard (chessAIEvaluation.ts), and
- * therefore of the frozen reference, but takes its inputs from state that is
+ * object (kernelEvalWeights.ts). Most of its inputs come from state that is
  * not recomputed per call:
  *
  * - Material and piece-square terms, the game phase, non-pawn material,
@@ -14,22 +12,18 @@
  *   a fixed typed-array table indexed by the pawn key and verified against the
  *   exact pawn masks, so a key collision can never return another structure's
  *   score. The table belongs to one evaluator, created per search, because the
- *   terms depend on its tuning.
+ *   terms depend on its weights.
  *
  * Only pieces other than pawns and kings (mobility, rook files, outposts) and
  * the king zone are still evaluated per call, mobility and the king zone from
- * the occupancy bitboards (kernelMobility, kernelKingSafety). The non-tapered evaluation
- * is not the default and is delegated to evaluateBoard unchanged, ignoring the weights.
- * Mop-up and passed-pawn king distance use the shared scoring constants.
+ * the occupancy bitboards (kernelMobility, kernelKingSafety).
  *
  * Every term is an integer or, for king safety, a multiple of one half, so the
- * sums are exact in any order and equal the shared evaluator's sums.
+ * sums are exact in any order. tests/client/incrementalEvaluation.test.ts
+ * compares them with a plain evaluator that recomputes everything.
  */
-import {
-  evaluateBoard, evaluateMopUp, PASSED_PAWN_KING_DISTANCE_FACTOR,
-  hasKnightOutpost, MAX_PHASE, POPCOUNT8, type EvaluationTuning,
-} from '../chessAIEvaluation';
 import { KNIGHT_TARGETS } from '../boardGeometry';
+import type { AiStyle } from '../chessAITuning';
 import type { SearchPosition } from '../searchPosition';
 import { DEFAULT_KERNEL_EVAL_WEIGHTS, pieceSquareTables, type KernelEvalWeights } from './kernelEvalWeights';
 
@@ -37,6 +31,15 @@ const KNIGHT = 2;
 const BISHOP = 3;
 const ROOK = 4;
 const KING = 6;
+/** The phase weight of the full set of pieces. */
+export const MAX_PHASE = 24;
+export const PASSED_PAWN_KING_DISTANCE_FACTOR = 3;
+
+export const POPCOUNT8 = Uint8Array.from({ length: 256 }, (_, mask) => {
+  let count = 0;
+  for (let bit = mask; bit; bit &= bit - 1) count++;
+  return count;
+});
 
 // --- Bitboard tables for mobility and the king zone (two 32-bit words per mask) ---
 const KNIGHT_MASKS = new Int32Array(128);
@@ -88,9 +91,8 @@ const rookFile = (sliders: Int32Array, white: boolean, file: number): number => 
 const fold = (bits: number): number => Math.imul(bits, 0x01010101) >>> 24;
 
 /**
- * pseudoMobility (chessAIEvaluation.ts) from the occupancy bitboards: empty
- * or enemy squares a knight, bishop, rook or queen attacks. Along each ray
- * the nearest occupied square ends it; it counts when it holds an enemy.
+ * Mobility from the occupancy bitboards: empty or enemy squares a knight,
+ * bishop, rook or queen attacks. Along each ray the nearest occupied square ends it; it counts when it holds an enemy.
  */
 export const kernelMobility = (position: SearchPosition, square: number, type: number, white: boolean): number => {
   const occupancy = position.occupancy;
@@ -124,14 +126,12 @@ export const kernelMobility = (position: SearchPosition, square: number, type: n
 const hasRank = (mask: number, rank: number): boolean => rank >= 0 && rank < 8 && ((mask >> rank) & 1) === 1;
 
 /**
- * evaluateKingSafety (chessAIEvaluation.ts) for the king on `king`, with the
- * weights' shield and attack values: the pawn shield, and the enemy knights,
- * bishops, rooks and queens in the 5x5 zone around it, found in the officer
- * and occupancy bitboards instead of scanning 25 squares. With the default
- * weights it equals the shared function (tests/client/bitboardAttacks.test.ts).
+ * King safety of the king on `king`, with the weights' shield and attack
+ * values: the pawn shield, and the enemy knights, bishops, rooks and queens
+ * in the 5x5 zone around it, found in the officer and occupancy bitboards.
  */
 export const kernelKingSafety = (position: SearchPosition, king: number, myPawns: Uint8Array, color: 'w' | 'b',
-  tuning: EvaluationTuning, weights: KernelEvalWeights = DEFAULT_KERNEL_EVAL_WEIGHTS): number => {
+  weights: KernelEvalWeights = DEFAULT_KERNEL_EVAL_WEIGHTS): number => {
   const kingRank = king >> 3; const kingFile = king & 7;
   const shield = weights.kingShield;
   let score = 0;
@@ -147,10 +147,7 @@ export const kernelKingSafety = (position: SearchPosition, king: number, myPawns
   }
   const cappedAttack = kingZoneAttackUnits(position, king, color, weights);
   score += cappedAttack * weights.kingZoneAttack;
-  if (tuning.enableNonlinearKingSafety && cappedAttack > 0) {
-    score += Math.floor((cappedAttack * cappedAttack) / 64) * weights.kingZoneAttackQuadratic;
-  }
-  return score;
+  return score + Math.floor((cappedAttack * cappedAttack) / 64) * weights.kingZoneAttackQuadratic;
 };
 
 /** Attack units of the enemy officers in the 5x5 zone of the king on `king`, capped at 80. */
@@ -205,12 +202,51 @@ const ahead = (rank: number, white: boolean): number => (white ? (1 << rank) - 1
 const hasBit = (mask: number, rank: number): boolean => rank >= 0 && rank < 8 && ((mask >> rank) & 1) === 1;
 
 /**
- * evaluatePawnStructure (chessAIEvaluation.ts) with the weights' middlegame
- * and endgame values: doubled, isolated, backward, connected and passed
- * pawns of one side. Marks the passed pawns in `passed`; writes the
- * middlegame and endgame scores to out[0] and out[1].
+ * An advanced knight supported by a pawn, on a square that no enemy pawn can
+ * ever attack.
  */
-export const kernelPawnStructure = (myPawns: Uint8Array, oppPawns: Uint8Array, white: boolean, tuning: EvaluationTuning,
+export const hasKnightOutpost = (rank: number, file: number, white: boolean, myPawns: Uint8Array, oppPawns: Uint8Array): boolean => {
+  if (white ? rank > 3 : rank < 4) return false;
+  const supportRank = white ? rank + 1 : rank - 1;
+  if (!(file > 0 && hasBit(myPawns[file - 1], supportRank)) && !(file < 7 && hasBit(myPawns[file + 1], supportRank))) return false;
+  const attackers = ahead(rank, white);
+  return !((file > 0 && (oppPawns[file - 1] & attackers) !== 0) || (file < 7 && (oppPawns[file + 1] & attackers) !== 0));
+};
+
+// Mop-up: with a decisive material edge against a bare (or nearly bare) king,
+// reward driving that king to the edge and walking our own king towards it.
+// Basic mates are far beyond the search horizon otherwise, and the endgame
+// king table alone is too weak to stop the engine shuffling into a 50-move draw.
+const MOPUP_EDGE_WEIGHT = 10;
+const MOPUP_KING_PROXIMITY_WEIGHT = 10;
+const MOPUP_MAX_WEAK_MATERIAL = 330; // at most one minor piece
+const MOPUP_MIN_MATERIAL_EDGE = 400; // e.g. a rook against nothing
+
+const centerDistance = (rank: number, file: number): number =>
+  Math.max(3 - rank, rank - 4) + Math.max(3 - file, file - 4);
+
+export const evaluateMopUp = (
+  strongNonPawnMaterial: number, weakNonPawnMaterial: number, weakPawnCount: number,
+  strongKingRank: number, strongKingFile: number, weakKingRank: number, weakKingFile: number,
+): number => {
+  if (
+    weakPawnCount > 0
+    || weakNonPawnMaterial > MOPUP_MAX_WEAK_MATERIAL
+    || strongNonPawnMaterial - weakNonPawnMaterial < MOPUP_MIN_MATERIAL_EDGE
+  ) {
+    return 0;
+  }
+  const kingDistance = Math.abs(strongKingRank - weakKingRank) + Math.abs(strongKingFile - weakKingFile);
+  return MOPUP_EDGE_WEIGHT * centerDistance(weakKingRank, weakKingFile)
+    + MOPUP_KING_PROXIMITY_WEIGHT * (14 - kingDistance);
+};
+
+/**
+ * Doubled, isolated, backward, connected and passed pawns of one side, with
+ * the weights' middlegame and endgame values. Marks the passed pawns in
+ * `passed`; writes the middlegame and endgame scores to out[0] and out[1].
+ */
+export const kernelPawnStructure = (myPawns: Uint8Array, oppPawns: Uint8Array, white: boolean,
   passed: Uint8Array, weights: KernelEvalWeights, out: Int32Array | number[]): void => {
   let mg = 0; let eg = 0;
   for (let file = 0; file < 8; file += 1) {
@@ -232,8 +268,9 @@ export const kernelPawnStructure = (myPawns: Uint8Array, oppPawns: Uint8Array, w
         const advancement = white ? 7 - rank : rank;
         mg += weights.passedPawnMg[advancement]; eg += weights.passedPawnEg[advancement];
         passed[file] |= 1 << rank;
-      } else if (tuning.enableBackwardPawn && ((left | right) & blockers) === 0 && ((oppLeft | oppRight) & ahead(rank, white)) !== 0) {
-        // Support is an adjacent friendly pawn level with or nearer promotion, as in the shared evaluator.
+      } else if (((left | right) & blockers) === 0 && ((oppLeft | oppRight) & ahead(rank, white)) !== 0) {
+        // Support is an adjacent friendly pawn level with or nearer promotion. (The textbook definition uses
+        // pawns level with or behind; changing it needs retuning and a match.)
         mg += weights.backwardPawnMg; eg += weights.backwardPawnEg;
       }
       const behind = white ? rank + 1 : rank - 1;
@@ -282,7 +319,7 @@ export class KernelEvaluator {
   probes = 0;
   hits = 0;
 
-  constructor(private readonly tuning: EvaluationTuning, sizeBits = KERNEL_PAWN_TABLE_DEFAULT_BITS,
+  constructor(private readonly style: AiStyle, sizeBits = KERNEL_PAWN_TABLE_DEFAULT_BITS,
     private readonly weights: KernelEvalWeights = DEFAULT_KERNEL_EVAL_WEIGHTS) {
     if (!Number.isInteger(sizeBits) || sizeBits < 0 || sizeBits > 20) throw new Error('invalid pawn table size');
     const pawnWeights = [weights.doubledPawnMg, weights.doubledPawnEg, weights.isolatedPawnMg, weights.isolatedPawnEg,
@@ -309,9 +346,9 @@ export class KernelEvaluator {
       return;
     }
     const scores = this.pawnScores;
-    kernelPawnStructure(this.whitePawns, this.blackPawns, true, this.tuning, this.whitePassed, this.weights, scores);
+    kernelPawnStructure(this.whitePawns, this.blackPawns, true, this.whitePassed, this.weights, scores);
     table[slot + 5] = scores[0]; table[slot + 6] = scores[1];
-    kernelPawnStructure(this.blackPawns, this.whitePawns, false, this.tuning, this.blackPassed, this.weights, scores);
+    kernelPawnStructure(this.blackPawns, this.whitePawns, false, this.blackPassed, this.weights, scores);
     table[slot + 7] = scores[0]; table[slot + 8] = scores[1];
     table[slot] = files[0]; table[slot + 1] = files[1]; table[slot + 2] = files[2]; table[slot + 3] = files[3];
     table[slot + 4] = 1;
@@ -320,12 +357,10 @@ export class KernelEvaluator {
     table[slot + 13] = countPawns(this.whitePawns); table[slot + 14] = countPawns(this.blackPawns);
   }
 
-  /** The evaluateBoard score of `position` from `color`'s side. */
+  /** The score of `position` from `color`'s side. */
   evaluate(position: SearchPosition, color: 'w' | 'b'): number {
-    const tuning = this.tuning;
-    if (!tuning.enableTaperedEval) return evaluateBoard(position, color, tuning);
     const weights = this.weights;
-    // Positions start on the shared tables; switching is a no-op when they match.
+    // Positions start on the tables of the default weights; switching is a no-op when they match.
     if (position.pieceSquareTableMg !== this.psqMg || position.pieceSquareTableEg !== this.psqEg) {
       position.usePieceSquareTables(this.psqMg, this.psqEg);
     }
@@ -375,7 +410,7 @@ export class KernelEvaluator {
         const mobility = kernelMobility(position, square, type, white);
         mgSigned += mobility * weights.mobilityMg[type];
         egSigned += mobility * weights.mobilityEg[type];
-        if (type === KNIGHT && tuning.enableKnightOutpost
+        if (type === KNIGHT
           && hasKnightOutpost(rank, file, white, mine ? myPawns : oppPawns, mine ? oppPawns : myPawns)) {
           mgSigned += weights.knightOutpostMg;
           egSigned += weights.knightOutpostEg;
@@ -384,8 +419,8 @@ export class KernelEvaluator {
       }
     }
 
-    if (tuning.aiStyle !== 'balanced') {
-      const style = styleTerm(squares, myWhite, tuning.aiStyle === 'aggressive', myKing, oppKing);
+    if (this.style !== 'balanced') {
+      const style = styleTerm(squares, myWhite, this.style === 'aggressive', myKing, oppKing);
       mg += style;
       eg += style;
     }
@@ -414,17 +449,13 @@ export class KernelEvaluator {
           bits &= bits - 1;
           const file = (word & 1) * 4 + (bit >> 3);
           const rank = bit & 7;
-          if (tuning.enablePassedPawnKingDistance) {
-            // Both sides contribute opponent distance minus our distance
-            // from our perspective. Truncate separately for every pawn.
-            const delta = (white ? oppKingRank - myKingRank : myKingRank - oppKingRank)
-              + Math.abs(oppKingFile - file) - Math.abs(myKingFile - file);
-            const advancement = Math.max(1, white ? 7 - rank : rank);
-            kingDistanceNet += Math.trunc(delta * PASSED_PAWN_KING_DISTANCE_FACTOR * advancement / 4);
-          }
-          if (tuning.enableRookBehindPassedPawn && (rookFile(sliders, white, file) & ~atOrAhead(rank, white))) {
-            rooksBehindNet += white === myWhite ? 1 : -1;
-          }
+          // Both sides contribute opponent distance minus our distance
+          // from our perspective. Truncate separately for every pawn.
+          const delta = (white ? oppKingRank - myKingRank : myKingRank - oppKingRank)
+            + Math.abs(oppKingFile - file) - Math.abs(myKingFile - file);
+          const advancement = Math.max(1, white ? 7 - rank : rank);
+          kingDistanceNet += Math.trunc(delta * PASSED_PAWN_KING_DISTANCE_FACTOR * advancement / 4);
+          if (rookFile(sliders, white, file) & ~atOrAhead(rank, white)) rooksBehindNet += white === myWhite ? 1 : -1;
         }
       }
       mg += Math.trunc(kingDistanceNet / 2);
@@ -433,8 +464,8 @@ export class KernelEvaluator {
       eg += rooksBehindNet * weights.rookBehindPassedEg;
     }
 
-    const kingSafetyNet = kernelKingSafety(position, myKing, myPawns, color, tuning, weights)
-      - kernelKingSafety(position, oppKing, oppPawns, opponent, tuning, weights);
+    const kingSafetyNet = kernelKingSafety(position, myKing, myPawns, color, weights)
+      - kernelKingSafety(position, oppKing, oppPawns, opponent, weights);
     mg += (kingSafetyNet * weights.kingSafetyPct) / 100;
 
     const myNonPawn = myWhite ? position.whiteNonPawnMaterial : position.blackNonPawnMaterial;
@@ -445,8 +476,7 @@ export class KernelEvaluator {
       - evaluateMopUp(oppNonPawn, myNonPawn, myPawnCount, oppKingRank, oppKingFile, myKingRank, myKingFile);
 
     const phase = Math.max(0, Math.min(MAX_PHASE, position.phaseWeight));
-    let score = Math.round((mg * phase + eg * (MAX_PHASE - phase)) / MAX_PHASE);
-    if (tuning.enableTempoBonus) score += (position.sideToMove === 1) === myWhite ? weights.tempo : -weights.tempo;
-    return score;
+    return Math.round((mg * phase + eg * (MAX_PHASE - phase)) / MAX_PHASE)
+      + ((position.sideToMove === 1) === myWhite ? weights.tempo : -weights.tempo);
   }
 }

@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { evaluateBoard } from '../../src/utils/chess-ai/chessAIEvaluation';
-import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
 import { PIECE_SQUARE_EG, PIECE_SQUARE_MG } from '../../src/utils/chess-ai/evaluationTables';
 import { KernelEvaluator } from '../../src/utils/chess-ai/independent/kernelEvaluation';
 import { MAX_MOVES } from '../../src/utils/chess-ai/independent/moveCode';
@@ -89,67 +87,53 @@ test('incremental terms survive history replay and checkpoint restore', () => {
   assert.deepEqual(features(position), root);
 });
 
-const VARIANTS = [
-  {},
-  { aiStyle: 'aggressive' as const },
-  { aiStyle: 'defensive' as const },
-  { enableTaperedEval: false },
-  { enableTaperedEval: false, aiStyle: 'defensive' as const, enableTempoBonus: false },
-  { enableNonlinearKingSafety: false, enableBackwardPawn: false, enableKnightOutpost: false,
-    enablePassedPawnKingDistance: false, enableRookBehindPassedPawn: false, enableTempoBonus: false },
+const STYLES = ['balanced', 'aggressive', 'defensive'] as const;
+/** The frozen reference with every term on, as the kernel always evaluates. */
+const reference = (position: SearchPosition, color: 'w' | 'b', aiStyle: typeof STYLES[number] = 'balanced'): number =>
+  referenceEvaluateBoard(new Chess(position.toFen()), color, {
+    aiStyle, enableTaperedEval: true, enableTempoBonus: true, enableNonlinearKingSafety: true, enableBackwardPawn: true,
+    enableKnightOutpost: true, enablePassedPawnKingDistance: true, enableRookBehindPassedPawn: true,
+  });
+
+const EDGE_FENS = [
+  '8/8/8/8/8/2k5/8/K6Q w - - 0 1', // mop-up against a bare king
+  '8/8/3k4/8/8/8/1R6/K7 b - - 0 1',
+  '8/1P6/8/8/8/k7/8/1R2K3 w - - 0 1', // rook behind a passed pawn
+  '1r6/8/8/8/8/k7/1p6/4K3 b - - 0 1',
+  'r1bq1rk1/pp3ppp/2n5/3Np3/2P5/8/PP3PPP/R2QKB1R w KQ - 0 1', // knight outpost
+  'r1bq1rk1/pp2bppp/2n1p3/3p4/2PP4/2N1PN2/PP3PPP/R2QKB1R w KQ - 0 1',
+  '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
+  'r5k1/1R6/8/8/8/8/6PP/6K1 w - - 0 1', // rook on the seventh
+  'rr4k1/8/8/8/8/8/6PP/RR4K1 w - - 0 1', // doubled rooks
+  '4k3/pp1p1ppp/8/2p5/2P5/8/PP1P1PPP/4K3 w - - 0 1', // pawn structure
+  '4k3/8/8/2Bb4/2bB4/8/8/4K3 w - - 0 1', // bishops of both colours
 ];
 
-test('the kernel evaluator gives the shared evaluator score on positions reached by make and undo', () => {
-  const evaluators = VARIANTS.map((variant) => {
-    const tuning = { ...DEFAULT_AI_TUNING, ...variant };
-    return { tuning, variant, evaluator: new KernelEvaluator(tuning) };
-  });
+test('the kernel evaluator matches the frozen reference on positions reached by make and undo', () => {
+  const evaluators = STYLES.map((style) => ({ style, evaluator: new KernelEvaluator(style) }));
   let compared = 0;
   const check = (position: SearchPosition) => {
-    for (const { tuning, variant, evaluator } of evaluators) for (const color of ['w', 'b'] as const) {
-      const expected = evaluateBoard(position, color, tuning);
+    for (const { style, evaluator } of evaluators) for (const color of ['w', 'b'] as const) {
+      const expected = reference(position, color, style);
       // The second call is served from the pawn table.
-      assert.equal(evaluator.evaluate(position, color), expected, `${position.toFen()} ${color} ${JSON.stringify(variant)}`);
+      assert.equal(evaluator.evaluate(position, color), expected, `${position.toFen()} ${color} ${style}`);
       assert.equal(evaluator.evaluate(position, color), expected, `cached ${position.toFen()} ${color}`);
       compared += 2;
     }
   };
-  for (const fen of SPECIAL_FENS) check(new SearchPosition(fen));
+  for (const fen of [...SPECIAL_FENS, ...EDGE_FENS]) check(new SearchPosition(fen));
   randomGames(8, 160, (position) => {
     check(position);
     // Children are reached incrementally, never through the constructor.
     const codes = codesOf(position);
     for (let i = 0; i < codes.length; i += 7) { position.makeMoveCode(codes[i]); check(position); position.undo(); }
   });
-  assert.ok(compared > 20000);
-});
-
-test('the kernel evaluator matches the frozen reference directly', () => {
-  const evaluators = VARIANTS.map((variant) => {
-    const tuning = { ...DEFAULT_AI_TUNING, ...variant };
-    return { tuning, evaluator: new KernelEvaluator(tuning) };
-  });
-  let seed = 0x0dd_ba11;
-  const random = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
-  for (let gameIndex = 0; gameIndex < 4; gameIndex += 1) {
-    const game = new Chess();
-    for (let ply = 0; ply < 120 && !game.isGameOver(); ply += 1) {
-      const moves = game.moves({ verbose: true });
-      const captures = moves.filter((move) => move.captured);
-      const pool = captures.length && random(2) === 0 ? captures : moves;
-      game.move(pool[random(pool.length)]);
-      const position = new SearchPosition(game.fen());
-      for (const { tuning, evaluator } of evaluators) for (const color of ['w', 'b'] as const) {
-        assert.equal(evaluator.evaluate(position, color), referenceEvaluateBoard(game, color, tuning), `${game.fen()} ${color}`);
-      }
-    }
-  }
+  assert.ok(compared > 20000, `${compared}`);
 });
 
 test('the pawn table verifies every entry against the exact pawn files', () => {
   // A one-slot table makes every pawn structure collide with the previous one.
-  const tuning = { ...DEFAULT_AI_TUNING };
-  const evaluator = new KernelEvaluator(tuning, 0);
+  const evaluator = new KernelEvaluator('balanced', 0);
   const fens = [
     '4k3/pp1p1ppp/8/2p5/2P5/8/PP1P1PPP/4K3 w - - 0 1',
     '4k3/pp1p1ppp/8/8/2p5/2P5/PP1P1PPP/4K3 w - - 0 1',
@@ -159,13 +143,13 @@ test('the pawn table verifies every entry against the exact pawn files', () => {
   ];
   for (let round = 0; round < 3; round += 1) for (const fen of fens) for (const color of ['w', 'b'] as const) {
     const position = new SearchPosition(fen);
-    assert.equal(evaluator.evaluate(position, color), evaluateBoard(position, color, tuning), `${fen} ${color}`);
+    assert.equal(evaluator.evaluate(position, color), reference(position, color), `${fen} ${color}`);
   }
   // Mirrored structures have different files but may share low key bits.
   const a = new SearchPosition('4k3/p7/8/8/8/8/7P/4K3 w - - 0 1');
   const b = new SearchPosition('4k3/7p/8/8/8/8/P7/4K3 w - - 0 1');
   assert.notDeepEqual([...a.pawnFileMasks], [...b.pawnFileMasks]);
-  for (const position of [a, b, a, b]) assert.equal(evaluator.evaluate(position, 'w'), evaluateBoard(position, 'w', tuning));
+  for (const position of [a, b, a, b]) assert.equal(evaluator.evaluate(position, 'w'), reference(position, 'w'));
 });
 
 test('incremental piece-square tables are integral, so summation order cannot change a score', () => {
@@ -193,33 +177,22 @@ test('kernel evaluator handles accepted boards with more than 32 non-pawn pieces
     const position = new SearchPosition(fen);
     const officers = Array.from(position.squares).filter((piece) => Math.abs(piece) >= 2 && Math.abs(piece) <= 5);
     assert.ok(officers.length > 32, fen);
-    for (const variant of VARIANTS) {
-      const tuning = { ...DEFAULT_AI_TUNING, ...variant };
-      const evaluator = new KernelEvaluator(tuning);
+    for (const style of STYLES) {
+      const evaluator = new KernelEvaluator(style);
       for (const color of ['w', 'b'] as const) {
-        const expected = evaluateBoard(position, color, tuning);
-        assert.ok(Number.isFinite(expected), fen + ' ' + color + ': shared evaluator should be finite');
-        assert.equal(evaluator.evaluate(position, color), expected, fen + ' ' + color + ' ' + JSON.stringify(variant));
-        assert.equal(evaluator.evaluate(position, color), expected, 'cached ' + fen + ' ' + color);
+        const expected = reference(position, color, style);
+        assert.ok(Number.isFinite(expected), `${fen} ${color}`);
+        assert.equal(evaluator.evaluate(position, color), expected, `${fen} ${color} ${style}`);
+        assert.equal(evaluator.evaluate(position, color), expected, `cached ${fen} ${color}`);
       }
     }
   }
 });
 
 test('packed passers distinguish doubled rooks from queens on both sides of the board', () => {
-  for (const enablePassedPawnKingDistance of [false, true]) {
-    for (const enableRookBehindPassedPawn of [false, true]) {
-      const tuning = { ...DEFAULT_AI_TUNING, enablePassedPawnKingDistance, enableRookBehindPassedPawn };
-      const evaluator = new KernelEvaluator(tuning, 0);
-      for (const fen of [
-        '4k2r/7r/P7/P6p/7p/8/R7/R3K3 w - - 0 1',
-        '4k2q/8/P7/P6p/7p/8/8/Q3K3 w - - 0 1',
-      ]) {
-        const position = new SearchPosition(fen);
-        for (const color of ['w', 'b'] as const) {
-          assert.equal(evaluator.evaluate(position, color), evaluateBoard(position, color, tuning));
-        }
-      }
-    }
+  const evaluator = new KernelEvaluator('balanced', 0);
+  for (const fen of ['4k2r/7r/P7/P6p/7p/8/R7/R3K3 w - - 0 1', '4k2q/8/P7/P6p/7p/8/8/Q3K3 w - - 0 1']) {
+    const position = new SearchPosition(fen);
+    for (const color of ['w', 'b'] as const) assert.equal(evaluator.evaluate(position, color), reference(position, color));
   }
 });

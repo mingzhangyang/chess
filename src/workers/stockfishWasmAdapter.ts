@@ -9,7 +9,7 @@ import {
   resolveStockfishDefaultMoveTimeMs,
 } from '../utils/aiWorkerPolicy';
 import { STOCKFISH_ELO_NODES } from '../utils/ratedOpponents';
-import type { EngineAdapter, EngineAdapterComputeInput, EngineAdapterInitInput } from './engineAdapter';
+import type { EngineAdapter, EngineAdapterComputeInput } from './engineAdapter';
 import { startStockfishWorker } from './stockfishWorker';
 
 interface StockfishEngine {
@@ -250,12 +250,6 @@ export class StockfishWasmAdapter implements EngineAdapter {
     this.createEngine = options.createEngine ?? startStockfishWorker;
     this.resolveThreads = options.resolveThreads ?? defaultResolveThreads;
     this.resolveHashMb = options.resolveHashMb ?? defaultResolveHashMb;
-  }
-
-  async init(_input?: EngineAdapterInitInput): Promise<void> {
-    await this.withCommandLock(async () => {
-      await this.ensureReady();
-    });
   }
 
   async computeBestMove(input: EngineAdapterComputeInput): Promise<string | null> {
