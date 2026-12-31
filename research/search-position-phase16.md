@@ -178,6 +178,13 @@ both kernels got the same time per move (281 to 286 ms).
 - **The outside check covers the whole phase, not each flag.** The single
   flags were only compared in self-play.
 
-Raw records: `results/kernel-sprt/p16-*` and
-`results/kernel-vs-stockfish-elo{1950,2250}-300ms-{phase16,phase11}*`
-(`phase11` is `be26f2c`).
+Records:
+- **Kept here:** every match's settings and summary in
+  `results/kernel-sprt/p16-*`, and all games of the final match
+  (`p16-final-300ms`) and of the Stockfish matches
+  (`results/kernel-vs-stockfish-elo{1950,2250}-300ms-{phase16,phase11}*`, where
+  `phase11` is `be26f2c`).
+- **Removed to save 8.6 MB:** the single games of the 100 ms matches. They are
+  in commit `e6ab231` of this phase's pull request (#60). Continuing the
+  matches of `correctionHistory` and `repetitionDraw` needs them. The stopped
+  `positionKey` run has no summary, so its result stands only in this file.
