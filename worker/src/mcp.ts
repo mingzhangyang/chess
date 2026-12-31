@@ -31,10 +31,12 @@ export type RoomCaller = (roomId: string, request: AgentRoomRequest) => Promise<
 /** `origin` is the site's own, so the guide link always points back to it. */
 function instructions(origin: string): string {
   return [
-    'This server lets you play a game of chess in a room on the chess site, against a person or another agent.',
+    'This server lets you play a game of chess in a room on the chess site, against the person who invited you.',
     'The person who invited you gives you a code. Pass it to every tool.',
     'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
-    'Stop when a tool reports that the game is over. Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
+    'Your color can change until the first move, so read your_color each time.',
+    'Stop when a tool reports that the game is over. Also stop when opponent.away_minutes reaches 10, and whenever you cannot go on: tell the person, who can ask you to continue later with the same code.',
+    'Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
     `The full guide for agents is at ${origin}/agents/.`,
   ].join(' ');
 }
@@ -43,6 +45,10 @@ const CODE_PROPERTY = {
   type: 'string',
   description: 'The invite code the person gave you, like ABCD123456.xxxxxxxx.',
 };
+
+// Clients may ask the person before every call to a tool that is not marked as harmless.
+const LOOKS_ONLY = { readOnlyHint: true, openWorldHint: false };
+const CHANGES_GAME = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 const TOOLS = [
   {
@@ -57,18 +63,21 @@ const TOOLS = [
       },
       required: ['code'],
     },
+    annotations: { ...CHANGES_GAME, idempotentHint: true },
   },
   {
     name: 'get_state',
     title: 'Look at the game',
     description: 'The current position (FEN), the moves so far, whose turn it is, your legal moves and the result if the game is over.',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+    annotations: LOOKS_ONLY,
   },
   {
     name: 'wait_for_turn',
     title: 'Wait for your turn',
     description: 'Waits up to about 25 seconds for your opponent to move. Returns the game; if status is still "opponent_turn", call it again.',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+    annotations: LOOKS_ONLY,
   },
   {
     name: 'make_move',
@@ -82,12 +91,14 @@ const TOOLS = [
       },
       required: ['code', 'move'],
     },
+    annotations: CHANGES_GAME,
   },
   {
     name: 'resign',
     title: 'Resign',
     description: 'Give up the game. Your opponent wins. Cannot be undone.',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
+    annotations: { ...CHANGES_GAME, destructiveHint: true },
   },
 ] as const;
 
@@ -106,7 +117,8 @@ const ERROR_TEXT: Record<string, string> = {
   'illegal-move': 'That move is not legal in this position. Choose one from legal_moves.',
   'game-over': 'The game is over.',
   'game-not-running': 'There is no game under way to resign.',
-  'rate-limited': 'Too many calls. Wait a few seconds before the next one.',
+  'rate-limited': 'Too many calls. Wait about a minute before the next one.',
+  'room-unavailable': 'The room did not answer. Wait a few seconds, then call get_state to see where the game stands and go on.',
 };
 
 interface JsonRpcRequest {
@@ -162,7 +174,11 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
     request.name = args.name;
   }
 
-  const response = await callRoom(code.roomId, request);
+  const response = await callRoom(code.roomId, request).catch((error: unknown): AgentRoomResponse => {
+    // For example a deploy, which restarts every room.
+    console.error(JSON.stringify({ event: 'agent-call-failed', op, error: String(error) }));
+    return { error: 'room-unavailable' };
+  });
   if (response.error) {
     const message = ERROR_TEXT[response.error] ?? `The room refused: ${response.error}.`;
     return response.state
@@ -211,17 +227,36 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+/** The body as text, or null once it goes past the limit. The rest is not read. */
+async function readBody(request: Request): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) {
+    return '';
+  }
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return text + decoder.decode();
+    }
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 export async function handleMcpRequest(request: Request, callRoom: RoomCaller): Promise<Response> {
   if (request.method !== 'POST') {
     // No server-to-client stream: everything is answered in the POST response.
     return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   }
-  const length = Number(request.headers.get('Content-Length') ?? 0);
-  if (length > MAX_BODY_BYTES) {
-    return json(rpcError(null, -32600, 'Request too large'), 413);
-  }
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) {
+  const text = await readBody(request);
+  if (text === null) {
     return json(rpcError(null, -32600, 'Request too large'), 413);
   }
 
