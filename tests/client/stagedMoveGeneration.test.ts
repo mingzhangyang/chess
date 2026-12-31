@@ -131,7 +131,7 @@ test('the move picker yields every legal move once: TT move, good captures, kill
         history,
       };
       if (h.killer2 === h.killer1) h.killer2 = 0;
-      picker.reset(p, history, h.tt, h.killer1, h.killer2, h.counter);
+      picker.reset(p, { score: (code: number) => history[code & 0xfff] }, h.tt, h.killer1, h.killer2, h.counter);
       const actual = drain(picker);
       const expected = expectedOrder(p, h);
       assert.deepEqual(uci(actual), uci(expected), `${p.toFen()} ${JSON.stringify({ ...h, history: undefined })}`);
@@ -162,7 +162,7 @@ test('skipQuiets drops the remaining quiet moves and keeps the losing captures',
     const expected = expectedOrder(p, h);
     const firstQuiet = expected.findIndex((code) => !isTacticalMoveCode(code));
     if (firstQuiet < 0) return;
-    picker.reset(p, history, 0, killer, 0, 0);
+    picker.reset(p, { score: (code: number) => history[code & 0xfff] }, 0, killer, 0, 0);
     const generate = p.generateQuietMoveCodes;
     let quietGenerations = 0;
     p.generateQuietMoveCodes = (out) => { quietGenerations += 1; return generate.call(p, out); };
@@ -185,9 +185,9 @@ test('a picker reset mid-way starts over and does not leak earlier moves', () =>
   const p = new SearchPosition('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1');
   const picker = new MovePicker();
   const history = new Int32Array(4096);
-  picker.reset(p, history, 0, 0, 0, 0);
+  picker.reset(p, { score: (code: number) => history[code & 0xfff] }, 0, 0, 0, 0);
   for (let i = 0; i < 5; i += 1) picker.next();
-  picker.reset(p, history, 0, 0, 0, 0);
+  picker.reset(p, { score: (code: number) => history[code & 0xfff] }, 0, 0, 0, 0);
   assert.deepEqual(drain(picker), expectedOrder(p, { tt: 0, killer1: 0, killer2: 0, counter: 0, history }));
 });
 

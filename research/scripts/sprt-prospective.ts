@@ -38,7 +38,8 @@ const sha = (x: unknown) => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x);
 const SUPPORTED_KERNEL_FEATURES: Readonly<Record<keyof KernelFeatures, true>> = Object.freeze({
   symmetricPruning: true, persistentTable: true, seeQuiescence: true, seeOrdering: true,
   checkExtension: true, allPlyKillers: true, iir: true, aspirationWidening: true,
-  tunedEvaluation: true,
+  tunedEvaluation: true, positionKey: true, colorHistory: true, gravityHistory: true,
+  continuationHistory: true, historyLmr: true,
 });
 
 /** Fail closed: an unknown switch would otherwise be silently ignored when features are merged. */

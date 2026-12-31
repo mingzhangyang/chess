@@ -85,7 +85,7 @@ test('with static-exchange ordering, captures before the quiet moves never lose 
       const count = position.generateMoveCodes(all);
       if (!count) break;
       if (!position.isInCheck()) {
-        picker.reset(position, history, 0, 0, 0, 0);
+        picker.reset(position, { score: (code: number) => history[code & 0xfff] }, 0, 0, 0, 0);
         const sequence: number[] = [];
         for (let move = picker.next(); move !== 0; move = picker.next()) sequence.push(move);
         assert.deepEqual([...sequence].sort((a, b) => a - b), Array.from(all.subarray(0, count)).sort((a, b) => a - b));

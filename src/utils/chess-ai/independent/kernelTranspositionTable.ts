@@ -7,6 +7,21 @@ export const TT_EXACT = 1;
 export const TT_LOWER = 2;
 export const TT_UPPER = 3;
 
+/** From this many plies without progress on, the position key also separates the clock, two plies at a time. */
+const CLOCK_KEY_FROM = 70;
+
+/**
+ * The key words of the board alone (feature positionKey): move orders that
+ * reach the same position share one entry, and positions below a null move
+ * have one too. Unlike the history-aware key it ignores how often earlier
+ * positions occurred, so the search must not take a score for a position
+ * that already repeats, and a stored score can miss a repetition further on.
+ */
+export const positionKeyLow = (position: SearchPosition): number => position.positionHashLow;
+export const positionKeyHigh = (position: SearchPosition): number => (position.halfmoveClock < CLOCK_KEY_FROM
+  ? position.positionHashHigh
+  : (position.positionHashHigh ^ Math.imul(position.halfmoveClock >> 1, 0x9e3779b1)) >>> 0);
+
 /**
  * Transposition table of the independent kernel, private to one search (one
  * perspective and tuning). Same semantics as IndependentTranspositionTable:

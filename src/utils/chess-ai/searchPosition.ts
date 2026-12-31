@@ -351,6 +351,9 @@ export class SearchPosition {
   get ply(): number { return this.depth; }
   /** Board identity only; not a complete transposition-table score key. */
   get positionHash(): bigint { return (BigInt(this.hashHigh) << 32n) | BigInt(this.hashLow); }
+  /** The two 32-bit words of positionHash. */
+  get positionHashLow(): number { return this.hashLow; }
+  get positionHashHigh(): number { return this.hashHigh; }
   get repetitionCount(): number { return this.repetition.count; }
   get repetitionStatus(): RepetitionStatus {
     if (this.repetition.count >= 3) return 'threefold';
