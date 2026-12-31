@@ -121,9 +121,13 @@ test.describe('on a phone held sideways', () => {
     await joinAs(page, 'Alice');
     for (const color of ['w', 'b']) {
       const row = page.locator(`.board-player[data-player="${color}"]`);
-      await expect(row.getByRole('timer')).toBeVisible();
-      expect(await row.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+      const clock = row.getByRole('timer');
+      await expect(clock).toBeVisible();
       await expect(row).toBeInViewport({ ratio: 1 });
+      // The row hides whatever does not fit.
+      const [outer, inner] = [(await row.boundingBox())!, (await clock.boundingBox())!];
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
     }
   });
 });
