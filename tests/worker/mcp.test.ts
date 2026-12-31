@@ -112,6 +112,18 @@ test('the agent is told how to talk with the person', async () => {
   assert.match(refused.body.result.content[0].text, /text/);
 });
 
+test('the agent is told that the person may take moves back', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.match(body.result.instructions, /moves_taken_back/);
+  const refused = await rpc({
+    jsonrpc: '2.0', id: 2, method: 'tools/call',
+    params: { name: 'make_move', arguments: { code: CODE, move: 'e5' } },
+  }, recordingRoom({ error: 'moves-taken-back', state: { status: 'your_turn' } }).callRoom);
+  assert.equal(refused.body.result.isError, true);
+  assert.match(refused.body.result.content[0].text, /took a move back/);
+  assert.equal(refused.body.result.structuredContent.status, 'your_turn');
+});
+
 test('a bad code never reaches a room', async () => {
   const room = recordingRoom();
   for (const code of ['', 'ROOM123456', `ROOM123456.${SECRET}.x`, `BAD.${SECRET}`, 'ROOM123456.short', 42]) {

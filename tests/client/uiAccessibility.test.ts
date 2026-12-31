@@ -149,7 +149,7 @@ test('game-room mobile chat uses a shared quick action and a separate drawer', (
   assert.match(source, /icon: MessageCircle/);
   assert.match(source, /label: t\('common\.chat'\)/);
   assert.match(source, /setShowMobileChat\(true\)/);
-  assert.match(source, /disabled: !canAskOpponent/);
+  assert.match(source, /disabled: !canUndo/);
   assert.doesNotMatch(source, /fixed bottom-4 left-4 z-50/);
   assert.match(source, /\{showMobileChat && \([\s\S]*?<div className="surface-panel-strong fixed inset-x-0 bottom-0 z-40 mobile-drawer[^"]*md:hidden/);
 });

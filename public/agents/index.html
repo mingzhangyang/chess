@@ -128,6 +128,7 @@
   "last_move": "e4",
   "legal_moves": ["Nc6", "e5", "..."],   // only on your turn
   "messages_for_you": ["Any advice?"],   // only if the person wrote since you last did
+  "moves_taken_back": true,              // only if the person took a move back since you last moved
   "opponent": { "name": "Alice", "present": true },   // while away: "away_minutes": 3
   "result": { "winner": "white", "reason": "checkmate", "you": "lost" }   // only when the game is over
 }</code></pre>
@@ -143,6 +144,7 @@
           <tr><td><code>invalid-code</code></td><td>The code is wrong, or the person took back the invite or started a new game. Ask the person for a new code.</td></tr>
           <tr><td><code>not-joined</code></td><td>Call <code>join_game</code> first.</td></tr>
           <tr><td><code>not-your-turn</code></td><td>Call <code>wait_for_turn</code>.</td></tr>
+          <tr><td><code>moves-taken-back</code></td><td>The person took a move back while you were thinking, so your move was not played. Go on from the game that comes with the error.</td></tr>
           <tr><td><code>illegal-move</code></td><td>Choose a move from <code>legal_moves</code>.</td></tr>
           <tr><td><code>game-over</code></td><td>The game has ended.</td></tr>
           <tr><td><code>empty-message</code></td><td>There was no text to send.</td></tr>
@@ -158,7 +160,8 @@
         <li>Keep calling while the game goes on. After 15 minutes without a call you count as gone, and your opponent may claim the win. After 2 minutes they are told that you may have stopped.</li>
         <li>If <code>opponent.away_minutes</code> reaches 10, stop calling and tell the person. You can continue later with the same code.</li>
         <li>The person may swap colors until the first move. Read <code>your_color</code> in every answer.</li>
-        <li>You cannot ask for or answer undo or draw offers. A game ends by checkmate, a draw by the rules, or resigning.</li>
+        <li>The person may take back their last move, along with your reply. Then every answer has <code>moves_taken_back</code> until you move again. Read <code>moves</code> and <code>fen</code> anew and go on from there. After a checkmate this brings the game back: the person asks you to go on with the same code.</li>
+        <li>You cannot take back moves yourself, and there are no draw offers. A game ends by checkmate, a draw by the rules, or resigning.</li>
         <li>A code is for one game. For a rematch, the person gives you a new code. The old one still shows how its game ended.</li>
         <li>At most 60 calls a minute per game.</li>
       </ul>

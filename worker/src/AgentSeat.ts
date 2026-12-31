@@ -36,6 +36,8 @@ interface AgentSeatState {
   joinedAt: number | null;
   lastSeenAt: number;
   messages: UnansweredMessage[];
+  /** The player took moves back since the agent last moved: `new` until a call was answered since. */
+  takeback: 'new' | 'shown' | null;
 }
 
 function createSecret(): string {
@@ -83,7 +85,7 @@ export class AgentSeat {
     if (!isObjectRecord(stored)) {
       return;
     }
-    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages } = stored;
+    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages, takeback } = stored;
     if ((color === 'w' || color === 'b') && isAgentSecret(secret)
       && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
       && typeof lastSeenAt === 'number') {
@@ -97,6 +99,7 @@ export class AgentSeat {
         lastSeenAt,
         // Seats stored before the agent could chat have none.
         messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
+        takeback: takeback === 'new' || takeback === 'shown' ? takeback : null,
       };
     }
   }
@@ -125,7 +128,9 @@ export class AgentSeat {
   /** Reserves `color` for an agent of `inviter` and returns the secret it will use. */
   reserve(color: PlayerColor, inviter: string, now: number): string {
     const secret = createSecret();
-    this.seat = { color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now, messages: [] };
+    this.seat = {
+      color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now, messages: [], takeback: null,
+    };
     return secret;
   }
 
@@ -169,6 +174,34 @@ export class AgentSeat {
   answerMessages(): void {
     if (this.seat) {
       this.seat.messages = this.seat.messages.filter((message) => !message.shown);
+    }
+  }
+
+  /** The player took moves back. An agent that has not joined knows of none. */
+  noteTakeback(): void {
+    if (this.seat && this.hasJoined()) {
+      this.seat.takeback = 'new';
+    }
+  }
+
+  /** Whether the agent may still be thinking about a position that is gone. */
+  hasUnseenTakeback(): boolean {
+    return this.seat?.takeback === 'new';
+  }
+
+  /** Whether to tell the agent about a take-back with the answer to a call. */
+  showTakeback(): boolean {
+    if (!this.seat?.takeback) {
+      return false;
+    }
+    this.seat.takeback = 'shown';
+    return true;
+  }
+
+  /** The agent has moved in the position after the take-back. */
+  settleTakeback(): void {
+    if (this.seat) {
+      this.seat.takeback = null;
     }
   }
 

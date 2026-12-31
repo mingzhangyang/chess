@@ -6,6 +6,8 @@ import { useI18n } from '../../i18n/I18nContext';
 export interface RoomChatMessage extends ChatMessage {
   /** Sent from here, under this or an earlier connection's id. */
   own: boolean;
+  /** The last move on the board when it arrived, for the exported chat. */
+  afterMove: string;
 }
 
 interface ChatPanelProps {

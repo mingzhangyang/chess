@@ -83,8 +83,8 @@ test('a rematch is asked for as one, not as clearing the current game', () => {
 
 test('blocking hides what others write and says so', () => {
   const messages = [
-    { id: '1', senderId: 'me', senderName: 'Alice', text: 'hello', timestamp: 0, own: true },
-    { id: '2', senderId: 'other', senderName: 'Bob', text: 'rude words', timestamp: 0, own: false },
+    { id: '1', senderId: 'me', senderName: 'Alice', text: 'hello', timestamp: 0, own: true, afterMove: '' },
+    { id: '2', senderId: 'other', senderName: 'Bob', text: 'rude words', timestamp: 0, own: false, afterMove: '' },
   ];
   const chat = (isBlocked: boolean) => render(createElement(ChatPanel, {
     messages, emptyText: '', chatInput: '', onChatInputChange: noop, onSendMessage: noop, isBlocked, onToggleBlock: noop,

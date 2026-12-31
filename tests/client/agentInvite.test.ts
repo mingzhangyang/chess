@@ -42,10 +42,10 @@ test('the guide for agents names the server, every tool and every room error', (
   const page = readFileSync(path.resolve('public/agents/index.html'), 'utf8');
   assert.match(page, /<link rel="canonical" href="https:\/\/chess\.orangely\.xyz\/agents\/" \/>/);
   assert.ok(page.includes('https://chess.orangely.xyz/mcp'));
-  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign', 'comment', 'messages_for_you']) {
+  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign', 'comment', 'messages_for_you', 'moves_taken_back']) {
     assert.ok(page.includes(`<code>${name}</code>`), name);
   }
-  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'empty-message', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
+  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'moves-taken-back', 'illegal-move', 'empty-message', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
     assert.ok(page.includes(`<code>${code}</code>`), code);
   }
   assert.doesNotMatch(page, /<script/, 'the security policy blocks inline scripts');
@@ -109,8 +109,8 @@ function renderChat(props: Partial<React.ComponentProps<typeof ChatPanel>>): str
 test('the chat says which messages an agent wrote, whatever it calls itself', () => {
   const html = renderChat({
     messages: [
-      { id: '1', senderId: 'agent', senderName: 'Alice', text: 'I aim at f7.', timestamp: 0, own: false, agent: true },
-      { id: '2', senderId: 'me', senderName: 'Alice', text: 'I see.', timestamp: 0, own: true },
+      { id: '1', senderId: 'agent', senderName: 'Alice', text: 'I aim at f7.', timestamp: 0, own: false, afterMove: '', agent: true },
+      { id: '2', senderId: 'me', senderName: 'Alice', text: 'I see.', timestamp: 0, own: true, afterMove: '' },
     ],
   });
   assert.equal(html.match(/Alice \(AI agent\)/g)?.length, 1);

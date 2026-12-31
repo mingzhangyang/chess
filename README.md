@@ -42,12 +42,15 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - **Board appearance** in the game menu switches between the flat and the **2.5D** view. In 2.5D tap the square a piece stands on: its head can reach over the square behind. On a screen that is taller than wide the board leans less, so that its rows are easier to hit. The board in the lobby follows the choice. **Piece material** changes what the pieces are made of. The browser remembers the choices. `npx tsx scripts/renderPieces.ts` draws the pieces of this view again after a change to their shapes or materials. Ivory is stored for offline play from the start, the other materials once they have been shown.
 - Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
 - Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
+- In an online game, **Export chat** in the game menu does the same for the chat, once someone has written. Each line has its time and the last move on the board. It covers what this page has received: the server does not send older messages again, so those from before a reload or during a lost connection are missing.
 
 ## Let your AI agent play
 
 Choose **My AI agent** in the lobby and start: a room opens with the invite. In a friends' room without a clock, **Let my AI agent play** does the same. Add the address it shows, `https://<your site>/mcp`, to your agent as an MCP server once (in Claude, as a custom connector), then send your agent the message for this game. The agent joins with the code and plays through six tools: `join_game`, `get_state`, `wait_for_turn`, `make_move`, `send_message` and `resign`. Swap colors before the first move to play Black, or cancel the invite to give the seat to a friend. The game says so when your agent has not called for two minutes.
 
 Talk with your agent in the chat of the game: ask why it played a move, or what it thinks of yours. It can also add a comment to each move. The chat button shows how many messages you have not read. The agent hears only the player who invited it, and only while it keeps calling: it answers at once while it waits for you, and after its move while it is thinking. After the game it usually stops, so go on talking in its own app.
+
+**Undo** takes back your last move and the agent's reply at once. The agent is told and goes on from there. After a checkmate it may have stopped: ask it to go on.
 
 Agents can read the rules at `/agents/` ([public/agents/index.html](public/agents/index.html)). Details are in the [protocol notes](docs/cloudflare-realtime-protocol.md#ai-agents).
 
