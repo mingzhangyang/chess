@@ -49,6 +49,9 @@ export class KernelTranspositionTable {
   move = 0;
   score = 0;
   flag = 0;
+  /** Depth and bound of that entry even when it is too shallow; `score` is set then too. */
+  entryDepth = 0;
+  entryFlag = 0;
 
   constructor(sizeBits = KERNEL_TT_DEFAULT_BITS) {
     if (!Number.isInteger(sizeBits) || sizeBits < 0 || sizeBits > 24) throw new Error('invalid table size');
@@ -89,9 +92,10 @@ export class KernelTranspositionTable {
     const meta = slots[base + 3];
     if (((meta >>> 24) & 3) === 0 || slots[base] !== (low | 0) || slots[base + 1] !== (high | 0)) return false;
     this.move = meta & 0xffff;
-    if (((meta >>> 16) & 0xff) < depth) { this.flag = 0; return true; }
-    this.flag = (meta >>> 24) & 3;
+    this.entryDepth = (meta >>> 16) & 0xff;
+    this.entryFlag = (meta >>> 24) & 3;
     this.score = slots[base + 2];
+    this.flag = this.entryDepth < depth ? 0 : this.entryFlag;
     return true;
   }
 

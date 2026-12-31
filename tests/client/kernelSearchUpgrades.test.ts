@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { positionKeyHigh, positionKeyLow } from '../../src/utils/chess-ai/independent/kernelTranspositionTable';
+import { CORRECTION_LIMIT, CorrectionHistory } from '../../src/utils/chess-ai/independent/correctionHistory';
 import { HISTORY_LIMIT, QuietHistory, QuietHistoryTables } from '../../src/utils/chess-ai/independent/quietHistory';
 import { ALL_FEATURES, KERNEL_FEATURES, MATE_SCORE, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
 import { encodeMove } from '../../src/utils/chess-ai/independent/moveCode';
@@ -68,7 +69,8 @@ test('gravity keeps history bounded and lets a contradicted move recover', () =>
   assert.ok(history.score(move) >= -HISTORY_LIMIT && history.score(move) < -HISTORY_LIMIT / 2);
 });
 
-const FLAGS: Array<keyof KernelFeatures> = ['positionKey', 'colorHistory', 'gravityHistory', 'continuationHistory', 'historyLmr'];
+const FLAGS: Array<keyof KernelFeatures> = ['positionKey', 'colorHistory', 'gravityHistory', 'continuationHistory', 'historyLmr',
+  'correctionHistory', 'singularExtension', 'adaptiveNullMove', 'reverseFutility', 'latePruning', 'seePruning', 'quiescenceTable'];
 
 test('each feature changes the tree and completes the depth', () => {
   const history = selfPlayHistoryPositions([40, 80]);
@@ -107,4 +109,29 @@ test('with the position key a draw by repetition is still seen', () => {
     kernelFeatures: { ...KERNEL_FEATURES, positionKey: true } });
   assert.ok(result.score !== null && Math.abs(result.score) < MATE_SCORE);
   assert.equal(result.completedDepth, 4);
+});
+
+test('correction history moves towards the observed error, per pawn structure and side to move', () => {
+  const position = fromUci(['e2e4', 'e7e5']);
+  const corrections = new CorrectionHistory();
+  assert.equal(corrections.offset(position), 0);
+  for (let i = 0; i < 200; i += 1) corrections.update(position, 40, 8);
+  assert.ok(corrections.offset(position) > 10 && corrections.offset(position) <= 40, `${corrections.offset(position)}`);
+  assert.equal(corrections.offset(fromUci(['e2e4', 'd7d5'])), 0);
+  assert.equal(corrections.offset(fromUci(['e2e4', 'e7e5', 'g1f3'])), 0, 'the other side to move');
+  assert.ok(corrections.offset(fromUci(['e2e4', 'e7e5', 'g1f3', 'b8c6'])) > 10, 'the pieces do not matter');
+  for (let i = 0; i < 2000; i += 1) corrections.update(position, -5000, 16);
+  assert.ok(corrections.offset(position) >= -CORRECTION_LIMIT);
+});
+
+test('singular tests and stalemate-aware pruning keep forced mates and stalemates', () => {
+  const on = { ...KERNEL_FEATURES, positionKey: true, singularExtension: true, reverseFutility: true, latePruning: true,
+    seePruning: true, quiescenceTable: true, adaptiveNullMove: true, symmetricPruning: true };
+  const search = (fen: string, maxDepth: number) => searchForComparison({ backend: 'independent', input: fenInput(fen), maxDepth, timeLimitMs: 60_000, kernelFeatures: on });
+  // Mate in one, in two and in four (queen against a bare king).
+  assert.ok(search('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 7).score! >= MATE_SCORE - 1000);
+  assert.ok(search('6k1/5p1p/6p1/8/8/8/1Q3PPP/1R4K1 w - - 0 1', 9).score! >= MATE_SCORE - 1000);
+  // Taking the pawn or shuffling the queen to the wrong square is stalemate; the queen side must still win.
+  const winning = search('7k/8/5K2/8/8/8/8/6Q1 w - - 0 1', 7);
+  assert.ok(winning.score! >= MATE_SCORE - 1000, `${winning.uci} ${winning.score}`);
 });

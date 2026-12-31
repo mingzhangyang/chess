@@ -20,7 +20,8 @@ import { isTacticalMoveCode, MAX_MOVES, moveCaptured, moveFrom, moveKey, movePie
 import { DEFAULT_KERNEL_EVAL_WEIGHTS, pieceSquareTables } from './kernelEvalWeights';
 import { KernelEvaluator } from './kernelEvaluation';
 import { TUNED_KERNEL_EVAL_WEIGHTS } from './kernelTunedWeights';
-import { captureScore, historyScore, MovePicker, sortMoves, VALUE } from './movePicker';
+import { captureScore, historyScore, MovePicker, sortMoves, TT_MOVE_BONUS, VALUE } from './movePicker';
+import { CorrectionHistory } from './correctionHistory';
 import { QuietHistory, QuietHistoryTables } from './quietHistory';
 import { KernelTranspositionTable, positionKeyHigh, positionKeyLow, TT_EXACT, TT_LOWER, TT_UPPER } from './kernelTranspositionTable';
 
@@ -48,6 +49,19 @@ for (let depth = 1; depth <= LMR_MAX; depth += 1) {
     LMR_TABLE[depth * (LMR_MAX + 1) + moveNumber] = Math.max(1, Math.round(0.77 + (Math.log(depth) * Math.log(moveNumber)) / 2.36));
   }
 }
+
+// --- Limits of the phase 16 features (centipawns and plies) ---
+const RFP_DEPTH = 6;
+const RFP_MARGIN = 90;
+const LATE_PRUNING_DEPTH = 6;
+const LATE_FUTILITY_BASE = 100;
+const LATE_FUTILITY_PER_PLY = 90;
+const SEE_PRUNING_DEPTH = 6;
+const SEE_QUIET_PER_PLY = 50;
+const SEE_CAPTURE_PER_PLY = 100;
+const SINGULAR_DEPTH = 6;
+const SINGULAR_MARGIN_PER_PLY = 2;
+
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 const normalizeMateScore = (score: number, ply: number): number => (
@@ -97,16 +111,32 @@ export type KernelFeatures = {
   continuationHistory: boolean;
   /** Late-move reductions vary with the history score in both directions, instead of one ply less above a threshold. */
   historyLmr: boolean;
+  /** Static evaluation shifted by how far earlier searches of the same pawn structure missed it (correctionHistory.ts). */
+  correctionHistory: boolean;
+  /** Search the table move a ply deeper when every other move is clearly worse; cut when one is good enough too. */
+  singularExtension: boolean;
+  /** Null-move reduction grows with the depth and with the margin above the bound. */
+  adaptiveNullMove: boolean;
+  /** Return at shallow nodes whose static evaluation beats the bound by a margin per ply. */
+  reverseFutility: boolean;
+  /** Late-move and futility pruning of quiet moves up to depth 6, by move count or evaluation alone. */
+  latePruning: boolean;
+  /** Skip moves that lose material by static exchange at shallow nodes. */
+  seePruning: boolean;
+  /** Quiescence reads and writes the transposition table. */
+  quiescenceTable: boolean;
 };
 export const REFERENCE_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   symmetricPruning: false, persistentTable: false, seeQuiescence: false, seeOrdering: false, checkExtension: false,
   allPlyKillers: false, iir: false, aspirationWidening: false, tunedEvaluation: false,
-  positionKey: false, colorHistory: false, gravityHistory: false, continuationHistory: false, historyLmr: false });
+  positionKey: false, colorHistory: false, gravityHistory: false, continuationHistory: false, historyLmr: false,
+  correctionHistory: false, singularExtension: false, adaptiveNullMove: false, reverseFutility: false, latePruning: false, seePruning: false, quiescenceTable: false });
 /** Every feature on: what the tests of their mechanics use. */
 export const ALL_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   symmetricPruning: true, persistentTable: true, seeQuiescence: true, seeOrdering: true, checkExtension: true,
   allPlyKillers: true, iir: true, aspirationWidening: true, tunedEvaluation: true,
-  positionKey: true, colorHistory: true, gravityHistory: true, continuationHistory: true, historyLmr: true });
+  positionKey: true, colorHistory: true, gravityHistory: true, continuationHistory: true, historyLmr: true,
+  correctionHistory: true, singularExtension: true, adaptiveNullMove: true, reverseFutility: true, latePruning: true, seePruning: true, quiescenceTable: true });
 /**
  * The default, from the phase 10 matches (search-position-phase10.md): the
  * persistent table (accepted by SPRT), and static-exchange quiescence and
@@ -166,6 +196,16 @@ class Kernel {
   private readonly positionKey: boolean;
   private readonly exactHistory: boolean;
   private readonly historyLmr: boolean;
+  private readonly corrections: CorrectionHistory | null;
+  private readonly singularExtension: boolean;
+  private readonly adaptiveNullMove: boolean;
+  private readonly reverseFutility: boolean;
+  private readonly latePruning: boolean;
+  private readonly seePruning: boolean;
+  private readonly quiescenceTable: boolean;
+  /** Set just before a singular test: the move its node must leave out. */
+  private excluded = 0;
+  private rootDepth = 0;
   private readonly countermoves = new Uint16Array(2 * 64 * 64);
   /** Move and score lists, one pair per active recursion frame. */
   private readonly moveStack: Int32Array[] = [];
@@ -197,6 +237,13 @@ class Kernel {
     this.positionKey = features.positionKey;
     this.exactHistory = features.gravityHistory || features.continuationHistory;
     this.historyLmr = features.historyLmr;
+    this.corrections = features.correctionHistory ? new CorrectionHistory() : null;
+    this.singularExtension = features.singularExtension;
+    this.adaptiveNullMove = features.adaptiveNullMove;
+    this.reverseFutility = features.reverseFutility;
+    this.latePruning = features.latePruning;
+    this.seePruning = features.seePruning;
+    this.quiescenceTable = features.quiescenceTable;
     this.historyTables = new QuietHistoryTables({ byColor: features.colorHistory, gravity: features.gravityHistory,
       continuation: features.continuationHistory });
     this.killerPlyLimit = features.allPlyKillers ? MAX_KILLER_PLY_ALL : MAX_KILLER_PLY;
@@ -214,6 +261,9 @@ class Kernel {
 
   private evaluate(): number { return this.evaluator.evaluate(this.position, this.color); }
   staticEvaluation(): number { return this.evaluate(); }
+  private correct(evaluation: number): number {
+    return this.corrections === null ? evaluation : evaluation + this.corrections.offset(this.position);
+  }
 
   private pushFrame(): number {
     const frame = this.frameTop++;
@@ -281,6 +331,8 @@ class Kernel {
     ++searchState.nodeCount;
     if ((searchState.nodeCount & TIME_CHECK_MASK) === 1 && checkSearchDeadline()) return 0;
     if (searchState.searchAborted) return 0;
+    const excluded = this.excluded;
+    this.excluded = 0;
 
     const position = this.position;
     const tuning = this.tuning;
@@ -305,8 +357,16 @@ class Kernel {
     const keyHigh = byPosition ? positionKeyHigh(position) : keyed ? position.transpositionKeyHigh : 0;
     // The position key does not know that this position already occurred: take only the move then.
     const repeated = byPosition && position.repetitionCount > 1;
-    if (keyed && table.probeKey(keyLow, keyHigh, depth)) {
+    let singularScore = 0;
+    let testSingular = false;
+    if (keyed && excluded === 0 && table.probeKey(keyLow, keyHigh, depth)) {
       ttMove = table.move;
+      if (this.singularExtension && depth >= SINGULAR_DEPTH && ttMove !== 0 && !repeated && ply < this.rootDepth * 2
+        && table.entryDepth >= depth - 3 && table.entryFlag !== (isMax ? TT_UPPER : TT_LOWER)
+        && Math.abs(table.score) < MATE_SCORE_THRESHOLD) {
+        testSingular = true;
+        singularScore = table.score;
+      }
       if (table.flag !== 0 && !repeated) {
         const ttScore = denormalizeMateScore(table.score, ply);
         if (table.flag === TT_EXACT) return ttScore;
@@ -319,12 +379,22 @@ class Kernel {
     // Without a table move this node's ordering is poor: search it a ply shallower.
     if (this.iir && depth >= 4 && ttMove === 0 && !inCheck) depth -= 1;
     const isPvNode = beta - alpha > 1;
-    const staticEval = this.evaluate();
+    const rawEval = this.evaluate();
+    const staticEval = this.correct(rawEval);
     const isImproving = isMax
       ? (prevMaxStaticEval !== undefined && staticEval > prevMaxStaticEval)
       : (prevMinStaticEval !== undefined && staticEval < prevMinStaticEval);
     const nextPrevMax = isMax ? staticEval : prevMaxStaticEval;
     const nextPrevMin = isMax ? prevMinStaticEval : staticEval;
+
+    // How far the static evaluation is beyond the bound at which this node fails in its mover's favor.
+    const surplus = isMax ? staticEval - beta : alpha - staticEval;
+    if (this.reverseFutility && !inCheck && !isPvNode && excluded === 0 && depth <= RFP_DEPTH
+      && surplus >= RFP_MARGIN * (isImproving ? depth - 1 : depth) && surplus >= 0
+      && Math.abs(isMax ? beta : alpha) < MATE_SCORE_THRESHOLD && position.hasLegalMove()) {
+      searchState.rfpPruneCount += 1;
+      return staticEval;
+    }
 
     // Reverse futility pruning.
     if (tuning.enableRfp && !inCheck && !isPvNode && depth <= tuning.rfpDepthLimit) {
@@ -340,12 +410,14 @@ class Kernel {
     // Null-move pruning, off in endgames and without non-pawn material: if the
     // side to move could pass and still fail high (fail low, at a minimizing
     // node), the node is cut. The reference prunes only the AI's nodes.
-    if (allowNullMove && (isMax || this.symmetricPruning) && depth >= 3 && !inCheck
+    if (allowNullMove && excluded === 0 && (isMax || this.symmetricPruning) && depth >= 3 && !inCheck
       && this.allowNullMovePruning(isMax) && position.hasLegalMove()) {
       const guard = !tuning.enableNmpStaticGuard
         || (isMax ? staticEval >= beta - tuning.nmpStaticGuardMargin : staticEval <= alpha + tuning.nmpStaticGuardMargin);
       if (guard) {
-        const R = depth >= 5 ? 3 : 2;
+        const R = this.adaptiveNullMove
+          ? Math.min(depth - 1, 3 + Math.floor(depth / 4) + clamp(Math.floor(surplus / 200), 0, 2))
+          : depth >= 5 ? 3 : 2;
         if (position.halfmoveClock < 98 && !(position.sideToMove === -1 && position.fullmoveNumber === Number.MAX_SAFE_INTEGER)) {
           searchState.nullMoveAttemptCount += 1;
           position.makeNullMove();
@@ -358,6 +430,23 @@ class Kernel {
           }
         }
       }
+    }
+
+    // Singular test: would any other move also reach the table score, less a
+    // margin? If not, the table move is searched deeper. If so and that
+    // reaches the bound as well, several moves refute this node.
+    let singular = 0;
+    if (testSingular) {
+      const margin = SINGULAR_MARGIN_PER_PLY * depth;
+      const target = isMax ? singularScore - margin : singularScore + margin;
+      this.excluded = ttMove;
+      const value = isMax
+        ? this.minimax((depth - 1) >> 1, target - 1, target, true, ply, false, prevMaxStaticEval, prevMinStaticEval, previousMove)
+        : this.minimax((depth - 1) >> 1, target, target + 1, false, ply, false, prevMaxStaticEval, prevMinStaticEval, previousMove);
+      this.excluded = 0;
+      if (searchState.searchAborted) return 0;
+      if (isMax ? value < target : value > target) singular = 1;
+      else if (!isPvNode && (isMax ? target >= beta : target <= alpha)) return target;
     }
 
     // --- PVS over the legal moves, in the picker's staged order ---
@@ -377,9 +466,19 @@ class Kernel {
     let legalMoveCount = 0;
     let quietCount = 0;
     for (let move = picker.next(); move !== 0; move = picker.next()) {
+      if (excluded !== 0 && moveKey(move) === excluded) continue;
       const moveIndex = legalMoveCount;
       const isQuiet = !isTacticalMoveCode(move);
       if (bestMove && isQuiet && !inCheck && !isPvNode) {
+        if (this.latePruning && depth <= LATE_PRUNING_DEPTH && Math.abs(bestVal) < MATE_SCORE_THRESHOLD) {
+          const countLimit = isImproving ? 3 + depth * depth : (3 + depth * depth) >> 1;
+          const late = moveIndex >= countLimit;
+          if (late || (isMax ? alpha - staticEval : staticEval - beta) >= LATE_FUTILITY_BASE + LATE_FUTILITY_PER_PLY * depth) {
+            if (late) searchState.lmpPruneCount += 1; else searchState.fpPruneCount += 1;
+            picker.skipQuiets();
+            continue;
+          }
+        }
         // Both prunings depend only on the node, the bounds and the number of
         // moves searched, none of which change while quiet moves are skipped,
         // so every later quiet move would be pruned too: the picker drops
@@ -404,6 +503,9 @@ class Kernel {
           }
         }
       }
+      if (this.seePruning && bestMove && !inCheck && !isPvNode && depth <= SEE_PRUNING_DEPTH && !movePromotion(move)
+        && Math.abs(bestVal) < MATE_SCORE_THRESHOLD
+        && position.staticExchange(move) < -(isQuiet ? SEE_QUIET_PER_PLY : SEE_CAPTURE_PER_PLY) * depth) continue;
       let reduction = 0;
       if (isQuiet && !inCheck && !isPvNode && depth >= 2 && moveIndex >= 2) {
         reduction = tuning.enableLmrTable
@@ -425,7 +527,8 @@ class Kernel {
       this.line[ply + 2] = move;
       // A safe checking move is searched one ply deeper and never reduced.
       let childDepth = depth - 1;
-      if (this.checkExtension && depth + ply < this.extensionLimit && this.isSafeCheck(move)) { childDepth = depth; reduction = 0; }
+      if (singular !== 0 && moveKey(move) === ttMove) { childDepth = depth; reduction = 0; }
+      else if (this.checkExtension && depth + ply < this.extensionLimit && this.isSafeCheck(move)) { childDepth = depth; reduction = 0; }
       let val: number;
       if (moveIndex === 0) {
         val = this.minimax(childDepth, alpha, beta, !isMax, ply + 1, true, nextPrevMax, nextPrevMin, move);
@@ -476,11 +579,17 @@ class Kernel {
     this.frameTop = frame;
 
     if (searchState.searchAborted) return bestVal;
+    if (legalMoveCount === 0 && excluded !== 0) return isMax ? alpha : beta;
     if (legalMoveCount === 0) return inCheck ? this.matedScore(ply) : this.drawScore();
 
     if (bestMove && Number.isFinite(bestVal)) {
       const flag = bestVal <= originalAlpha ? TT_UPPER : bestVal >= originalBeta ? TT_LOWER : TT_EXACT;
-      if (keyed && !repeated) table.storeKey(keyLow, keyHigh, depth, normalizeMateScore(bestVal, ply), flag, moveKey(bestMove));
+      if (this.corrections !== null && !inCheck && excluded === 0 && !isTacticalMoveCode(bestMove)
+        && Math.abs(bestVal) < MATE_SCORE_THRESHOLD
+        && (flag === TT_EXACT || (flag === TT_LOWER ? bestVal > staticEval : bestVal < staticEval))) {
+        this.corrections.update(position, bestVal - rawEval, depth);
+      }
+      if (keyed && !repeated && excluded === 0) table.storeKey(keyLow, keyHigh, depth, normalizeMateScore(bestVal, ply), flag, moveKey(bestMove));
     }
     return bestVal;
   }
@@ -522,6 +631,22 @@ class Kernel {
     const position = this.position;
     const tuning = this.tuning;
     const inCheck = position.isInCheck();
+    const originalAlpha = alpha;
+    const originalBeta = beta;
+    const table = this.table;
+    const byPosition = this.positionKey;
+    const keyed = this.quiescenceTable && (byPosition ? position.repetitionCount <= 1 : position.hasCompleteHistory);
+    let keyLow = 0; let keyHigh = 0; let ttMove = 0;
+    if (keyed) {
+      keyLow = byPosition ? positionKeyLow(position) : position.transpositionKeyLow;
+      keyHigh = byPosition ? positionKeyHigh(position) : position.transpositionKeyHigh;
+      if (table.probeKey(keyLow, keyHigh, 0)) {
+        ttMove = table.move;
+        const score = denormalizeMateScore(table.score, ply);
+        if ((table.flag === TT_EXACT || (table.flag === TT_LOWER ? score >= beta : score <= alpha))
+          && !position.isInsufficientMaterial() && position.drawHalfmoveClock < 100) return score;
+      }
+    }
     const frame = this.pushFrame();
     const moves = this.moveStack[frame];
     const scores = this.scoreStack[frame];
@@ -533,7 +658,7 @@ class Kernel {
     }
     if (this.isDraw()) { this.frameTop = frame; return this.drawScore(); }
 
-    const standPat = this.evaluate();
+    const standPat = this.correct(this.evaluate());
     if (!inCheck) {
       if (isMax) {
         if (standPat >= beta) { this.frameTop = frame; return standPat; }
@@ -545,10 +670,11 @@ class Kernel {
     }
     if (count === 0) { this.frameTop = frame; return standPat; }
 
-    for (let i = 0; i < count; i += 1) scores[i] = this.orderingScore(moves[i]);
+    for (let i = 0; i < count; i += 1) scores[i] = this.orderingScore(moves[i]) + (ttMove !== 0 && moveKey(moves[i]) === ttMove ? TT_MOVE_BONUS : 0);
     sortMoves(moves, scores, 0, count);
 
     let bestVal = isMax ? (inCheck ? -Infinity : standPat) : (inCheck ? Infinity : standPat);
+    let bestMove = 0;
     for (let i = 0; i < count; i += 1) {
       if (this.qDeadline()) { this.frameTop = frame; return 0; }
       const move = moves[i];
@@ -565,15 +691,19 @@ class Kernel {
       position.undo();
       if (searchState.searchAborted) { this.frameTop = frame; return 0; }
       if (isMax) {
-        if (value > bestVal) bestVal = value;
+        if (value > bestVal) { bestVal = value; bestMove = move; }
         if (bestVal > alpha) alpha = bestVal;
       } else {
-        if (value < bestVal) bestVal = value;
+        if (value < bestVal) { bestVal = value; bestMove = move; }
         if (bestVal < beta) beta = bestVal;
       }
       if (beta <= alpha) break;
     }
     this.frameTop = frame;
+    if (keyed && Number.isFinite(bestVal)) {
+      const flag = bestVal <= originalAlpha ? TT_UPPER : bestVal >= originalBeta ? TT_LOWER : TT_EXACT;
+      table.storeKey(keyLow, keyHigh, 0, normalizeMateScore(bestVal, ply), flag, moveKey(bestMove));
+    }
     return bestVal;
   }
 
@@ -594,6 +724,7 @@ class Kernel {
     const depthScores: number[] = new Array(rootMoves.length);
     const position = this.position;
 
+    this.rootDepth = depth;
     this.extensionLimit = depth + ((depth + 1) >> 1);
     const searchMove = (move: number, alpha: number, beta: number): number => {
       position.makeMoveCode(move);
