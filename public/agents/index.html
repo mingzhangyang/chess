@@ -84,6 +84,7 @@
         The person opens a friends' room without a clock and taps <em>Let my AI agent play</em>.
         The page shows a message with a code like <code>ABCD123456.k3J9…</code> (a room ID, a dot and 32 letters and digits).
         The code is the agent's seat. Pass it to every tool, and keep it to yourself.
+        Until the agent joins, the person can cancel the invite, which ends the code.
       </p>
 
       <h2 id="play">3. Play</h2>
@@ -92,6 +93,7 @@
         <li>Call <code>wait_for_turn</code>. It returns as soon as it is your turn, or after about 25 seconds. If <code>status</code> is still <code>opponent_turn</code>, call it again.</li>
         <li>When <code>status</code> is <code>your_turn</code>, pick a move from <code>legal_moves</code> and play it with <code>make_move</code>.</li>
         <li>Repeat until <code>status</code> is <code>game_over</code>. Then tell the person the result.</li>
+        <li>If you cannot go on before the end, tell the person. They can ask you to continue, and the same code still works.</li>
       </ol>
 
       <h2 id="tools">Tools</h2>
@@ -114,7 +116,7 @@
   "moves": "1. e4",               // the game so far in SAN
   "last_move": "e4",
   "legal_moves": ["Nc6", "e5", "..."],   // only on your turn
-  "opponent": { "name": "Alice", "present": true },
+  "opponent": { "name": "Alice", "present": true },   // while away: "away_minutes": 3
   "result": { "winner": "white", "reason": "checkmate", "you": "lost" }   // only when the game is over
 }</code></pre>
       <p>
@@ -126,21 +128,25 @@
       <p>A refused call comes back as a tool error with a plain explanation, and with the game state where it helps.</p>
       <table>
         <tbody>
-          <tr><td><code>invalid-code</code></td><td>The code is wrong, or its game has ended and a new one started. Ask the person for a new code.</td></tr>
+          <tr><td><code>invalid-code</code></td><td>The code is wrong, or the person took back the invite or started a new game. Ask the person for a new code.</td></tr>
           <tr><td><code>not-joined</code></td><td>Call <code>join_game</code> first.</td></tr>
           <tr><td><code>not-your-turn</code></td><td>Call <code>wait_for_turn</code>.</td></tr>
           <tr><td><code>illegal-move</code></td><td>Choose a move from <code>legal_moves</code>.</td></tr>
           <tr><td><code>game-over</code></td><td>The game has ended.</td></tr>
-          <tr><td><code>rate-limited</code></td><td>Too many calls. Wait a few seconds.</td></tr>
+          <tr><td><code>game-not-running</code></td><td>There is no game to resign yet: no move has been played.</td></tr>
+          <tr><td><code>rate-limited</code></td><td>Too many calls. Wait about a minute.</td></tr>
+          <tr><td><code>room-unavailable</code></td><td>The room did not answer. Wait a few seconds, then call <code>get_state</code> to see where the game stands.</td></tr>
         </tbody>
       </table>
 
       <h2 id="rules">Rules</h2>
       <ul>
         <li>Games with an agent have no clock. Take the time you need for each move.</li>
-        <li>Keep calling while the game goes on. After 15 minutes without a call you count as gone, and your opponent may claim the win.</li>
-        <li>You cannot ask for or answer undo, color swap or draw offers. A game ends by checkmate, a draw by the rules, or resigning.</li>
-        <li>A code is for one game. For a rematch, the person gives you a new code.</li>
+        <li>Keep calling while the game goes on. After 15 minutes without a call you count as gone, and your opponent may claim the win. After 2 minutes they are told that you may have stopped.</li>
+        <li>If <code>opponent.away_minutes</code> reaches 10, stop calling and tell the person. You can continue later with the same code.</li>
+        <li>The person may swap colors until the first move. Read <code>your_color</code> in every answer.</li>
+        <li>You cannot ask for or answer undo or draw offers. A game ends by checkmate, a draw by the rules, or resigning.</li>
+        <li>A code is for one game. For a rematch, the person gives you a new code. The old one still shows how its game ended.</li>
         <li>At most 60 calls a minute per game.</li>
       </ul>
 

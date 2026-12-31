@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import {
   STOCKFISH_INIT_TIMEOUT_MS,
+  STOCKFISH_LOAD_TIMEOUT_MS,
   STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS,
   isStockfishDifficulty,
   resolveStockfishSkill,
@@ -9,15 +10,18 @@ import {
 } from '../utils/aiWorkerPolicy';
 import { STOCKFISH_ELO_NODES } from '../utils/ratedOpponents';
 import type { EngineAdapter, EngineAdapterComputeInput, EngineAdapterInitInput } from './engineAdapter';
+import { startStockfishWorker } from './stockfishWorker';
 
 interface StockfishEngine {
   postMessage: (command: string) => void;
-  addMessageListener: (listener: (line: string) => void) => void;
-  removeMessageListener?: (listener: (line: string) => void) => void;
-  terminate?: () => void;
+  terminate: () => void;
 }
 
-type StockfishFactory = (options?: Record<string, unknown>) => Promise<StockfishEngine>;
+/** Starts an engine that reports each line it prints, or the error that stopped it. */
+export type StockfishEngineStarter = (
+  onLine: (line: string) => void,
+  onError: (error: Error) => void,
+) => Promise<StockfishEngine>;
 
 type Waiter = {
   id: number;
@@ -29,14 +33,13 @@ type Waiter = {
 
 type StockfishWasmAdapterOptions = {
   initTimeoutMs?: number;
+  loadTimeoutMs?: number;
   searchTimeoutBufferMs?: number;
-  createFactory?: () => Promise<StockfishFactory>;
+  createEngine?: StockfishEngineStarter;
   resolveThreads?: () => number;
   resolveHashMb?: () => number;
 };
 
-const DEFAULT_INIT_TIMEOUT_MS = STOCKFISH_INIT_TIMEOUT_MS;
-const DEFAULT_SEARCH_TIMEOUT_BUFFER_MS = STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS;
 const UCI_MOVE_PATTERN = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
@@ -190,15 +193,6 @@ const normalizeStockfishPosition = (input: EngineAdapterComputeInput): Normalize
   return { fen, command };
 };
 
-const defaultCreateFactory = async (): Promise<StockfishFactory> => {
-  const stockfishModule = await import('stockfish.wasm');
-  const factory = (stockfishModule as unknown as { default?: unknown }).default ?? stockfishModule;
-  if (typeof factory !== 'function') {
-    throw new Error('stockfish-wasm-factory-not-found');
-  }
-  return factory as StockfishFactory;
-};
-
 const defaultResolveThreads = (): number => {
   const concurrency = typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)
     ? navigator.hardwareConcurrency
@@ -211,9 +205,11 @@ const defaultResolveHashMb = (): number => 32;
 export class StockfishWasmAdapter implements EngineAdapter {
   private readonly initTimeoutMs: number;
 
+  private readonly loadTimeoutMs: number;
+
   private readonly searchTimeoutBufferMs: number;
 
-  private readonly createFactory: () => Promise<StockfishFactory>;
+  private readonly createEngine: StockfishEngineStarter;
 
   private readonly resolveThreads: () => number;
 
@@ -225,8 +221,6 @@ export class StockfishWasmAdapter implements EngineAdapter {
 
   private engineGeneration = 0;
 
-  private activeEngineListener: ((line: string) => void) | null = null;
-
   private commandChain: Promise<void> = Promise.resolve();
 
   private waiters = new Map<number, Waiter>();
@@ -234,8 +228,6 @@ export class StockfishWasmAdapter implements EngineAdapter {
   private waiterId = 0;
 
   private currentStrength: string | null = null;
-
-  private assetUrlsPromise: Promise<Record<string, string> | null> | null = null;
 
   private readonly handleEngineLine = (generation: number, line: string): void => {
     if (generation !== this.engineGeneration) return;
@@ -252,9 +244,10 @@ export class StockfishWasmAdapter implements EngineAdapter {
   };
 
   constructor(options: StockfishWasmAdapterOptions = {}) {
-    this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
-    this.searchTimeoutBufferMs = options.searchTimeoutBufferMs ?? DEFAULT_SEARCH_TIMEOUT_BUFFER_MS;
-    this.createFactory = options.createFactory ?? defaultCreateFactory;
+    this.initTimeoutMs = options.initTimeoutMs ?? STOCKFISH_INIT_TIMEOUT_MS;
+    this.loadTimeoutMs = options.loadTimeoutMs ?? STOCKFISH_LOAD_TIMEOUT_MS;
+    this.searchTimeoutBufferMs = options.searchTimeoutBufferMs ?? STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS;
+    this.createEngine = options.createEngine ?? startStockfishWorker;
     this.resolveThreads = options.resolveThreads ?? defaultResolveThreads;
     this.resolveHashMb = options.resolveHashMb ?? defaultResolveHashMb;
   }
@@ -301,17 +294,10 @@ export class StockfishWasmAdapter implements EngineAdapter {
     });
   }
 
-  dispose(): void {
+  dispose(reason = new Error('stockfish-wasm-disposed')): void {
     this.engineGeneration += 1;
-    this.rejectAllWaiters(new Error('stockfish-wasm-disposed'));
-    const engine = this.engine;
-    if (engine) {
-      if (this.activeEngineListener && typeof engine.removeMessageListener === 'function') {
-        engine.removeMessageListener(this.activeEngineListener);
-      }
-      engine.terminate?.();
-    }
-    this.activeEngineListener = null;
+    this.rejectAllWaiters(reason);
+    this.engine?.terminate();
     this.engine = null;
     this.engineReadyPromise = null;
     this.currentStrength = null;
@@ -334,41 +320,23 @@ export class StockfishWasmAdapter implements EngineAdapter {
     const generation = this.engineGeneration + 1;
     this.engineGeneration = generation;
     try {
-      const factory = await withTimeout(
-        this.createFactory(),
-        this.initTimeoutMs,
-        `stockfish-wasm-factory-timeout-${this.initTimeoutMs}ms`,
-      );
-      const assetUrls = await withTimeout(
-        this.resolveAssetUrls(),
-        this.initTimeoutMs,
-        `stockfish-wasm-assets-timeout-${this.initTimeoutMs}ms`,
-      );
-      const moduleOptions = assetUrls
-        ? {
-            locateFile: (path: string): string => assetUrls[path] ?? path,
-            // pthread workers importScripts() this classic script to boot the
-            // engine; the bundled module copy has no usable script URL.
-            mainScriptUrlOrBlob: assetUrls['stockfish.js'],
-          }
-        : undefined;
-
       const engine = await withTimeout(
-        factory(moduleOptions),
-        this.initTimeoutMs,
-        `stockfish-wasm-engine-timeout-${this.initTimeoutMs}ms`,
-        (lateEngine) => lateEngine.terminate?.(),
+        this.createEngine(
+          (line) => this.handleEngineLine(generation, line),
+          (error) => { if (generation === this.engineGeneration) this.dispose(error); },
+        ),
+        this.loadTimeoutMs,
+        `stockfish-wasm-engine-timeout-${this.loadTimeoutMs}ms`,
+        (lateEngine) => lateEngine.terminate(),
       );
       if (generation !== this.engineGeneration) {
-        engine.terminate?.();
+        engine.terminate();
         throw new Error('stockfish-wasm-engine-stale');
       }
       this.engine = engine;
-      const listener = (line: string): void => this.handleEngineLine(generation, line);
-      this.activeEngineListener = listener;
-      engine.addMessageListener(listener);
 
-      await this.sendAndWait('uci', (line) => line === 'uciok', this.initTimeoutMs);
+      // The first answer comes once the engine is compiled.
+      await this.sendAndWait('uci', (line) => line === 'uciok', this.loadTimeoutMs);
       this.send(`setoption name Threads value ${this.resolveThreads()}`);
       this.send(`setoption name Hash value ${this.resolveHashMb()}`);
       this.send('ucinewgame');
@@ -384,8 +352,8 @@ export class StockfishWasmAdapter implements EngineAdapter {
   private applyStrength({ difficulty, stockfishSkillLevel, stockfishElo }: EngineAdapterComputeInput): void {
     // Drive the levels through `Skill Level` alone (20 = full strength). With
     // UCI_LimitStrength on, Stockfish ignores Skill Level and derives it from
-    // UCI_Elo, which this build clamps to 1350..2850 by silently rejecting
-    // out-of-range values, so skill 20 used to fall back to the 1350 floor.
+    // UCI_Elo. It silently rejects values outside its range and then plays at
+    // the lowest one.
     // Only the opponents of the level test are set by Elo. They use one thread
     // because their strength must not depend on the device.
     const options = stockfishElo === undefined
@@ -447,48 +415,5 @@ export class StockfishWasmAdapter implements EngineAdapter {
       clearTimeout(waiter.timeoutId);
       waiter.reject(error);
     }
-  }
-
-  private async resolveAssetUrls(): Promise<Record<string, string> | null> {
-    if (!this.assetUrlsPromise) {
-      this.assetUrlsPromise = (async () => {
-        try {
-          const [wasmModule, workerModule, mainScriptModule] = await Promise.all([
-            import('stockfish.wasm/stockfish.wasm?url'),
-            import('stockfish.wasm/stockfish.worker.js?url'),
-            import('stockfish.wasm/stockfish.js?url'),
-          ]);
-          const wasmUrl = (wasmModule as unknown as { default?: string }).default;
-          const workerUrl = (workerModule as unknown as { default?: string }).default;
-          const mainScriptUrl = (mainScriptModule as unknown as { default?: string }).default;
-          if (typeof wasmUrl !== 'string' || typeof workerUrl !== 'string' || typeof mainScriptUrl !== 'string') {
-            return null;
-          }
-          return {
-            'stockfish.wasm': wasmUrl,
-            'stockfish.worker.js': workerUrl,
-            'stockfish.js': mainScriptUrl,
-          };
-        } catch {
-          if (
-            typeof process !== 'undefined'
-            && process.versions
-            && typeof process.versions.node === 'string'
-          ) {
-            const wasmUrl = new URL('../../node_modules/stockfish.wasm/stockfish.wasm', import.meta.url).href;
-            const workerPathUrl = new URL('../../node_modules/stockfish.wasm/stockfish.worker.js', import.meta.url);
-            const workerUrl = decodeURIComponent(workerPathUrl.pathname);
-            const mainScriptPathUrl = new URL('../../node_modules/stockfish.wasm/stockfish.js', import.meta.url);
-            return {
-              'stockfish.wasm': wasmUrl,
-              'stockfish.worker.js': workerUrl,
-              'stockfish.js': decodeURIComponent(mainScriptPathUrl.pathname),
-            };
-          }
-          return null;
-        }
-      })();
-    }
-    return this.assetUrlsPromise;
   }
 }

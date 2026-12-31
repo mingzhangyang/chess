@@ -53,7 +53,7 @@
             This policy explains what information is processed during gameplay, how it is used to run multiplayer sessions,
             and what controls you have.
           </p>
-          <p class="privacy-updated"><strong>Last updated</strong> December 30, 2026</p>
+          <p class="privacy-updated"><strong>Last updated</strong> December 31, 2026</p>
         </header>
 
         <div class="privacy-content">
@@ -64,6 +64,7 @@
               <li>Game events needed to keep the board state synchronized in real time.</li>
               <li>Optional chat, microphone, and camera streams when enabled.</li>
               <li>Local preferences such as language, move-sound settings and your last nickname.</li>
+              <li>If you invite an AI agent: the code for its seat and the name it gives itself. The agent, and the company that runs it, receives your nickname, the moves and whether you are in the room.</li>
             </ul>
           </section>
 
@@ -96,7 +97,7 @@
           <section class="privacy-section">
             <h2>5. Engine Backend and Diagnostics</h2>
             <ul>
-              <li>In expert configurations, the app may initialize a local `stockfish.wasm` engine in a browser worker.</li>
+              <li>In expert configurations, the app may initialize a local Stockfish engine in a browser worker.</li>
               <li>If that backend fails to initialize or search in time, the worker can fall back to the built-in TypeScript engine.</li>
               <li>Diagnostic telemetry may record backend name, timeout/fallback reason, and request metadata (for example difficulty); it does not include chat, audio, or video content.</li>
               <li>If the app fails, your browser sends an error report with the error message, technical trace, page path, app version and browser version. It contains no nickname, room ID, chat, audio or video.</li>

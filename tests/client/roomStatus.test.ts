@@ -34,3 +34,14 @@ test('a player whose opponent is gone learns when the win can be claimed', () =>
   // The opponent is back, although the claim has not been cleared yet.
   assert.equal(roomStatusKey({ ...white, started: true, claim: 'now' }), 'game.yourTurn');
 });
+
+test('a quiet agent is named while its move is awaited, also the first one', () => {
+  const waiting = { ...white, myColor: 'b', isAwaitingQuietAgent: true } as const;
+  assert.equal(roomStatusKey(waiting), 'agent.quiet');
+  assert.equal(roomStatusKey({ ...waiting, started: true }), 'agent.quiet');
+  assert.equal(roomStatusKey({ ...waiting, opponentMissing: true, claim: 'now' }), 'game.claimNow');
+});
+
+test('a spectator learns why the free seat cannot be taken', () => {
+  assert.equal(roomStatusKey({ ...white, myColor: null, agentAwaited: true }), 'agent.seatReserved');
+});
