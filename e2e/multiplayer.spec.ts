@@ -41,6 +41,50 @@ test('two players meet through an invite link and play a timed game', async ({ p
   await context.close();
 });
 
+test('the buttons for the room ID and the invite link say themselves that it was copied', async ({ page }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+
+  await page.getByRole('button', { name: 'Copy Room ID' }).click();
+  await expect(page.getByRole('button', { name: 'Room ID copied' })).toBeVisible();
+  expect(page.url()).toContain(`?room=${await clipboard()}`);
+
+  await page.getByRole('button', { name: 'Invite a friend' }).click();
+  const copied = page.getByRole('button', { name: 'Invite link copied' });
+  await expect(copied).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Invite link copied' })).toHaveCount(1);
+  expect(await clipboard()).toBe(page.url());
+  await expect(page.getByRole('button', { name: 'Invite a friend' })).toBeVisible();
+  await expect(copied).toHaveCount(0);
+
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refused')); });
+  await page.getByRole('button', { name: 'Invite a friend' }).click();
+  await expect(page.getByRole('button', { name: 'Could not copy the invite link' })).toBeVisible();
+});
+
+test('on a phone the invite says that the link was copied, but not after sharing it', async ({ browser }) => {
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
+  const context = await browser.newContext({ ...phone, locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const invite = page.getByRole('button', { name: 'Invite a friend' });
+
+  await page.evaluate(() => { Object.assign(navigator, { share: async (data: ShareData) => { document.title = `shared ${data.url}`; } }); });
+  await invite.click();
+  await expect(page).toHaveTitle(`shared ${page.url()}`);
+  await expect(invite).toBeVisible();
+
+  // Not every browser on a phone can share.
+  await page.evaluate(() => { Object.assign(navigator, { share: undefined }); });
+  await invite.click();
+  await expect(page.getByRole('button', { name: 'Invite link copied' })).toHaveText('Copied');
+  await expect(invite).toBeVisible();
+  await context.close();
+});
+
 test('a dropped player gets the seat back although someone is watching', async ({ page: alice, browser }) => {
   await alice.goto('/');
   await joinAs(alice, 'Alice');

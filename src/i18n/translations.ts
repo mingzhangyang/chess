@@ -39,6 +39,8 @@ const en = {
     label: 'Language',
   },
   common: {
+    copied: 'Copied',
+    notCopied: 'Not copied',
     crashTitle: 'Something went wrong',
     crashBody: 'The page hit an unexpected error. Your game is saved. Reload to continue.',
     reload: 'Reload',
@@ -491,6 +493,8 @@ const zh = {
     label: '语言',
   },
   common: {
+    copied: '已复制',
+    notCopied: '没能复制',
     crashTitle: '出错了',
     crashBody: '页面遇到意外错误。对局已保存，重新加载即可继续。',
     reload: '重新加载',
@@ -942,6 +946,8 @@ const fr = {
     label: 'Langue',
   },
   common: {
+    copied: 'Copié',
+    notCopied: 'Non copié',
     crashTitle: 'Une erreur est survenue',
     crashBody: 'La page a rencontré une erreur inattendue. Votre partie est enregistrée. Rechargez pour continuer.',
     reload: 'Recharger',
@@ -1394,6 +1400,8 @@ const es = {
     label: 'Idioma',
   },
   common: {
+    copied: 'Copiado',
+    notCopied: 'No copiado',
     crashTitle: 'Algo salió mal',
     crashBody: 'La página encontró un error inesperado. Tu partida está guardada. Recarga para continuar.',
     reload: 'Recargar',
@@ -1846,6 +1854,8 @@ const ja = {
     label: '言語',
   },
   common: {
+    copied: 'コピー済み',
+    notCopied: 'コピー失敗',
     crashTitle: '問題が発生しました',
     crashBody: '予期しないエラーが発生しました。対局は保存されています。再読み込みすると続けられます。',
     reload: '再読み込み',

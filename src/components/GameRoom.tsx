@@ -8,10 +8,11 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Bot, CircleStop, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
+import { Bot, Check, CircleStop, LogOut, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
 import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomChatMessage, type RoomStatePayload, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
+import { CopyAnnouncement, CopyButton } from './CopyButton';
 import { UnreadBadge } from './UnreadBadge';
 import { countUnread, readLastRead, rememberLastRead } from '../utils/unreadMessages';
 import { getTabStorage } from '../utils/resumeToken';
@@ -43,6 +44,7 @@ import { useGameRoomChatScroll } from './game-room/hooks/useGameRoomChatScroll';
 import type { PendingPromotion } from './game-room/hooks/useGameRoomMoveHandlers';
 import type { PendingRoomAction } from './game-room/hooks/useGameRoomRealtime';
 import { exhibitionStatus, roomStatusKey } from '../utils/roomStatus';
+import { useCopy } from '../hooks/useCopy';
 import { useHasPassed } from '../hooks/useHasPassed';
 
 interface GameRoomProps {
@@ -114,7 +116,7 @@ export default function GameRoom({
   const [resignRequested, setResignRequested] = useState(false);
   const [leaveRequested, setLeaveRequested] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [inviteCopyState, copyInviteLink] = useCopy();
   const [isOpponentBlocked, setIsOpponentBlocked] = useState(false);
 
   const {
@@ -134,7 +136,6 @@ export default function GameRoom({
   const gameRef = useRef(game);
   const socketRef = useRef<RealtimeClient | null>(null);
   const resetFeedbackTimerRef = useRef<number | null>(null);
-  const copyFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
   const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
@@ -185,9 +186,6 @@ export default function GameRoom({
     return () => {
       if (resetFeedbackTimerRef.current) {
         window.clearTimeout(resetFeedbackTimerRef.current);
-      }
-      if (copyFeedbackTimerRef.current) {
-        window.clearTimeout(copyFeedbackTimerRef.current);
       }
     };
   }, []);
@@ -472,24 +470,6 @@ export default function GameRoom({
     if (confirmed && canStopGame) socket?.emit('stop-game');
   }, [canStopGame, socket]);
 
-  const copyText = useCallback(async (text: string, copied: string, failed: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyFeedback(copied);
-    } catch {
-      setCopyFeedback(failed);
-    }
-    if (copyFeedbackTimerRef.current) {
-      window.clearTimeout(copyFeedbackTimerRef.current);
-    }
-    copyFeedbackTimerRef.current = window.setTimeout(() => setCopyFeedback(null), 2200);
-  }, []);
-
-  const copyRoomId = useCallback(
-    () => copyText(roomId, t('game.roomIdCopied'), t('game.roomIdCopyFailed')),
-    [copyText, roomId, t],
-  );
-
   const invite = useCallback(async () => {
     const url = withRoom(window.location.href, roomId);
     // The system share sheet is handy on phones and a detour on desktops.
@@ -501,8 +481,15 @@ export default function GameRoom({
         if (error instanceof DOMException && error.name === 'AbortError') return;
       }
     }
-    await copyText(url, t('game.inviteCopied'), t('game.inviteCopyFailed'));
-  }, [copyText, roomId, t]);
+    await copyInviteLink(url);
+  }, [copyInviteLink, roomId, t]);
+  /** Two buttons invite: one in the menu and, on a phone, one below the board. */
+  const inviteLabels = {
+    idle: t('game.inviteOpponent'),
+    copied: t('game.inviteCopied'),
+    failed: t('game.inviteCopyFailed'),
+  };
+  const InviteIcon = { idle: UserPlus, copied: Check, failed: X }[inviteCopyState];
 
   const handleRoomActionResponse = useCallback((accept: boolean) => {
     respondToRoomAction(accept);
@@ -595,13 +582,7 @@ export default function GameRoom({
           </span>
         </div>
       )}
-      {copyFeedback && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left))] top-[calc(3.5rem+env(safe-area-inset-top))] z-50">
-          <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-[var(--accent)]">
-            {copyFeedback}
-          </span>
-        </div>
-      )}
+      <CopyAnnouncement state={inviteCopyState} labels={inviteLabels} />
 
       {focused ? (
         <FocusActions
@@ -634,9 +615,9 @@ export default function GameRoom({
               primary: true,
             } : (canInvite && !isGameStarted) || exhibition ? {
               key: 'invite',
-              icon: UserPlus,
-              label: t('game.invite'),
-              ariaLabel: t('game.inviteOpponent'),
+              icon: InviteIcon,
+              label: t({ idle: 'game.invite', copied: 'common.copied', failed: 'common.notCopied' }[inviteCopyState]),
+              ariaLabel: inviteLabels[inviteCopyState],
               onClick: () => { void invite(); },
               primary: true,
             } : {
@@ -730,17 +711,12 @@ export default function GameRoom({
               <div className="flex w-full items-center justify-between gap-2 text-sm">
                 <span className="text-[var(--text-muted)]">{t('game.room')}</span>
                 <span className="ml-auto font-mono font-bold tracking-[0.08em] text-[var(--text-primary)]">{roomId}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void copyRoomId();
-                  }}
+                <CopyButton
+                  text={roomId}
+                  labels={{ idle: t('game.copyRoomId'), copied: t('game.roomIdCopied'), failed: t('game.roomIdCopyFailed') }}
+                  isIconOnly
                   className="icon-button shrink-0"
-                  title={t('game.copyRoomId')}
-                  aria-label={t('game.copyRoomId')}
-                >
-                  <Copy className="w-4 h-4" />
-                </button>
+                />
               </div>
             )}
             <button
@@ -751,8 +727,8 @@ export default function GameRoom({
             >
               {isMatched
                 ? <UserSearch aria-hidden="true" className="h-4 w-4" />
-                : <UserPlus aria-hidden="true" className="h-4 w-4" />}
-              <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
+                : <InviteIcon aria-hidden="true" className="h-4 w-4 shrink-0" />}
+              <span>{isMatched ? t('game.newOpponent') : inviteLabels[inviteCopyState]}</span>
             </button>
             {showAgentInvite && (
               <AgentInvitePanel
