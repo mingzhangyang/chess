@@ -107,6 +107,7 @@ test('static exchange equals a square-by-square implementation on random capture
     for (let ply = 0; ply < 120; ply += 1) {
       for (const move of captures(position)) {
         assert.equal(position.staticExchange(move), naiveSee(position, move) + 0, `${position.toFen()} ${move}`);
+        assert.equal(position.exchangeLoss(move), Math.min(0, position.staticExchange(move)) + 0);
         checked += 1;
       }
       const moves = position.generateLegalMoves();

@@ -5,12 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
+import { resolveAiTuning } from '../../src/utils/chessAI';
+import { resetSearchCounters, searchState } from '../../src/utils/chess-ai/chessAISearchDiagnostics';
+import { createIndependentPosition, searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { positionKeyHigh, positionKeyLow } from '../../src/utils/chess-ai/independent/kernelTranspositionTable';
 import { CORRECTION_LIMIT, CorrectionHistory } from '../../src/utils/chess-ai/independent/correctionHistory';
 import { HISTORY_LIMIT, QuietHistory, QuietHistoryTables } from '../../src/utils/chess-ai/independent/quietHistory';
-import { ALL_FEATURES, KERNEL_FEATURES, MATE_SCORE, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
-import { encodeMove } from '../../src/utils/chess-ai/independent/moveCode';
+import { ALL_FEATURES, createHistoryTables, KERNEL_FEATURES, MATE_SCORE, runKernelSearch, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
+import { encodeMove, MAX_MOVES } from '../../src/utils/chess-ai/independent/moveCode';
 import { SearchPosition, squareFromAlgebraic } from '../../src/utils/chess-ai/searchPosition';
 import type { EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
 import { selfPlayHistoryPositions } from './fixtures/selfPlayHistory';
@@ -70,7 +72,8 @@ test('gravity keeps history bounded and lets a contradicted move recover', () =>
 });
 
 const FLAGS: Array<keyof KernelFeatures> = ['positionKey', 'colorHistory', 'gravityHistory', 'continuationHistory', 'historyLmr',
-  'correctionHistory', 'singularExtension', 'adaptiveNullMove', 'reverseFutility', 'latePruning', 'seePruning', 'quiescenceTable'];
+  'correctionHistory', 'singularExtension', 'adaptiveNullMove', 'reverseFutility', 'latePruning', 'seePruning', 'quiescenceTable',
+  'widerLmr', 'repetitionDraw', 'keepTableMove'];
 
 test('each feature changes the tree and completes the depth', () => {
   const history = selfPlayHistoryPositions([40, 80]);
@@ -109,6 +112,29 @@ test('with the position key a draw by repetition is still seen', () => {
     kernelFeatures: { ...KERNEL_FEATURES, positionKey: true } });
   assert.ok(result.score !== null && Math.abs(result.score) < MATE_SCORE);
   assert.equal(result.completedDepth, 4);
+});
+
+test('history carries over between searches only with persistentHistory', () => {
+  const input = selfPlayHistoryPositions([40]).get(40)!;
+  const nodesOfTwo = (persistentHistory: boolean) => {
+    const features = { ...ALL_FEATURES, persistentHistory };
+    const history = createHistoryTables(features);
+    return [1, 2].map(() => {
+      const position = createIndependentPosition(input);
+      const buffer = new Int32Array(MAX_MOVES);
+      const moves = Array.from(buffer.subarray(0, position.generateMoveCodes(buffer)));
+      resetSearchCounters(); searchState.searchAborted = false;
+      runKernelSearch(position, moves, { color: position.turn, tuning: resolveAiTuning({ openingBookEnabled: false }), difficulty: 'expert',
+        maxDepth: 6, openingPhase: false, previousOwnMove: null, firstDepthDeadline: Infinity, softDeadline: Infinity,
+        hardDeadline: Infinity, history, features });
+      return searchState.nodeCount;
+    });
+  };
+  const [first, second] = nodesOfTwo(true);
+  assert.notEqual(first, second, 'the second search starts with the first one\'s history');
+  const [fresh, again] = nodesOfTwo(false);
+  assert.equal(fresh, again);
+  assert.equal(fresh, first);
 });
 
 test('correction history moves towards the observed error, per pawn structure and side to move', () => {

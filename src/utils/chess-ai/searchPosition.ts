@@ -631,16 +631,26 @@ export class SearchPosition {
     return gains[0];
   }
 
+  /**
+   * What the exchange loses: staticExchange(move) when negative, else 0. A
+   * capture of a piece worth at least the capturing one cannot lose, so its
+   * exchange is not played out.
+   */
+  exchangeLoss(move: number): number {
+    const captured = (move >> 18) & 7;
+    if (captured !== 0 && movePromotion(move) === 0 && SEE_VALUES[captured] >= SEE_VALUES[(move >> 15) & 7]) return 0;
+    return Math.min(0, this.staticExchange(move));
+  }
+
   private readonly seeGains = new Int32Array(40);
 
   /** The square of `side`'s least valuable piece attacking `to` through the given occupancy, or -1. */
   private leastValuableAttacker(to: number, side: number, occLow: number, occHigh: number): number {
     const board = this.board;
-    const present = (square: number) => ((square < 32 ? occLow >>> square : occHigh >>> (square - 32)) & 1) !== 0;
     const pawns = PAWN_ATTACKERS[side === 1 ? 0 : 1][to];
-    for (let i = 0; i < pawns.length; i += 1) if (board[pawns[i]] === side && present(pawns[i])) return pawns[i];
+    for (let i = 0; i < pawns.length; i += 1) if (board[pawns[i]] === side && hasSquare(occLow, occHigh, pawns[i])) return pawns[i];
     const knights = KNIGHT_TARGETS[to];
-    for (let i = 0; i < knights.length; i += 1) if (board[knights[i]] === side * 2 && present(knights[i])) return knights[i];
+    for (let i = 0; i < knights.length; i += 1) if (board[knights[i]] === side * 2 && hasSquare(occLow, occHigh, knights[i])) return knights[i];
     // The nearest occupied square on each ray, then the cheapest slider among them.
     let bishop = -1; let rook = -1; let queen = -1;
     for (let direction = 0; direction < 8; direction += 1) {
@@ -660,7 +670,7 @@ export class SearchPosition {
     if (rook >= 0) return rook;
     if (queen >= 0) return queen;
     const king = side === 1 ? this.whiteKing : this.blackKing;
-    return isAdjacent(to, king) && present(king) ? king : -1;
+    return isAdjacent(to, king) && hasSquare(occLow, occHigh, king) ? king : -1;
   }
 
   /** Whether `by` (1 white, -1 black) attacks `square`, pins ignored. */

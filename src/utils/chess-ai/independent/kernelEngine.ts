@@ -22,8 +22,9 @@ import { commitSearchDiagnostics, resetSearchCounters, searchState } from '../ch
 import { setSearchCancellationCheck, setSearchDeadline } from '../chessAISearchTiming';
 import type { AiTuning } from '../chessAITuning';
 import { SearchPosition, squareFromAlgebraic, type SearchMove } from '../searchPosition';
-import { backtrackPenalty, KERNEL_FEATURES, runKernelSearch, type KernelFeatures, type PreviousOwnMove } from './kernelSearch';
+import { backtrackPenalty, createHistoryTables, KERNEL_FEATURES, runKernelSearch, type KernelFeatures, type PreviousOwnMove } from './kernelSearch';
 import { KernelTranspositionTable } from './kernelTranspositionTable';
+import type { QuietHistoryTables } from './quietHistory';
 import { MAX_MOVES, moveCodeToUci } from './moveCode';
 
 export type KernelStageHooks = {
@@ -76,6 +77,8 @@ let features: Readonly<KernelFeatures> = KERNEL_FEATURES;
 export const setKernelFeaturesForTesting = (next: Readonly<KernelFeatures> = KERNEL_FEATURES): void => { features = next; };
 
 let table: KernelTranspositionTable | undefined;
+/** Quiet-move history of the same searches as `table`, dropped whenever that is cleared. */
+let history: QuietHistoryTables | undefined;
 /** The perspective and tuning the table's scores belong to. */
 let tableOwner = '';
 
@@ -83,7 +86,7 @@ let tableOwner = '';
 export const kernelTableForTesting = (): KernelTranspositionTable | undefined => table;
 
 /** Empty entries between profiling samples without allocating a new table. */
-export const clearKernelSearchTable = (): void => { table?.clear(); };
+export const clearKernelSearchTable = (): void => { table?.clear(); history = undefined; };
 
 /** Search `game` (validated from `input`) with the kernel; SAN or null. May throw: callers fall back. */
 export const searchKernelMove = (
@@ -116,10 +119,11 @@ export const searchKernelMove = (
       table ??= new KernelTranspositionTable();
       // Entries are kept across this side's moves; scores depend on the side, the evaluation weights and tuning.
       const owner = `${color}|${features.tunedEvaluation ? 'tuned' : 'default'}|${JSON.stringify(tuning)}`;
-      if (owner !== tableOwner) { table.clear(); tableOwner = owner; }
+      if (owner !== tableOwner) { clearKernelSearchTable(); tableOwner = owner; }
+      if (features.persistentHistory) history ??= createHistoryTables(features);
       const result = runKernelSearch(position, rootOrder, { color, tuning, difficulty, maxDepth: 20,
         openingPhase, previousOwnMove, softDeadline: start + resolveSearchBudgetMs(softMs), hardDeadline,
-        firstDepthDeadline: Math.max(hardDeadline, start + TS_MIN_DEPTH_GRACE_MS), table, features });
+        firstDepthDeadline: Math.max(hardDeadline, start + TS_MIN_DEPTH_GRACE_MS), table, history, features });
       ({ completedDepth, partialDepth } = result);
       const scored = result.rootMoves.map(({ move, rawScore }) => ({
         move, score: rawScore - backtrackPenalty(move, previousOwnMove, tuning)

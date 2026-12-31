@@ -41,6 +41,7 @@ const SUPPORTED_KERNEL_FEATURES: Readonly<Record<keyof KernelFeatures, true>> = 
   tunedEvaluation: true, positionKey: true, colorHistory: true, gravityHistory: true,
   continuationHistory: true, historyLmr: true, correctionHistory: true, singularExtension: true,
   adaptiveNullMove: true, reverseFutility: true, latePruning: true, seePruning: true, quiescenceTable: true,
+  widerLmr: true, repetitionDraw: true, persistentHistory: true, keepTableMove: true,
 });
 
 /** Fail closed: an unknown switch would otherwise be silently ignored when features are merged. */

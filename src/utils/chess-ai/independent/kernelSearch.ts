@@ -125,18 +125,28 @@ export type KernelFeatures = {
   seePruning: boolean;
   /** Quiescence reads and writes the transposition table. */
   quiescenceTable: boolean;
+  /** Late-move reductions also at principal-variation nodes (one ply less) and for losing captures (one ply less). */
+  widerLmr: boolean;
+  /** A position that occurs a second time counts as a draw below the root, not only the third time. */
+  repetitionDraw: boolean;
+  /** Quiet-move history passed in is kept from the previous search instead of starting empty. */
+  persistentHistory: boolean;
+  /** A node that fails low keeps the table move it had, since none of its moves proved better. */
+  keepTableMove: boolean;
 };
 export const REFERENCE_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   symmetricPruning: false, persistentTable: false, seeQuiescence: false, seeOrdering: false, checkExtension: false,
   allPlyKillers: false, iir: false, aspirationWidening: false, tunedEvaluation: false,
   positionKey: false, colorHistory: false, gravityHistory: false, continuationHistory: false, historyLmr: false,
-  correctionHistory: false, singularExtension: false, adaptiveNullMove: false, reverseFutility: false, latePruning: false, seePruning: false, quiescenceTable: false });
+  correctionHistory: false, singularExtension: false, adaptiveNullMove: false, reverseFutility: false, latePruning: false, seePruning: false, quiescenceTable: false,
+  widerLmr: false, repetitionDraw: false, persistentHistory: false, keepTableMove: false });
 /** Every feature on: what the tests of their mechanics use. */
 export const ALL_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   symmetricPruning: true, persistentTable: true, seeQuiescence: true, seeOrdering: true, checkExtension: true,
   allPlyKillers: true, iir: true, aspirationWidening: true, tunedEvaluation: true,
   positionKey: true, colorHistory: true, gravityHistory: true, continuationHistory: true, historyLmr: true,
-  correctionHistory: true, singularExtension: true, adaptiveNullMove: true, reverseFutility: true, latePruning: true, seePruning: true, quiescenceTable: true });
+  correctionHistory: true, singularExtension: true, adaptiveNullMove: true, reverseFutility: true, latePruning: true, seePruning: true, quiescenceTable: true,
+  widerLmr: true, repetitionDraw: true, persistentHistory: true, keepTableMove: true });
 /**
  * The default, from the phase 10 matches (search-position-phase10.md): the
  * persistent table (accepted by SPRT), and static-exchange quiescence and
@@ -165,6 +175,8 @@ export type KernelSearchOptions = {
    * new one is allocated.
    */
   table?: KernelTranspositionTable;
+  /** Quiet-move history to continue with features.persistentHistory (createHistoryTables). */
+  history?: QuietHistoryTables;
   /** Defaults to KERNEL_FEATURES. */
   features?: Readonly<KernelFeatures>;
 };
@@ -181,6 +193,10 @@ const selectionBand = (difficulty: string, openingPhase: boolean, tuning: AiTuni
   if (difficulty === 'medium') return tuning.mediumBand + tuning.mediumNoise;
   return 0;
 };
+
+/** Empty quiet-move history for searches with `features`. */
+export const createHistoryTables = (features: Readonly<KernelFeatures>): QuietHistoryTables => new QuietHistoryTables({
+  byColor: features.colorHistory, gravity: features.gravityHistory, continuation: features.continuationHistory });
 
 class Kernel {
   private readonly table: KernelTranspositionTable;
@@ -203,6 +219,9 @@ class Kernel {
   private readonly latePruning: boolean;
   private readonly seePruning: boolean;
   private readonly quiescenceTable: boolean;
+  private readonly widerLmr: boolean;
+  private readonly repetitionDraw: boolean;
+  private readonly keepTableMove: boolean;
   /** Set just before a singular test: the move its node must leave out. */
   private excluded = 0;
   private rootDepth = 0;
@@ -229,7 +248,7 @@ class Kernel {
   private extensionLimit = 0;
 
   constructor(private readonly position: SearchPosition, private readonly color: 'w' | 'b', private readonly tuning: AiTuning,
-    table?: KernelTranspositionTable, features: Readonly<KernelFeatures> = KERNEL_FEATURES) {
+    table?: KernelTranspositionTable, features: Readonly<KernelFeatures> = KERNEL_FEATURES, history?: QuietHistoryTables) {
     this.symmetricPruning = features.symmetricPruning;
     this.seeQuiescence = features.seeQuiescence;
     this.seeOrdering = features.seeOrdering;
@@ -243,9 +262,11 @@ class Kernel {
     this.reverseFutility = features.reverseFutility;
     this.latePruning = features.latePruning;
     this.seePruning = features.seePruning;
+    this.widerLmr = features.widerLmr;
+    this.repetitionDraw = features.repetitionDraw;
+    this.keepTableMove = features.keepTableMove;
     this.quiescenceTable = features.quiescenceTable;
-    this.historyTables = new QuietHistoryTables({ byColor: features.colorHistory, gravity: features.gravityHistory,
-      continuation: features.continuationHistory });
+    this.historyTables = features.persistentHistory && history ? history : createHistoryTables(features);
     this.killerPlyLimit = features.allPlyKillers ? MAX_KILLER_PLY_ALL : MAX_KILLER_PLY;
     this.iir = features.iir;
     this.aspirationWidening = features.aspirationWidening;
@@ -284,7 +305,7 @@ class Kernel {
 
   private isDraw(): boolean {
     const p = this.position;
-    return p.repetitionCount >= 3 || p.isInsufficientMaterial() || p.drawHalfmoveClock >= 100;
+    return p.repetitionCount >= (this.repetitionDraw ? 2 : 3) || p.isInsufficientMaterial() || p.drawHalfmoveClock >= 100;
   }
 
   private drawScore(): number {
@@ -505,15 +526,17 @@ class Kernel {
       }
       if (this.seePruning && bestMove && !inCheck && !isPvNode && depth <= SEE_PRUNING_DEPTH && !movePromotion(move)
         && Math.abs(bestVal) < MATE_SCORE_THRESHOLD
-        && position.staticExchange(move) < -(isQuiet ? SEE_QUIET_PER_PLY : SEE_CAPTURE_PER_PLY) * depth) continue;
+        && position.exchangeLoss(move) < -(isQuiet ? SEE_QUIET_PER_PLY : SEE_CAPTURE_PER_PLY) * depth) continue;
       let reduction = 0;
-      if (isQuiet && !inCheck && !isPvNode && depth >= 2 && moveIndex >= 2) {
+      const losingCapture = this.widerLmr && !isQuiet && picker.atLosingCapture;
+      if ((isQuiet || losingCapture) && !inCheck && depth >= 2 && (isPvNode ? this.widerLmr && moveIndex >= 3 : moveIndex >= 2)) {
         reduction = tuning.enableLmrTable
           ? LMR_TABLE[clamp(depth, 1, LMR_MAX) * (LMR_MAX + 1) + clamp(moveIndex + 1, 1, LMR_MAX)]
           : 1;
+        if (isPvNode || losingCapture) reduction -= 1;
         if (this.killerScore(move, ply) > 0) reduction -= 1;
         if (isImproving) reduction -= 1;
-        if (this.historyLmr) {
+        if (this.historyLmr && isQuiet) {
           reduction -= Math.trunc(history.score(move) / LMR_HISTORY_PER_PLY);
           reduction = clamp(reduction, 0, depth - 1);
         } else {
@@ -589,7 +612,8 @@ class Kernel {
         && (flag === TT_EXACT || (flag === TT_LOWER ? bestVal > staticEval : bestVal < staticEval))) {
         this.corrections.update(position, bestVal - rawEval, depth);
       }
-      if (keyed && !repeated && excluded === 0) table.storeKey(keyLow, keyHigh, depth, normalizeMateScore(bestVal, ply), flag, moveKey(bestMove));
+      if (keyed && !repeated && excluded === 0) table.storeKey(keyLow, keyHigh, depth, normalizeMateScore(bestVal, ply), flag,
+        this.keepTableMove && ttMove !== 0 && flag === (isMax ? TT_UPPER : TT_LOWER) ? ttMove : moveKey(bestMove));
     }
     return bestVal;
   }
@@ -679,7 +703,7 @@ class Kernel {
       if (this.qDeadline()) { this.frameTop = frame; return 0; }
       const move = moves[i];
       // A capture that loses material in the exchange cannot raise the stand-pat score.
-      if (this.seeQuiescence && !inCheck && !movePromotion(move) && position.staticExchange(move) < 0) continue;
+      if (this.seeQuiescence && !inCheck && !movePromotion(move) && position.exchangeLoss(move) < 0) continue;
       position.makeMoveCode(move);
       if ((isMax || this.symmetricPruning) && !inCheck && !movePromotion(move) && tuning.enableQDelta) {
         // Delta pruning, unless the capture gives check: even winning the
@@ -798,7 +822,7 @@ class Kernel {
  * but a throw may leave moves applied (callers restore a checkpoint).
  */
 export const runKernelSearch = (position: SearchPosition, rootOrder: number[], options: KernelSearchOptions): KernelSearchResult => {
-  const kernel = new Kernel(position, options.color, options.tuning, options.table, options.features);
+  const kernel = new Kernel(position, options.color, options.tuning, options.table, options.features, options.history);
   const rootMoves = kernel.orderRoot(rootOrder);
   let completedDepth = 0; let partialDepth = 0;
   for (let depth = 1; depth <= options.maxDepth; depth += 1) {

@@ -48,7 +48,7 @@ export const captureScore = (position: SearchPosition, move: number): number => 
  * bonus, so they are non-negative; losing ones get their exchange value.
  */
 export const seeCaptureScore = (position: SearchPosition, move: number): number => {
-  const exchange = position.staticExchange(move);
+  const exchange = position.exchangeLoss(move);
   if (exchange < 0) return exchange;
   const captured = moveCaptured(move);
   const promotion = movePromotion(move);
@@ -168,6 +168,9 @@ export class MovePicker {
   skipQuiets(): void {
     if (this.stage >= KILLER_1 && this.stage <= QUIETS) this.stage = BAD_CAPTURES;
   }
+
+  /** Whether the move last handed out was a losing capture (stage 5). */
+  get atLosingCapture(): boolean { return this.stage === BAD_CAPTURES; }
 
   /** The next move, or 0 when every legal move has been handed out. */
   next(): number {
