@@ -11,7 +11,7 @@ import { createIndependentPosition, searchForComparison } from '../../src/utils/
 import { positionKeyHigh, positionKeyLow } from '../../src/utils/chess-ai/independent/kernelTranspositionTable';
 import { CORRECTION_LIMIT, CorrectionHistory } from '../../src/utils/chess-ai/independent/correctionHistory';
 import { HISTORY_LIMIT, QuietHistory, QuietHistoryTables } from '../../src/utils/chess-ai/independent/quietHistory';
-import { ALL_FEATURES, createHistoryTables, KERNEL_FEATURES, MATE_SCORE, runKernelSearch, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
+import { ALL_FEATURES, createHistoryTables, KERNEL_FEATURES, MATE_SCORE, PHASE_11_FEATURES, runKernelSearch, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
 import { encodeMove, MAX_MOVES } from '../../src/utils/chess-ai/independent/moveCode';
 import { SearchPosition, squareFromAlgebraic } from '../../src/utils/chess-ai/searchPosition';
 import type { EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
@@ -94,7 +94,7 @@ test('each feature changes the tree and completes the depth', () => {
 test('the position key shrinks the tree at a fixed depth', () => {
   const input = fenInput('8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1');
   const nodes = (positionKey: boolean) => searchForComparison({ backend: 'independent', input, maxDepth: 10, timeLimitMs: 60_000,
-    kernelFeatures: { ...KERNEL_FEATURES, positionKey } }).diagnostics.nodes;
+    kernelFeatures: { ...PHASE_11_FEATURES, positionKey } }).diagnostics.nodes;
   const [without, withKey] = [nodes(false), nodes(true)];
   assert.ok(withKey < without, `${withKey} vs ${without}`);
 });

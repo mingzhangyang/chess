@@ -10,7 +10,7 @@
  * - it was not kept before (same placement, side, castling and en passant).
  */
 import { resolveAiTuning } from '../../../src/utils/chessAI';
-import { KERNEL_FEATURES, kernelStaticAndQuiescence } from '../../../src/utils/chess-ai/independent/kernelSearch';
+import { PHASE_11_FEATURES, kernelStaticAndQuiescence } from '../../../src/utils/chess-ai/independent/kernelSearch';
 import { KernelTranspositionTable } from '../../../src/utils/chess-ai/independent/kernelTranspositionTable';
 import { SearchPosition, squareFromAlgebraic, type SearchMove } from '../../../src/utils/chess-ai/searchPosition';
 
@@ -41,7 +41,7 @@ export const positionKey = (fen: string): string => fen.split(' ').slice(0, 4).j
 const TUNING = resolveAiTuning({});
 const SMALL_TABLE = new KernelTranspositionTable(0);
 /** The evaluation the data set was made with: the phase 10 default, before the tuned weights. */
-const DATASET_FEATURES = Object.freeze({ ...KERNEL_FEATURES, tunedEvaluation: false });
+const DATASET_FEATURES = Object.freeze({ ...PHASE_11_FEATURES, tunedEvaluation: false });
 
 export const isQuietForKernel = (position: SearchPosition): boolean => {
   const { staticEval, quiescence } = kernelStaticAndQuiescence(position, TUNING, DATASET_FEATURES, SMALL_TABLE);

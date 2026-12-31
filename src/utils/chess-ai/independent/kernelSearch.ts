@@ -148,15 +148,25 @@ export const ALL_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   correctionHistory: true, singularExtension: true, adaptiveNullMove: true, reverseFutility: true, latePruning: true, seePruning: true, quiescenceTable: true,
   widerLmr: true, repetitionDraw: true, persistentHistory: true, keepTableMove: true });
 /**
- * The default, from the phase 10 matches (search-position-phase10.md): the
+ * The default from the phase 10 matches (search-position-phase10.md): the
  * persistent table (accepted by SPRT), and static-exchange quiescence and
- * ordering (positive inside the accepted package). Symmetric pruning and the
- * check extension measured neutral and stay off. Phase 11
+ * ordering (positive inside the accepted package). Phase 11
  * (search-position-phase11.md) added the tuned evaluation, accepted by SPRT
- * at 100 ms and at 1 s per move.
+ * at 100 ms and at 1 s per move. The tests that compare the kernel with the
+ * legacy search and the Texel scripts stay on this set.
+ */
+export const PHASE_11_FEATURES: Readonly<KernelFeatures> = Object.freeze({
+  ...REFERENCE_FEATURES, persistentTable: true, seeQuiescence: true, seeOrdering: true, tunedEvaluation: true });
+/**
+ * The default. Phase 16 (search-position-phase16.md) added the features its
+ * matches accepted: first the package of ten that starts with symmetric
+ * pruning, then the last four one at a time.
  */
 export const KERNEL_FEATURES: Readonly<KernelFeatures> = Object.freeze({
-  ...REFERENCE_FEATURES, persistentTable: true, seeQuiescence: true, seeOrdering: true, tunedEvaluation: true });
+  ...PHASE_11_FEATURES,
+  symmetricPruning: true, positionKey: true, quiescenceTable: true, reverseFutility: true, latePruning: true, seePruning: true,
+  adaptiveNullMove: true, gravityHistory: true, colorHistory: true, continuationHistory: true,
+  widerLmr: true, singularExtension: true, persistentHistory: true, keepTableMove: true });
 
 export type KernelSearchOptions = {
   color: 'w' | 'b';

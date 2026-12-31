@@ -1,5 +1,5 @@
 /**
- * Phase 9 refactors must leave the kernel's search tree exactly as it was:
+ * Refactors must leave the default kernel's search tree exactly as it was:
  * the same score for every root move and the same node, quiescence and
  * pruning counts at fixed depths (fixtures/kernelGolden.ts).
  */

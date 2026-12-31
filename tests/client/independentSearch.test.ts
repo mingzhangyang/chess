@@ -5,13 +5,13 @@ import { evaluateBoard, getGamePhase } from '../../src/utils/chess-ai/chessAIEva
 import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
 import { SearchPosition } from '../../src/utils/chess-ai/searchPosition';
 import { createIndependentPosition, searchForComparison } from '../../src/utils/chess-ai/independentSearch';
-import { KERNEL_FEATURES } from '../../src/utils/chess-ai/independent/kernelSearch';
+import { PHASE_11_FEATURES } from '../../src/utils/chess-ai/independent/kernelSearch';
 
 /**
- * The kernel's default before the tuned evaluation (phase 11): the
+ * The kernel's phase 10 default, before the tuned evaluation (phase 11): the
  * comparisons with the legacy search need both to use the shared evaluator.
  */
-const SHARED_EVALUATION = { ...KERNEL_FEATURES, tunedEvaluation: false };
+const SHARED_EVALUATION = { ...PHASE_11_FEATURES, tunedEvaluation: false };
 import { describeGameResult, isThreefoldRepetition } from '../../src/utils/gameResult';
 
 const FENS = [
