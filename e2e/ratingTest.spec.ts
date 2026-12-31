@@ -117,7 +117,8 @@ test('without the engine a rated game waits instead of playing another one', asy
   await openWith(page, { current: { opponent, playerColor: 'w', moves: [] } });
   await page.getByRole('button', { name: 'Continue the game' }).click();
   await move(page, 'e2', 'e4');
-  await expect(page.getByText('Computer is unavailable. Retry when ready.').first()).toBeVisible({ timeout: 20_000 });
+  // A failed download is noticed at once, not after the time allowed for a slow one.
+  await expect(page.getByText('Computer is unavailable. Retry when ready.').first()).toBeVisible({ timeout: 5_000 });
   expect((await stored(page)).current!.moves).toEqual(['e4']);
   await page.unroute(/stockfish.*\.wasm/);
   await page.getByRole('button', { name: 'Retry' }).click();

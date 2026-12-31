@@ -67,7 +67,7 @@ In a friends' room without a clock, tap **Let my AI agent play** and send the me
 
 - Frontend: React 19 + Vite + Tailwind CSS 4
 - Chess engine/rules: `chess.js`
-- Expert AI backend: `stockfish.wasm` (default for `expert` difficulty)
+- Expert AI backend: Stockfish 19 lite, threaded WASM build from the `stockfish` package (default for `expert` difficulty)
 - Realtime/backend: Cloudflare Workers + Durable Objects + WebSocket
 - Tests: Node test runner (`node --test`) + TypeScript checks
 
@@ -161,7 +161,7 @@ npm run worker:deploy
 
 The build publishes the licenses of all shipped packages at `/third-party-notices.txt`, linked from the lobby. It fails if a package has no license file, or if a GPL package is missing its source commit in `scripts/thirdPartyNotices.ts`.
 
-`stockfish.wasm` is under the GPL-3.0. Update its commit there when you update the package.
+The `stockfish` package is under the GPL-3.0. Update its commit there when you update the package, and measure the level-test opponents again ([calibration notes](research/rated-opponents.md)). The package contains every Stockfish build and takes about 200 MB in `node_modules`; the app ships only the 1.7 MB lite build.
 
 ## SEO and Localization
 
@@ -194,8 +194,8 @@ For privacy-related requests, contact:
 
 ## AI Backend Notes
 
-- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to `stockfish.wasm` for `expert`, `grandmaster`, `wcd` and `custom` (see `STOCKFISH_LEVELS` in `src/utils/aiWorkerPolicy.ts`).
-- When a `stockfish.wasm` init/search attempt fails, the worker automatically falls back to the TypeScript engine.
+- The app uses the built-in TypeScript engine for `easy/medium/hard`, and defaults to Stockfish for `expert`, `grandmaster`, `wcd` and `custom` (see `STOCKFISH_LEVELS` in `src/utils/aiWorkerPolicy.ts`).
+- When a Stockfish init/search attempt fails, the worker automatically falls back to the TypeScript engine.
 - Worker telemetry events may include backend, timeout, and fallback diagnostics; they are technical signals and do not include chat/audio/video payloads.
 
 ## Docs

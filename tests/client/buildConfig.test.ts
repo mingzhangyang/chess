@@ -74,11 +74,3 @@ test('vite dev and preview servers are cross-origin isolated for Stockfish WASM'
     assert.match(block, /headers:\s*crossOriginIsolationHeaders/, `${section} should send COOP/COEP`);
   }
 });
-
-test('vite never inlines Stockfish assets as data URLs', () => {
-  // stockfish.worker.js is under the default 4 KB inline limit. As a data: URL
-  // its pthread workers get an opaque origin and cannot load the engine.
-  const source = readFileSync(viteConfigPath, 'utf8');
-
-  assert.match(source, /assetsInlineLimit:\s*\(filePath[^)]*\)\s*=>[^\n]*stockfish/);
-});

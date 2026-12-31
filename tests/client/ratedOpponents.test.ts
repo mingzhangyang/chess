@@ -95,15 +95,14 @@ test('a rated game reports an engine failure instead of switching to another eng
 
 test('the adapter plays an Elo with a fixed amount of search on one thread and restores the skill level afterwards', async () => {
   const commands: string[] = [];
-  const listeners: Array<(line: string) => void> = [];
   const adapter = new StockfishWasmAdapter({
     resolveThreads: () => 4,
-    createFactory: async () => async () => ({
-      addMessageListener: (listener) => { listeners.push(listener); },
+    createEngine: async (onLine) => ({
+      terminate: () => {},
       postMessage: (command) => {
         commands.push(command);
         const answer = command === 'uci' ? 'uciok' : command === 'isready' ? 'readyok' : command.startsWith('go ') ? 'bestmove e2e4' : '';
-        if (answer) setTimeout(() => listeners.forEach((listener) => listener(answer)), 0);
+        if (answer) setTimeout(() => onLine(answer), 0);
       },
     }),
   });

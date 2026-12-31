@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +6,7 @@ import { Chess } from 'chess.js';
 import { getBestMove, getLastSearchDiagnostics } from '../../src/utils/chessAI';
 import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import type { AiTuning } from '../../src/utils/chessAI';
+import { startStockfishProcess } from './stockfish-node';
 
 type EngineKey = 'ts' | 'stockfish';
 type Color = 'w' | 'b';
@@ -89,31 +89,6 @@ const applyEngineMove = (game: Chess, move: string | null): boolean => {
     return Boolean(game.move({ from, to, promotion: promotion as 'q' | 'r' | 'b' | 'n' | undefined }));
   }
   return Boolean(game.move(move));
-};
-
-const patchNodeFetchForStockfish = (): (() => void) => {
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (path.isAbsolute(url)) {
-      const buf = await fs.readFile(url);
-      return new Response(buf, {
-        status: 200,
-        headers: { 'content-type': 'application/wasm' },
-      });
-    }
-    if (url.startsWith('file://')) {
-      const buf = await fs.readFile(new URL(url));
-      return new Response(buf, {
-        status: 200,
-        headers: { 'content-type': 'application/wasm' },
-      });
-    }
-    return nativeFetch(input, init);
-  };
-  return () => {
-    globalThis.fetch = nativeFetch;
-  };
 };
 
 const scoreToElo = (score: number): number => {
@@ -258,8 +233,7 @@ const main = async (): Promise<void> => {
   const cores = os.cpus().length;
   const platform = `${os.platform()} ${os.release()}`;
 
-  const restoreFetch = patchNodeFetchForStockfish();
-  const stockfish = new StockfishWasmAdapter({ initTimeoutMs: 15000 });
+  const stockfish = new StockfishWasmAdapter({ initTimeoutMs: 15000, createEngine: startStockfishProcess() });
   const games: GameRecord[] = [];
 
   try {
@@ -286,7 +260,6 @@ const main = async (): Promise<void> => {
     }
   } finally {
     stockfish.dispose();
-    restoreFetch();
   }
 
   let sfWins = 0;
@@ -318,7 +291,7 @@ const main = async (): Promise<void> => {
   ));
 
   const report = [
-    '# Phase D2 Head-to-Head Quantification (TS vs stockfish.wasm)',
+    '# Phase D2 Head-to-Head Quantification (TS vs Stockfish)',
     '',
     `- Date: ${new Date().toISOString()}`,
     `- Platform: ${platform}`,
@@ -331,7 +304,7 @@ const main = async (): Promise<void> => {
     '',
     '## Match Result',
     '',
-    `- stockfish.wasm wins: ${sfWins}`,
+    `- Stockfish wins: ${sfWins}`,
     `- TypeScript engine wins: ${tsWins}`,
     `- Draws: ${draws}`,
     `- stockfish score: ${(sfScore * 100).toFixed(2)}%`,
@@ -355,7 +328,6 @@ const main = async (): Promise<void> => {
     '',
     '- This is an in-process Node benchmark using the same machine for both engines.',
     '- TS randomness/book were disabled to keep results reproducible.',
-    '- stockfish.wasm asset loading in Node uses local fetch patching for package file paths.',
     '',
   ].join('\n');
 

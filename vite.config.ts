@@ -25,9 +25,6 @@ export default defineConfig(({mode}) => {
     },
     build: {
       cssCodeSplit: true,
-      // Stockfish's pthread worker script must be a real same-origin file: as
-      // an inlined data: URL its workers get an opaque origin and cannot boot.
-      assetsInlineLimit: (filePath: string) => (filePath.includes('stockfish') ? false : undefined),
       sourcemap: mode !== 'production',
       chunkSizeWarningLimit: 450,
       rollupOptions: {

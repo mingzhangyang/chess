@@ -6,12 +6,11 @@
  *
  * An opponent is `<Stockfish Elo>:<easy move share>`, or
  * `ts:<ms>:<easy move share>` for the app's own search, as a yardstick that
- * shares no code with Stockfish. Colors alternate, and
- * each opening is played twice. Prints a's score and the rating difference.
+ * shares no code with Stockfish. With --b-engine <script>, b plays another UCI
+ * engine for Node, such as the previous Stockfish. Colors alternate, and each
+ * opening is played twice. Prints a's score and the rating difference.
  */
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Chess } from 'chess.js';
 import type { RatedOpponent } from '../../src/utils/ratedOpponents';
@@ -19,6 +18,7 @@ import { describeGameResult } from '../../src/utils/gameResult';
 import { computeRatedMove } from '../../src/workers/aiWorkerRuntime';
 import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { startStockfishProcess } from './stockfish-node';
 
 const arg = (name: string, fallback?: string): string => {
   const index = process.argv.indexOf(`--${name}`);
@@ -46,29 +46,19 @@ const OPENINGS = [
 ];
 const MAX_PLIES = 400;
 
-const patchFetch = (): void => {
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!path.isAbsolute(url) && !url.startsWith('file://')) return nativeFetch(input, init);
-    const body = await fs.readFile(path.isAbsolute(url) ? url : new URL(url));
-    return new Response(body, { headers: { 'content-type': 'application/wasm' } });
-  };
-};
-
-const createSide = () => {
+const createSide = (engine?: string) => {
   const ts = new TsEngineAdapter();
   const stockfish = new StockfishWasmAdapter({
     resolveThreads: () => 1,
     resolveHashMb: () => 16,
     initTimeoutMs: 20_000,
+    createEngine: startStockfishProcess(engine),
   });
   return { adapter: (backend: string) => (backend === 'ts' ? ts : stockfish), dispose: () => stockfish.dispose() };
 };
 
 const playShard = async (): Promise<void> => {
-  patchFetch();
-  const sides = { a: createSide(), b: createSide() };
+  const sides = { a: createSide(), b: createSide(arg('b-engine', '') || undefined) };
   for (let index = shard; index < games; index += jobs) {
     const aIsWhite = index % 2 === 0;
     const game = new Chess();

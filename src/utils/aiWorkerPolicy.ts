@@ -63,17 +63,19 @@ export const AI_WORKER_RESPONSE_GRACE_MS = 8_000;
 
 /** Shared limits: keep the watchdog in sync with the engines' actual deadlines. */
 export const STOCKFISH_INIT_TIMEOUT_MS = 1_500;
+/** The engine is 1.7 MB: enough time for a connection of 2 Mbit/s. */
+export const STOCKFISH_LOAD_TIMEOUT_MS = 8_000;
 export const STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS = 1_200;
 export const TS_MIN_DEPTH_GRACE_MS = 2_000;
 
-// Cold boot: factory, assets, module, UCI ack, initial ready, per-move ready.
-// Each stage can wait for the full Stockfish initialization timeout.
-const STOCKFISH_COLD_START_WAIT_COUNT = 6;
+// Cold boot: the download and the first UCI answer, which waits for the
+// compilation, then the initial ready and the per-move ready.
+const STOCKFISH_COLD_START_MS = 2 * STOCKFISH_LOAD_TIMEOUT_MS + 2 * STOCKFISH_INIT_TIMEOUT_MS;
 const WATCHDOG_SCHEDULING_MARGIN_MS = 1_000;
 
 /** Include full Stockfish startup/search recovery plus the TS depth-one fallback. */
 export const STOCKFISH_WORKER_RESPONSE_GRACE_MS =
-  STOCKFISH_COLD_START_WAIT_COUNT * STOCKFISH_INIT_TIMEOUT_MS
+  STOCKFISH_COLD_START_MS
   + STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS
   + TS_MIN_DEPTH_GRACE_MS
   + WATCHDOG_SCHEDULING_MARGIN_MS;

@@ -69,7 +69,7 @@ for (const [path, language] of [['/zh/', 'zh-CN'], ['/fr/', 'fr'], ['/es/', 'es'
 test('licenses of third-party software are published', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Open-source licenses' }).click();
-  await expect(page.locator('body')).toContainText('stockfish.wasm 0.10.0');
+  await expect(page.locator('body')).toContainText('stockfish 19.0.2');
   await expect(page.locator('body')).toContainText('GNU GENERAL PUBLIC LICENSE');
 });
 

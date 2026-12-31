@@ -96,7 +96,7 @@
           <section class="privacy-section">
             <h2>5. Engine Backend and Diagnostics</h2>
             <ul>
-              <li>In expert configurations, the app may initialize a local `stockfish.wasm` engine in a browser worker.</li>
+              <li>In expert configurations, the app may initialize a local Stockfish engine in a browser worker.</li>
               <li>If that backend fails to initialize or search in time, the worker can fall back to the built-in TypeScript engine.</li>
               <li>Diagnostic telemetry may record backend name, timeout/fallback reason, and request metadata (for example difficulty); it does not include chat, audio, or video content.</li>
               <li>If the app fails, your browser sends an error report with the error message, technical trace, page path, app version and browser version. It contains no nickname, room ID, chat, audio or video.</li>

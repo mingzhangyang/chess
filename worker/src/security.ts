@@ -81,7 +81,7 @@ export function withSecurityHeaders(response: Response, options: SecurityHeaderO
   // Cross-origin isolation exposes SharedArrayBuffer, which the threaded
   // Stockfish WASM build needs. COEP is sent on every response, not just
   // documents: in an isolated page the browser refuses to start a dedicated
-  // worker (the AI worker, Stockfish's pthreads) whose script lacks it.
+  // worker (the AI worker, Stockfish and its threads) whose script lacks it.
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
 
   if (options.isHtml) {
