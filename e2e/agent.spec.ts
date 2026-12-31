@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { expectPiece, joinAs, move } from './helpers';
 
 async function callTool(request: APIRequestContext, name: string, args: Record<string, unknown>) {
@@ -8,6 +8,12 @@ async function callTool(request: APIRequestContext, name: string, args: Record<s
   expect(response.status()).toBe(200);
   const body = await response.json();
   return body.result as { isError?: boolean; structuredContent: Record<string, unknown> };
+}
+
+async function inviteAgent(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Let my AI agent play' }).click();
+  const message = await page.getByTestId('agent-invite-message').textContent();
+  return /([A-Z0-9]{10}\.[A-Za-z0-9]{32})/.exec(message ?? '')![1];
 }
 
 test('a player brings their own AI agent, which plays through the MCP server', async ({ page, request }) => {
@@ -42,4 +48,73 @@ test('the guide for agents is served', async ({ page }) => {
   await page.goto('/agents/');
   await expect(page.getByRole('heading', { name: 'Guide for AI agents' })).toBeVisible();
   await expect(page.getByText('https://chess.orangely.xyz/mcp').first()).toBeVisible();
+});
+
+test('there is no call with an agent, and a camera that was on goes off', async ({ page, request }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+  await page.getByRole('button', { name: 'Enable camera and microphone' }).click();
+  await expect(page.getByRole('button', { name: 'Mute microphone' })).toBeVisible();
+
+  await callTool(request, 'join_game', { code, name: 'Claude' });
+  await expect(page.getByText('Claude (AI agent)').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mute microphone' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Enable camera and microphone' })).toHaveCount(0);
+  await expect(page.getByText(/Server error/)).toHaveCount(0);
+});
+
+test('a friend can have the seat after the invite is cancelled', async ({ page, browser }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+
+  const friend = await (await browser.newContext()).newPage();
+  await friend.goto(`/?room=${code.split('.')[0]}`);
+  await joinAs(friend, 'Bob');
+  await expect(friend.getByText('The free seat is kept for an AI agent.').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(friend.getByText('Playing as Black')).toBeVisible();
+  await expect(page.getByText('Bob').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Let my AI agent play' })).toHaveCount(0);
+});
+
+test('the player can take Black and let the agent open', async ({ page, request }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+  await page.getByRole('button', { name: 'Swap colors' }).click();
+  await expect(page.getByText('Playing as Black')).toBeVisible();
+
+  const joined = await callTool(request, 'join_game', { code });
+  expect(joined.structuredContent).toMatchObject({ your_color: 'white', status: 'your_turn' });
+  await callTool(request, 'make_move', { code, move: 'd4' });
+  await expectPiece(page, 'd4');
+  await expect(page.getByRole('button', { name: 'Swap colors' })).toBeDisabled();
+  await move(page, 'd7', 'd5');
+  await expectPiece(page, 'd5');
+});
+
+test('a phone shows that the agent has gone quiet', async ({ browser, request }) => {
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
+  const page = await (await browser.newContext({ ...phone, locale: 'en-US' })).newPage();
+  // The server says so after two minutes. Here it always does.
+  await page.routeWebSocket(/\/ws\//, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => socket.send(String(message).replace('"agent":true', '"agent":true,"quiet":true')));
+  });
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  await page.getByRole('button', { name: 'Show controls' }).click();
+  const code = await inviteAgent(page);
+  await callTool(request, 'join_game', { code });
+  await page.getByRole('button', { name: 'Hide controls' }).last().click();
+
+  const hint = page.locator('[role=status]:not([aria-hidden=true] *)', { hasText: 'Your agent has gone quiet' });
+  await expect(page.getByText('AI agent (AI agent)').first()).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  await move(page, 'e2', 'e4');
+  await expect(hint).toHaveCount(1);
+  expect((await hint.boundingBox())!.height).toBeGreaterThan(30);
 });

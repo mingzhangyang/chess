@@ -35,10 +35,13 @@ test('a player whose opponent is gone learns when the win can be claimed', () =>
   assert.equal(roomStatusKey({ ...white, started: true, claim: 'now' }), 'game.yourTurn');
 });
 
-test('a quiet agent is named only while its move is awaited', () => {
-  const playing = { ...white, started: true, agentQuiet: true };
-  assert.equal(roomStatusKey({ ...playing, turn: 'b' }), 'agent.quiet');
-  assert.equal(roomStatusKey(playing), 'game.yourTurn');
-  assert.equal(roomStatusKey({ ...playing, started: false }), 'game.startAsWhite');
-  assert.equal(roomStatusKey({ ...playing, started: false, myColor: 'b' }), 'agent.quiet');
+test('a quiet agent is named while its move is awaited, also the first one', () => {
+  const waiting = { ...white, myColor: 'b', isAwaitingQuietAgent: true } as const;
+  assert.equal(roomStatusKey(waiting), 'agent.quiet');
+  assert.equal(roomStatusKey({ ...waiting, started: true }), 'agent.quiet');
+  assert.equal(roomStatusKey({ ...waiting, opponentMissing: true, claim: 'now' }), 'game.claimNow');
+});
+
+test('a spectator learns why the free seat cannot be taken', () => {
+  assert.equal(roomStatusKey({ ...white, myColor: null, agentAwaited: true }), 'agent.seatReserved');
 });

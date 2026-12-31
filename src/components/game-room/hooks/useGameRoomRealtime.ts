@@ -88,6 +88,8 @@ interface UseGameRoomRealtimeParams {
   setClaimableAt: React.Dispatch<React.SetStateAction<number | null>>;
   /** The seat this player reserved for their AI agent. */
   setAgentInvite: React.Dispatch<React.SetStateAction<AgentInvitePayload | null>>;
+  setAgentAwaited: React.Dispatch<React.SetStateAction<boolean>>;
+  opponentIsAgent: boolean;
 }
 
 interface UseGameRoomRealtimeResult {
@@ -155,6 +157,8 @@ export function useGameRoomRealtime({
   setGameEnd,
   setClaimableAt,
   setAgentInvite,
+  setAgentAwaited,
+  opponentIsAgent,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
   // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
@@ -189,7 +193,8 @@ export function useGameRoomRealtime({
   } = useRtcSession({
     roomId,
     userName,
-    canUseMedia: myColor !== null,
+    // An agent sees and hears nothing, so the camera goes off when one sits down.
+    canUseMedia: myColor !== null && !opponentIsAgent,
     isRemoteHidden: isOpponentBlocked,
     loadIceServers,
     onMediaError: (error) => {
@@ -263,11 +268,14 @@ export function useGameRoomRealtime({
           setConnectionBanner(t('game.disconnected'));
         }
       },
-      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, myColor }) => {
+      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, agentAwaited, myColor }) => {
         setUsers(roomUsers);
         if (myColor && roomUsers.some((user) => user.color && user.color !== myColor)) setOpponentSeen(true);
         setClock(clock ? { snapshot: clock, receivedAt: performance.now() } : null);
         setGameEnd(result ?? null);
+        setAgentAwaited(!!agentAwaited);
+        // The agent has come, or the invite is over.
+        if (!agentAwaited) setAgentInvite(null);
         setClaimableAt(claimInMs === undefined ? null : performance.now() + claimInMs);
         // Silent when joining a game that is already over.
         if (result && !gameEndedRef.current && fenHistoryRef.current.length > 0) {
@@ -297,7 +305,7 @@ export function useGameRoomRealtime({
         pendingMoveRef.current = null;
         setConnectionBanner(null);
         for (const user of roomUsers) {
-          if (user.role === 'player' && user.id !== clientIdRef.current) {
+          if (user.role === 'player' && !user.agent && user.id !== clientIdRef.current) {
             handleUserJoined({
               socket: socketRef.current,
               userId: user.id,
@@ -392,8 +400,6 @@ export function useGameRoomRealtime({
       },
       onResetGame: () => {
         invalidatePremove();
-        // An invite is for one game.
-        setAgentInvite(null);
         pendingMoveRef.current = null;
         const initialGame = new Chess();
         fenHistoryRef.current = [initialGame.fen()];
