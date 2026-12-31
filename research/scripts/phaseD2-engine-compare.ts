@@ -2,11 +2,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import fs from 'node:fs/promises';
 import { Chess, type Move } from 'chess.js';
 import { getBestMove, getLastSearchDiagnostics } from '../../src/utils/chessAI';
 import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import type { AiTuning } from '../../src/utils/chessAI';
+import { startStockfishProcess } from './stockfish-node';
 
 type Scenario = {
   name: string;
@@ -109,31 +109,6 @@ const percentile = (values: number[], p: number): number => {
   return sorted[idx];
 };
 
-const patchNodeFetchForStockfish = (): (() => void) => {
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (path.isAbsolute(url)) {
-      const buf = await fs.readFile(url);
-      return new Response(buf, {
-        status: 200,
-        headers: { 'content-type': 'application/wasm' },
-      });
-    }
-    if (url.startsWith('file://')) {
-      const buf = await fs.readFile(new URL(url));
-      return new Response(buf, {
-        status: 200,
-        headers: { 'content-type': 'application/wasm' },
-      });
-    }
-    return nativeFetch(input, init);
-  };
-  return () => {
-    globalThis.fetch = nativeFetch;
-  };
-};
-
 const benchmarkTs = (): Sample[] => {
   const samples: Sample[] = [];
   for (let run = 0; run < RUNS; run += 1) {
@@ -158,8 +133,7 @@ const benchmarkTs = (): Sample[] => {
 };
 
 const benchmarkStockfish = async (): Promise<Sample[]> => {
-  const restoreFetch = patchNodeFetchForStockfish();
-  const adapter = new StockfishWasmAdapter({ initTimeoutMs: 12000 });
+  const adapter = new StockfishWasmAdapter({ initTimeoutMs: 12000, createEngine: startStockfishProcess() });
   const samples: Sample[] = [];
   try {
     await adapter.init();
@@ -182,7 +156,6 @@ const benchmarkStockfish = async (): Promise<Sample[]> => {
     }
   } finally {
     adapter.dispose();
-    restoreFetch();
   }
   return samples;
 };
@@ -201,8 +174,7 @@ const tacticalTs = (): { passed: number; total: number; details: string[] } => {
 };
 
 const tacticalStockfish = async (): Promise<{ passed: number; total: number; details: string[] }> => {
-  const restoreFetch = patchNodeFetchForStockfish();
-  const adapter = new StockfishWasmAdapter({ initTimeoutMs: 12000 });
+  const adapter = new StockfishWasmAdapter({ initTimeoutMs: 12000, createEngine: startStockfishProcess() });
   let passed = 0;
   const details: string[] = [];
   try {
@@ -220,7 +192,6 @@ const tacticalStockfish = async (): Promise<{ passed: number; total: number; det
     }
   } finally {
     adapter.dispose();
-    restoreFetch();
   }
   return { passed, total: TACTICAL_CASES.length, details };
 };
@@ -259,7 +230,7 @@ const main = async (): Promise<void> => {
   const sfSummary = summarize(sfSamples);
 
   const rows = [
-    ['Metric', 'TypeScript Engine', 'stockfish.wasm', 'Delta (stockfish vs TS)'],
+    ['Metric', 'TypeScript Engine', 'Stockfish', 'Delta (stockfish vs TS)'],
     ['Samples', String(tsSummary.samples), String(sfSummary.samples), '-'],
     ['Avg ms', tsSummary.avgMs.toFixed(2), sfSummary.avgMs.toFixed(2), pct(tsSummary.avgMs, sfSummary.avgMs)],
     ['P50 ms', tsSummary.p50Ms.toFixed(2), sfSummary.p50Ms.toFixed(2), pct(tsSummary.p50Ms, sfSummary.p50Ms)],
@@ -271,7 +242,7 @@ const main = async (): Promise<void> => {
   const table = rows.map(r => `| ${r.join(' | ')} |`).join('\n');
 
   const report = [
-    '# Phase D2 Engine Comparison (TypeScript vs stockfish.wasm)',
+    '# Phase D2 Engine Comparison (TypeScript vs Stockfish)',
     '',
     `- Date: ${new Date().toISOString()}`,
     `- Node: ${nodeVersion}`,
@@ -290,14 +261,13 @@ const main = async (): Promise<void> => {
     `### TypeScript Engine (${tsTactical.passed}/${tsTactical.total})`,
     ...tsTactical.details.map(d => `- ${d}`),
     '',
-    `### stockfish.wasm (${sfTactical.passed}/${sfTactical.total})`,
+    `### Stockfish (${sfTactical.passed}/${sfTactical.total})`,
     ...sfTactical.details.map(d => `- ${d}`),
     '',
     '## Notes',
     '',
     '- For TS engine, opening book and move randomness were disabled for deterministic benchmarking.',
-    '- stockfish.wasm benchmarking under Node uses a local fetch patch for absolute/file URLs so package assets can be loaded from `node_modules`.',
-    '- stockfish.wasm outputs UCI moves; TS engine outputs SAN. Tactical validation normalizes both forms by applying moves on `chess.js`.',
+    '- Stockfish outputs UCI moves; TS engine outputs SAN. Tactical validation normalizes both forms by applying moves on `chess.js`.',
     '',
   ].join('\n');
 

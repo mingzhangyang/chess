@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Chess } from 'chess.js';
-import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
-
-type LineListener = (line: string) => void;
+import { StockfishWasmAdapter, type StockfishEngineStarter } from '../../src/workers/stockfishWasmAdapter';
 
 class FakeStockfishEngine {
   public readonly commands: string[] = [];
@@ -16,22 +14,16 @@ class FakeStockfishEngine {
 
   public throwOnCommand: string | null = null;
 
-  private listeners: LineListener[] = [];
+  /** Reports a crash of the engine's worker. */
+  public fail: (error: Error) => void = () => {};
 
-  public removeMessageListener: ((listener: LineListener) => void) | undefined;
+  private onLine: (line: string) => void = () => {};
 
-  constructor(supportsListenerRemoval = true) {
-    if (supportsListenerRemoval) {
-      this.removeMessageListener = (listener: LineListener): void => {
-        const idx = this.listeners.indexOf(listener);
-        if (idx >= 0) this.listeners.splice(idx, 1);
-      };
-    }
-  }
-
-  addMessageListener(listener: LineListener): void {
-    this.listeners.push(listener);
-  }
+  readonly start: StockfishEngineStarter = async (onLine, onError) => {
+    this.onLine = onLine;
+    this.fail = onError;
+    return this;
+  };
 
   postMessage(command: string): void {
     if (command === this.throwOnCommand) {
@@ -56,18 +48,14 @@ class FakeStockfishEngine {
   }
 
   private emitAsync(line: string, delayMs = 0): void {
-    setTimeout(() => {
-      for (let i = 0; i < this.listeners.length; i += 1) {
-        this.listeners[i](line);
-      }
-    }, delayMs);
+    setTimeout(() => this.onLine(line), delayMs);
   }
 }
 
 test('bootstraps UCI and applies base options on init', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
     resolveThreads: () => 2,
     resolveHashMb: () => 48,
@@ -85,39 +73,52 @@ test('bootstraps UCI and applies base options on init', async () => {
   adapter.dispose();
 });
 
-test('tells pthread workers where the classic Stockfish script lives', async () => {
-  // Stockfish's pthread workers importScripts(Module.mainScriptUrlOrBlob ||
-  // _scriptDir). Bundled into the ES-module AI worker, _scriptDir is
-  // undefined, so every pthread crashed before the engine could start.
-  const engine = new FakeStockfishEngine();
-  let moduleOptions: Record<string, unknown> | undefined;
+test('a crashed engine fails the request at once and the next one starts a new engine', async () => {
+  // Without shared memory the worker only reports an error. Waiting for the
+  // timeout would keep the player waiting.
+  const broken = new FakeStockfishEngine();
+  broken.postMessage = () => { setTimeout(() => broken.fail(new Error('no shared memory')), 0); };
+  const working = new FakeStockfishEngine();
+  const engines = [broken, working];
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async (options) => {
-      moduleOptions = options;
-      return engine;
+    createEngine: (onLine, onError) => engines.shift()!.start(onLine, onError),
+    initTimeoutMs: 60_000,
+    loadTimeoutMs: 60_000,
+  });
+
+  await assert.rejects(adapter.init(), /no shared memory/);
+  assert.equal(broken.terminateCalls, 1);
+  assert.equal(await adapter.computeBestMove({ fen: 'start', difficulty: 'expert' }), 'e4');
+
+  broken.fail(new Error('late error of the old engine'));
+  assert.equal(working.terminateCalls, 0);
+  adapter.dispose();
+});
+
+test('downloading and compiling the engine get more time than its other answers', async () => {
+  const engine = new FakeStockfishEngine();
+  const answer = engine.postMessage.bind(engine);
+  engine.postMessage = (command) => { setTimeout(() => answer(command), command === 'uci' ? 60 : 0); };
+  const adapter = new StockfishWasmAdapter({
+    createEngine: async (onLine, onError) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return engine.start(onLine, onError);
     },
-    initTimeoutMs: 1000,
+    initTimeoutMs: 30,
+    loadTimeoutMs: 500,
   });
 
   await adapter.init();
-
-  const mainScript = moduleOptions?.mainScriptUrlOrBlob;
-  assert.equal(typeof mainScript, 'string');
-  assert.match(mainScript as string, /stockfish\.js$/);
-  const locateFile = moduleOptions?.locateFile as ((path: string) => string) | undefined;
-  assert.ok(locateFile, 'expected a locateFile hook');
-  assert.match(locateFile('stockfish.worker.js'), /stockfish\.worker\.js$/);
-  assert.doesNotMatch(locateFile('stockfish.worker.js'), /^data:/);
+  assert.equal(engine.terminateCalls, 0);
   adapter.dispose();
 });
 
 test('Expert keeps skill 15', async () => {
-  // This Stockfish build only accepts UCI_Elo in 1350..2850 and ignores
-  // out-of-range values. Mapping skill 20 to UCI_Elo 3200 under
-  // UCI_LimitStrength therefore left the engine at its 1350 floor.
+  // Stockfish ignores a UCI_Elo outside its range. Mapping skill 20 to
+  // UCI_Elo 3200 under UCI_LimitStrength once left it at its weakest.
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
 
@@ -133,7 +134,7 @@ test('Expert keeps skill 15', async () => {
 test('wcd mode plays at full strength and thinks longer by default', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
 
@@ -148,7 +149,7 @@ test('wcd mode plays at full strength and thinks longer by default', async () =>
 test('WCD and Expert ignore time overrides', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
   await adapter.computeBestMove({ fen: 'start', difficulty: 'wcd', timeLimitMs: 90_000 });
@@ -161,7 +162,7 @@ test('WCD and Expert ignore time overrides', async () => {
 test('keeps the engine hash between moves instead of resetting every search', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
 
@@ -181,7 +182,7 @@ test('keeps the engine hash between moves instead of resetting every search', as
 test('computes best move with difficulty mapping and movetime', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
 
@@ -201,7 +202,7 @@ test('computes best move with difficulty mapping and movetime', async () => {
 test('respects explicit stockfish skill override', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 200,
   });
 
@@ -231,7 +232,7 @@ test('throws timeout when engine does not return bestmove', async () => {
   };
 
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
     searchTimeoutBufferMs: 20,
   });
@@ -252,11 +253,11 @@ test('recreates Stockfish after a search timeout before the next request', async
   const slowEngine = new FakeStockfishEngine();
   slowEngine.bestMoveDelayMs = 350;
   const recoveredEngine = new FakeStockfishEngine();
-  let factoryCalls = 0;
+  let starts = 0;
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => {
-      factoryCalls += 1;
-      return factoryCalls === 1 ? slowEngine : recoveredEngine;
+    createEngine: (onLine, onError) => {
+      starts += 1;
+      return (starts === 1 ? slowEngine : recoveredEngine).start(onLine, onError);
     },
     initTimeoutMs: 100,
     searchTimeoutBufferMs: 0,
@@ -276,22 +277,22 @@ test('recreates Stockfish after a search timeout before the next request', async
     difficulty: 'custom',
     timeLimitMs: 200,
   }), 'e4');
-  assert.equal(factoryCalls, 2);
+  assert.equal(starts, 2);
   assert.equal(slowEngine.terminateCalls, 1);
   adapter.dispose();
 });
 
-test('ignores stale output from a disposed engine without listener removal', async () => {
-  const staleEngine = new FakeStockfishEngine(false);
+test('ignores stale output from a disposed engine', async () => {
+  const staleEngine = new FakeStockfishEngine();
   staleEngine.bestMoveDelayMs = 70;
   staleEngine.bestMoveUci = 'a2a3';
-  const currentEngine = new FakeStockfishEngine(false);
+  const currentEngine = new FakeStockfishEngine();
   currentEngine.bestMoveDelayMs = 30;
-  let factoryCalls = 0;
+  let starts = 0;
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => {
-      factoryCalls += 1;
-      return factoryCalls === 1 ? staleEngine : currentEngine;
+    createEngine: (onLine, onError) => {
+      starts += 1;
+      return (starts === 1 ? staleEngine : currentEngine).start(onLine, onError);
     },
     initTimeoutMs: 100,
     searchTimeoutBufferMs: 0,
@@ -311,7 +312,7 @@ test('ignores stale output from a disposed engine without listener removal', asy
 test('rejects invalid or control-character FEN before sending UCI commands', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
   });
 
@@ -330,7 +331,7 @@ test('rejects invalid or control-character FEN before sending UCI commands', asy
 test('validates Stockfish history against the requested FEN', async () => {
   const engine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
   });
   const afterE4 = new Chess();
@@ -352,7 +353,7 @@ test('sends validated history to Stockfish so repetition context is preserved', 
   const engine = new FakeStockfishEngine();
   engine.bestMoveUci = 'e7e5';
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
   });
   const afterE4 = new Chess();
@@ -371,7 +372,7 @@ test('replays a bounded history segment from its supplied FEN', async () => {
   const engine = new FakeStockfishEngine();
   engine.bestMoveUci = 'd7d6';
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
   });
   const base = new Chess();
@@ -395,11 +396,11 @@ test('replays a bounded history segment from its supplied FEN', async () => {
 test('terminates an engine that resolves after initialization timeout', async () => {
   const lateEngine = new FakeStockfishEngine();
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => {
+    createEngine: async (onLine, onError) => {
       await new Promise((resolve) => setTimeout(resolve, 40));
-      return lateEngine;
+      return lateEngine.start(onLine, onError);
     },
-    initTimeoutMs: 10,
+    loadTimeoutMs: 10,
   });
 
   await assert.rejects(
@@ -415,7 +416,7 @@ test('disposes Stockfish when a direct UCI command fails', async () => {
   const engine = new FakeStockfishEngine();
   engine.throwOnCommand = 'position startpos';
   const adapter = new StockfishWasmAdapter({
-    createFactory: async () => async () => engine,
+    createEngine: engine.start,
     initTimeoutMs: 100,
   });
 

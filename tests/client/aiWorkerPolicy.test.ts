@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AI_WORKER_RESPONSE_GRACE_MS,
   STOCKFISH_INIT_TIMEOUT_MS,
+  STOCKFISH_LOAD_TIMEOUT_MS,
   STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS,
   STOCKFISH_WORKER_RESPONSE_GRACE_MS,
   TS_DEPTH_COMPLETION_FACTOR,
@@ -48,9 +49,10 @@ test('WCD uses a longer default Stockfish think time than expert', () => {
   assert.equal(resolveAiSearchTimeMs('ts', 'wcd'), 15_000, 'TS fallback gets the same budget');
 });
 
-test('Stockfish cold-start watchdog preserves all six readiness waits, search buffer and TS fallback', () => {
+test('Stockfish cold-start watchdog covers the download, the start, both readiness waits, the search buffer and the TS fallback', () => {
   const coldStartAndFallbackMs =
-    6 * STOCKFISH_INIT_TIMEOUT_MS
+    2 * STOCKFISH_LOAD_TIMEOUT_MS
+    + 2 * STOCKFISH_INIT_TIMEOUT_MS
     + STOCKFISH_SEARCH_TIMEOUT_BUFFER_MS
     + TS_MIN_DEPTH_GRACE_MS;
   assert.ok(STOCKFISH_WORKER_RESPONSE_GRACE_MS > coldStartAndFallbackMs);

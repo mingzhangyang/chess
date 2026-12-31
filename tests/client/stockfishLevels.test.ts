@@ -17,7 +17,7 @@ import {
   resolveStockfishSkill,
 } from '../../src/utils/aiWorkerPolicy';
 import { EMERGENCY_TS_FALLBACK_TIME_MS, isAiComputeRequest, resolveAiFallbackTimeLimit } from '../../src/workers/aiWorkerRuntime';
-import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
+import { StockfishWasmAdapter, type StockfishEngineStarter } from '../../src/workers/stockfishWasmAdapter';
 import { pickMoveFromTopBand, resolveSearchTimeLimit, DEFAULT_AI_TUNING } from '../../src/utils/chessAI';
 import { persistSinglePlayerGame, readSavedSinglePlayerGame } from '../../src/utils/singlePlayerSavedGame';
 import { Chess } from 'chess.js';
@@ -70,8 +70,7 @@ test('the worker accepts Grand Master requests and falls back within its budget'
 class FakeEngine {
   readonly commands: string[] = [];
   private listener: ((line: string) => void) | null = null;
-  addMessageListener(listener: (line: string) => void): void { this.listener = listener; }
-  removeMessageListener(): void { this.listener = null; }
+  readonly start: StockfishEngineStarter = async (onLine) => { this.listener = onLine; return this; };
   postMessage(command: string): void {
     this.commands.push(command);
     if (command === 'uci') this.listener?.('uciok');
@@ -83,7 +82,7 @@ class FakeEngine {
 
 test('the Stockfish adapter plays Grand Master at skill 18 for 8 seconds despite overrides', async () => {
   const engine = new FakeEngine();
-  const adapter = new StockfishWasmAdapter({ createFactory: async () => async () => engine as never, initTimeoutMs: 200 });
+  const adapter = new StockfishWasmAdapter({ createEngine: engine.start, initTimeoutMs: 200 });
   await adapter.computeBestMove({ fen: 'start', difficulty: 'grandmaster', stockfishSkillLevel: 3 });
   assert.ok(engine.commands.includes('setoption name Skill Level value 18'), 'the skill override is ignored');
   assert.ok(!engine.commands.includes('setoption name Skill Level value 3'));

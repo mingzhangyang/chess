@@ -6,12 +6,14 @@
  *
  * An opponent is `<Stockfish Elo>:<easy move share>`, or
  * `ts:<ms>:<easy move share>` for the app's own search, as a yardstick that
- * shares no code with Stockfish. Colors alternate, and
- * each opening is played twice. Prints a's score and the rating difference.
+ * shares no code with Stockfish, or `skill:<level>:<ms>` for Stockfish at a
+ * skill level on one thread (20 is full strength). With --b-engine <script>
+ * and --b-nodes <count>, b plays another UCI engine for Node, such as the
+ * previous Stockfish with the search it had in the app. Colors alternate, and
+ * each opening is played twice.
+ * Prints a's score and the rating difference.
  */
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Chess } from 'chess.js';
 import type { RatedOpponent } from '../../src/utils/ratedOpponents';
@@ -19,6 +21,7 @@ import { describeGameResult } from '../../src/utils/gameResult';
 import { computeRatedMove } from '../../src/workers/aiWorkerRuntime';
 import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { startStockfishProcess } from './stockfish-node';
 
 const arg = (name: string, fallback?: string): string => {
   const index = process.argv.indexOf(`--${name}`);
@@ -26,7 +29,11 @@ const arg = (name: string, fallback?: string): string => {
   if (value === undefined) throw new Error(`--${name} is required`);
   return value;
 };
-const parseOpponent = (text: string): RatedOpponent | { tsMs: number; easyMoveShare: number } => {
+const parseOpponent = (text: string): RatedOpponent | { tsMs: number; easyMoveShare: number } | { skill: number; ms: number } => {
+  if (text.startsWith('skill:')) {
+    const [, skill, ms] = text.split(':').map(Number);
+    return { skill, ms };
+  }
   if (text.startsWith('ts:')) {
     const [, ms, easyMoveShare] = text.split(':').map(Number);
     return { tsMs: ms, easyMoveShare: easyMoveShare || 0 };
@@ -46,29 +53,19 @@ const OPENINGS = [
 ];
 const MAX_PLIES = 400;
 
-const patchFetch = (): void => {
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!path.isAbsolute(url) && !url.startsWith('file://')) return nativeFetch(input, init);
-    const body = await fs.readFile(path.isAbsolute(url) ? url : new URL(url));
-    return new Response(body, { headers: { 'content-type': 'application/wasm' } });
-  };
-};
-
-const createSide = () => {
+const createSide = (engine?: string, nodes?: number) => {
   const ts = new TsEngineAdapter();
   const stockfish = new StockfishWasmAdapter({
     resolveThreads: () => 1,
     resolveHashMb: () => 16,
     initTimeoutMs: 20_000,
+    createEngine: startStockfishProcess(engine, nodes),
   });
   return { adapter: (backend: string) => (backend === 'ts' ? ts : stockfish), dispose: () => stockfish.dispose() };
 };
 
 const playShard = async (): Promise<void> => {
-  patchFetch();
-  const sides = { a: createSide(), b: createSide() };
+  const sides = { a: createSide(), b: createSide(arg('b-engine', '') || undefined, Number(arg('b-nodes', '0'))) };
   for (let index = shard; index < games; index += jobs) {
     const aIsWhite = index % 2 === 0;
     const game = new Chess();
@@ -94,7 +91,9 @@ const playShard = async (): Promise<void> => {
       const opponent = aMoves ? a : b;
       const { adapter } = sides[aMoves ? 'a' : 'b'];
       const input = { fen: game.fen(), history, historyStartFen, historyTruncated: false, difficulty: 'rated' };
-      const move = await ('tsMs' in opponent
+      const move = await ('skill' in opponent
+        ? adapter('stockfish-wasm').computeBestMove({ ...input, difficulty: 'custom', stockfishSkillLevel: opponent.skill, timeLimitMs: opponent.ms })
+        : 'tsMs' in opponent
         ? adapter('ts').computeBestMove({ ...input, difficulty: Math.random() < opponent.easyMoveShare ? 'easy' : 'hard', timeLimitMs: opponent.tsMs, tsSearchKernel: 'independent' })
         : computeRatedMove(opponent, input, adapter));
       if (!move) throw new Error(`no move in ${game.fen()}`);

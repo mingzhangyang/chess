@@ -75,12 +75,12 @@ test('adds browser security and cache headers to html responses', async () => {
 test('worker and wasm assets carry COEP so they load in a cross-origin isolated page', async () => {
   // In a COEP: require-corp document the browser refuses to start a dedicated
   // worker whose script response lacks COEP. That covers the AI worker and
-  // Stockfish's pthread workers, so single-player AI would not start at all.
+  // Stockfish's workers, so single-player AI would not start at all.
   const { env } = createEnv();
   const assets: Array<[string, string]> = [
     ['/assets/chessAiWorker-abc123def.js', 'text/javascript'],
-    ['/assets/stockfish.worker-abc123def.js', 'text/javascript'],
-    ['/assets/stockfish-abc123def.wasm', 'application/wasm'],
+    ['/assets/stockfish-19-lite-abc123def.js', 'text/javascript'],
+    ['/assets/stockfish-19-lite-abc123def.wasm', 'application/wasm'],
   ];
 
   for (const [pathname, contentType] of assets) {

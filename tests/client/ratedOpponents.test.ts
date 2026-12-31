@@ -43,14 +43,15 @@ test('rated opponents climb in steps small enough to match any player', () => {
     if (index === 0) return;
     const step = opponent.rating - RATED_OPPONENTS[index - 1].rating;
     assert.equal(step, 150, `step before ${opponent.rating}`);
-    // More easy moves always mean a weaker opponent.
-    assert.ok(opponent.easyMoveShare <= RATED_OPPONENTS[index - 1].easyMoveShare);
+    // Every step has a stronger Stockfish, or the same one with fewer easy moves.
+    const previous = RATED_OPPONENTS[index - 1];
+    assert.ok(opponent.stockfishElo > previous.stockfishElo
+      || (opponent.stockfishElo === previous.stockfishElo && opponent.easyMoveShare < previous.easyMoveShare), String(opponent.rating));
   });
-  for (const { rating, stockfishElo, easyMoveShare } of RATED_OPPONENTS) {
+  for (const { stockfishElo, easyMoveShare } of RATED_OPPONENTS) {
+    // Stockfish ignores a value outside its range and would keep the last one.
     assert.ok(stockfishElo >= STOCKFISH_MIN_ELO && stockfishElo <= STOCKFISH_MAX_ELO);
-    // Only opponents below the engine's own floor are weakened further.
-    assert.equal(easyMoveShare > 0, rating < STOCKFISH_MIN_ELO, String(rating));
-    if (easyMoveShare === 0) assert.equal(stockfishElo, rating);
+    assert.ok(easyMoveShare >= 0 && easyMoveShare < 1);
   }
   assert.equal(getRatedOpponent(1351), undefined);
 });
@@ -63,12 +64,13 @@ test('the worker accepts only known ratings, and only for rated games', () => {
   assert.equal(isAiComputeRequest({ ...request(strongest.rating), difficulty: 'expert' }), false);
 });
 
-test('a rated opponent plays Stockfish at its Elo', async () => {
+test('a rated opponent plays Stockfish at its measured setting', async () => {
   const { calls, deps } = recorder(0);
   const response = await handleAiComputeRequest(request(strongest.rating), deps);
   assert.equal(response?.bestMove, 'e4');
   assert.deepEqual(calls.map(({ backend }) => backend), ['stockfish-wasm']);
-  assert.equal(calls[0].input.stockfishElo, strongest.rating);
+  assert.equal(calls[0].input.stockfishElo, strongest.stockfishElo);
+  assert.notEqual(strongest.stockfishElo, strongest.rating, 'the setting is not the rating');
 });
 
 test('weaker opponents mix in moves of the easy level at their calibrated share', async () => {
@@ -95,15 +97,14 @@ test('a rated game reports an engine failure instead of switching to another eng
 
 test('the adapter plays an Elo with a fixed amount of search on one thread and restores the skill level afterwards', async () => {
   const commands: string[] = [];
-  const listeners: Array<(line: string) => void> = [];
   const adapter = new StockfishWasmAdapter({
     resolveThreads: () => 4,
-    createFactory: async () => async () => ({
-      addMessageListener: (listener) => { listeners.push(listener); },
+    createEngine: async (onLine) => ({
+      terminate: () => {},
       postMessage: (command) => {
         commands.push(command);
         const answer = command === 'uci' ? 'uciok' : command === 'isready' ? 'readyok' : command.startsWith('go ') ? 'bestmove e2e4' : '';
-        if (answer) setTimeout(() => listeners.forEach((listener) => listener(answer)), 0);
+        if (answer) setTimeout(() => onLine(answer), 0);
       },
     }),
   });

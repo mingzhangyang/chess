@@ -14,6 +14,6 @@ test('every shipped package is listed with its license text', () => {
 
 test('the GPL engine comes with its license and exact source', () => {
   const notices = buildThirdPartyNotices(process.cwd());
-  assert.match(notices, /stockfish\.wasm 0\.10\.0\nLicense: GPL-3\.0\nSource: https:\/\/github\.com\/niklasf\/stockfish\.wasm\/tree\/[0-9a-f]{40}/);
+  assert.match(notices, /^stockfish 19\.0\.2\nLicense: GPL-3\.0\nSource: https:\/\/github\.com\/nmrugg\/stockfish\.js\/tree\/[0-9a-f]{40}$/m);
   assert.match(notices, /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
 });

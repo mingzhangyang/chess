@@ -2,9 +2,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-/** The commit npm records for the published version. The GPL asks for the exact source. */
+/** The commit of the published version. The GPL asks for the exact source. */
 const SOURCE_COMMITS: Record<string, string> = {
-  'stockfish.wasm@0.10.0': 'a3675c0c24e031581d6e7b43bf38aeb01cf4a112',
+  // The tag v19.0.2 of the repository.
+  'stockfish@19.0.2': '6ab3d63f7fe06d609b113f1caff2eac039542843',
 };
 
 interface PackageManifest {
