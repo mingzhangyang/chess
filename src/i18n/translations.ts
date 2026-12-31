@@ -192,7 +192,7 @@ const en = {
     noTimeLimit: 'No time limit',
     timeControlHelp: 'Minutes per player + seconds added per move. Clocks start once both sides have moved.',
     findOpponent: 'Find an opponent',
-    startHelp: 'Create a room to invite a friend or your own AI agent, or get paired with someone waiting for the same time control.',
+    startHelp: 'Create a room to invite a friend, or your own AI agent with “No time limit”. Or get paired with someone waiting for the same time control.',
   },
   search: {
     connecting: 'Connecting…',
@@ -605,7 +605,7 @@ const zh = {
     noTimeLimit: '不限时',
     timeControlHelp: '每方分钟数 + 每步加秒。双方各走一步后开始计时。',
     findOpponent: '随机匹配',
-    startHelp: '创建房间可以邀请好友或你自己的 AI agent；随机匹配会找一位正在等待相同用时的玩家。',
+    startHelp: '创建房间可以邀请好友；选“不限时”还能邀请你自己的 AI agent。随机匹配会找一位正在等待相同用时的玩家。',
   },
   search: {
     connecting: '正在连接…',
@@ -1019,7 +1019,7 @@ const fr = {
     noTimeLimit: 'Sans limite de temps',
     timeControlHelp: 'Minutes par joueur + secondes ajoutées par coup. Les pendules démarrent après le premier coup de chacun.',
     findOpponent: 'Trouver un adversaire',
-    startHelp: 'Créez un salon pour inviter un ami ou votre propre agent IA, ou jouez contre une personne qui attend la même cadence.',
+    startHelp: 'Créez un salon pour inviter un ami, ou votre propre agent IA avec « Sans limite de temps ». Ou jouez contre une personne qui attend la même cadence.',
   },
   search: {
     connecting: 'Connexion…',
@@ -1433,7 +1433,7 @@ const es = {
     noTimeLimit: 'Sin límite de tiempo',
     timeControlHelp: 'Minutos por jugador + segundos por jugada. Los relojes empiezan cuando ambos han movido.',
     findOpponent: 'Buscar rival',
-    startHelp: 'Crea una sala para invitar a un amigo o a tu propio agente de IA, o juega con alguien que espera el mismo ritmo de juego.',
+    startHelp: 'Crea una sala para invitar a un amigo, o a tu propio agente de IA con «Sin límite de tiempo». O juega con alguien que espera el mismo ritmo de juego.',
   },
   search: {
     connecting: 'Conectando…',
@@ -1847,7 +1847,7 @@ const ja = {
     noTimeLimit: '制限なし',
     timeControlHelp: '1人あたりの分数 + 1手ごとの加算秒数。両者が1手ずつ指すと計時が始まります。',
     findOpponent: '対戦相手を探す',
-    startHelp: 'ルームを作成して友達や自分のAIエージェントを招待するか、同じ持ち時間で待っている人と対局できます。',
+    startHelp: 'ルームを作成して友達を招待できます（「制限なし」なら自分のAIエージェントも）。または、同じ持ち時間で待っている人と対局できます。',
   },
   search: {
     connecting: '接続中…',

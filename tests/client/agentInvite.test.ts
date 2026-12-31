@@ -84,6 +84,8 @@ test('a reserved seat can be given back even when the code is not at hand', () =
 test('the lobby mentions agents, and the privacy policy says what they receive, in every language', () => {
   for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
     assert.match(translate(language, 'lobby.startHelp'), /AI|IA/, language);
+    // Agents play only without a clock, so the text names the option to choose.
+    assert.ok(translate(language, 'lobby.startHelp').includes(translate(language, 'lobby.noTimeLimit')), language);
     const page = readFileSync(path.resolve('public', language === 'en' ? '' : language, 'privacy/index.html'), 'utf8');
     assert.match(page, /<li>[^<]*(agent|エージェント)[^<]*<\/li>/i, language);
   }
