@@ -68,3 +68,56 @@ test('the side to move is marked until its clock takes over', () => {
   // A position from earlier in the game is not one to move in.
   assert.equal(render({ you: 'w', reviewLabel: 'Reviewing move 1' }).match(pill)?.[1], 'To move');
 });
+
+function renderStage(props: Partial<React.ComponentProps<typeof BoardStage>>) {
+  return renderToStaticMarkup(
+    React.createElement(I18nProvider, {
+      children: React.createElement(BoardStage, {
+        fen: new Chess().fen(), bottom: 'w', names: { w: 'Ada', b: 'Lin' }, captures: { w: [], b: [] },
+        inCheck: false, finished: false, children: null, ...props,
+      }),
+    }),
+  );
+}
+
+function rowAttributes(html: string, color: 'w' | 'b') {
+  return html.match(new RegExp(`<div data-player="${color}"[^>]*>`))?.[0] ?? '';
+}
+
+test('the whole row of the side to move stands out, even once the clocks run', () => {
+  for (const clockRunning of [false, true]) {
+    const html = renderStage({ you: 'w', clockRunning, clocks: { w: '5:00', b: '5:00' } });
+    assert.match(rowAttributes(html, 'w'), /data-active="true"/);
+    assert.match(rowAttributes(html, 'b'), /data-waiting="true"/);
+    assert.doesNotMatch(rowAttributes(html, 'b'), /data-active/);
+  }
+  const finished = renderStage({ you: 'w', finished: true });
+  assert.doesNotMatch(finished, /data-active|data-waiting/);
+});
+
+test('the board frame lights up on your turn and turns red in check', () => {
+  const stage = (html: string) => html.match(/<div class="board-stage[^>]*>/)?.[0] ?? '';
+  assert.match(stage(renderStage({ you: 'w' })), /data-turn="you"/);
+  assert.doesNotMatch(stage(renderStage({ you: 'b' })), /data-turn/);
+  assert.doesNotMatch(stage(renderStage({})), /data-turn/);
+  assert.doesNotMatch(stage(renderStage({ you: 'w', finished: true })), /data-turn/);
+  assert.doesNotMatch(stage(renderStage({ you: 'w', reviewLabel: 'Reviewing move 1' })), /data-turn/);
+  assert.match(stage(renderStage({ you: 'w', inCheck: true })), /data-check="true"/);
+});
+
+test('a finished game keeps its result on the board and marks the winner', () => {
+  const result = {
+    winner: 'b' as const, outcome: 'loss' as const, text: 'You lost · Checkmate',
+    actions: React.createElement('button', { type: 'button' }, 'View result'),
+  };
+  const html = renderStage({ you: 'w', finished: true, result });
+  assert.match(html, /class="board-result"[^>]*data-outcome="loss"[^>]*>.*You lost · Checkmate.*View result/);
+  assert.match(html, /data-player="b"[^]*?Winner[^]*?data-player="w"/);
+  assert.doesNotMatch(html.slice(html.indexOf('data-player="w"')), /Winner/);
+  // Reviewing earlier moves hides the result until the review ends.
+  assert.doesNotMatch(renderStage({ you: 'w', finished: false, result }), /board-result/);
+
+  const draw = renderStage({ you: 'w', finished: true, result: { winner: null, outcome: 'draw', text: 'Draw · Stalemate' } });
+  assert.equal(draw.match(/½/g)?.length, 2);
+  assert.doesNotMatch(draw, /Winner/);
+});

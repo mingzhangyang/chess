@@ -30,9 +30,10 @@ import type { AiTuning, AiStyle } from '../utils/chessAI';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { useI18n } from '../i18n/I18nContext';
 import { GameResultModal } from './GameResultModal';
+import { BoardResultActions } from './BoardResultActions';
 import { PromotionDialog } from './PromotionDialog';
 import { isPawnPromotionMove, type PromotionPiece } from '../utils/chessPromotion';
-import { describeGameEnd, describeGameResult, formatGameResult, isGameOver } from '../utils/gameResult';
+import { describeGameEnd, describeGameResult, formatGameResult, formatResultLine, isGameOver } from '../utils/gameResult';
 import {
   getBrowserStorage,
   persistSinglePlayerGame,
@@ -524,20 +525,16 @@ export default function SinglePlayerRoom({
   useScreenWakeLock(!isGameFinished);
   const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
 
+  const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
+  const resultLine = useMemo(() => formatResultLine(gameResult, t), [gameResult, t]);
   const gameStatus = useMemo(() => {
     if (review.label) return review.label;
     if (aiComputeError) return t('single.computerUnavailable');
-    if (resigned) return t('single.gameOver');
-    if (game.isCheckmate()) {
-      const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
-      return t('single.checkmate', { winner });
-    }
-    if (game.isStalemate()) return t('single.stalemate');
-    if (gameResult?.outcome === 'draw') return t('single.draw');
+    // A finished game says who won and why, including after a resignation.
+    if (gameResult) return resultLine;
     if (game.isCheck()) return t('single.check');
-    if (gameResult) return t('single.gameOver');
     return game.turn() === playerColor ? t('single.yourTurn') : t('single.opponentThinking', { name: opponentName });
-  }, [aiComputeError, game, gameResult, opponentName, playerColor, resigned, review.label, t]);
+  }, [aiComputeError, game, gameResult, resultLine, opponentName, playerColor, review.label, t]);
   const premove = usePremove({
     game,
     color: playerColor,
@@ -551,8 +548,6 @@ export default function SinglePlayerRoom({
     onSquareClick,
     onDrop,
   });
-
-  const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
 
   const feedback = useBoardFeedback(
     !review.active && premove.canDrag ? playerColor : null,
@@ -900,7 +895,8 @@ export default function SinglePlayerRoom({
       </div>
 
       <MobileTurnStatus
-        announceOnly={!isGameFinished}
+        // The board shows whose turn it is and, at the end, the result.
+        announceOnly
         status={gameStatus}
         color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
@@ -935,6 +931,18 @@ export default function SinglePlayerRoom({
           captures={review.frame?.captures ?? captures}
           inCheck={statusAlert}
           finished={isGameFinished && !review.active}
+          result={gameResult ? {
+            winner: gameResult.winner,
+            outcome: gameResult.outcome,
+            text: resultLine,
+            actions: (
+              <BoardResultActions
+                onShowResult={() => setIsResultModalOpen(true)}
+                // A rated game already shows its next game beside the board.
+                onRestart={rated ? undefined : resetGame}
+              />
+            ),
+          } : undefined}
           thinking={showAiThinking}
         >
           <AccessibleChessboard options={boardOptions} />

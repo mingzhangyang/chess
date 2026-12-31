@@ -144,3 +144,12 @@ export function formatGameResult(result: GameResult | null, t: Translate): { tit
       };
   }
 }
+
+/** One line for a finished game, such as "You won · Checkmate", for status bars and the board. */
+export function formatResultLine(result: GameResult | null, t: Translate): string {
+  if (!result) return '';
+  const { title, subtitle } = formatGameResult(result, t);
+  // The dialog's exclamation reads oddly before the reason.
+  const plain = /[!！]$/.test(title) ? title.replace(/\s*[!！]$/, '').replace(/^¡/, '') : title;
+  return `${plain} · ${subtitle}`;
+}

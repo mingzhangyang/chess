@@ -62,6 +62,12 @@ test('resigning counts as one loss and brings a weaker opponent with the other c
   await expect(page.getByRole('dialog')).toContainText('You lost');
   await expect(page.getByRole('dialog')).toContainText('Games finished: 1 of 6');
   await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click();
+  // The result stays on the board, and the dialog can be opened again from it.
+  const banner = page.locator('.board-result');
+  await expect(banner).toContainText('You lost · Resignation');
+  await banner.getByRole('button', { name: 'View result' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You lost');
+  await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click();
   const position = await occupied(page);
   await page.waitForTimeout(2_000);
   expect(await occupied(page)).toEqual(position);

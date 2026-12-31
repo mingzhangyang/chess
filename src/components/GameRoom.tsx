@@ -30,7 +30,8 @@ import { replayFenHistory, type FenReplayCache } from '../utils/fenHistoryReplay
 import { useGameRoomRealtime } from './game-room/hooks/useGameRoomRealtime';
 import { useGameRoomMoveHandlers } from './game-room/hooks/useGameRoomMoveHandlers';
 import { GameResultModal } from './GameResultModal';
-import { describeGameEnd, describeGameResult, formatGameResult } from '../utils/gameResult';
+import { describeGameEnd, describeGameResult, formatGameResult, formatResultLine } from '../utils/gameResult';
+import { BoardResultActions } from './BoardResultActions';
 import { PromotionDialog } from './PromotionDialog';
 import { RoomActionDialog } from './RoomActionDialog';
 import { useGameRoomLayoutState } from './game-room/hooks/useGameRoomLayoutState';
@@ -414,22 +415,18 @@ export default function GameRoom({
   }, [respondToRoomAction]);
 
   const modalData = useMemo(() => formatGameResult(gameResult, t), [gameResult, t]);
+  const resultLine = useMemo(() => formatResultLine(gameResult, t), [gameResult, t]);
 
   const gameStatus = useMemo(() => {
     if (review.label) return review.label;
-    if (gameEnd) return `${modalData.title} · ${modalData.subtitle}`;
-    if (game.isCheckmate()) {
-      const winner = game.turn() === 'w' ? t('common.black') : t('common.white');
-      return t('game.checkmate', { winner });
-    }
-    if (game.isStalemate()) return t('game.stalemate');
-    if (gameResult) return t('game.draw');
+    // A finished game says who won and why.
+    if (gameResult) return resultLine;
     if (game.isCheck()) return t('game.check');
     return t(
       roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim }),
       { minutes: CLAIM_WAIT_MS / 60_000 },
     );
-  }, [claim, game, gameEnd, gameResult, isGameStarted, modalData, myColor, opponentMissing, opponentSeen, review.label, t]);
+  }, [claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
 
   const displayName = useCallback(
     (user: RoomUser | undefined) => user?.agent ? t('agent.label', { name: user.name }) : user?.name,
@@ -463,7 +460,20 @@ export default function GameRoom({
     } : undefined,
     clockRunning: !!clock?.snapshot.running,
     you: opponentMissing ? null : myColor,
-  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName]);
+    result: gameResult ? {
+      winner: gameResult.winner,
+      outcome: gameResult.outcome,
+      text: resultLine,
+      actions: (
+        <BoardResultActions
+          onShowResult={() => setIsResultModalOpen(true)}
+          onRestart={canRestart ? handleResetGame : undefined}
+          restartLabel={t('game.rematch')}
+        />
+      ),
+    } : undefined,
+  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName,
+    gameResult, resultLine, canRestart, handleResetGame]);
 
   // Only the two players can call each other. Seats are unknown until the room has answered.
   const isSpectator = users.length > 0 && !myColor;
@@ -800,7 +810,8 @@ export default function GameRoom({
       )}
 
       <MobileTurnStatus
-        announceOnly={!!myColor && !isGameFinished && !opponentMissing}
+        // The board shows the result, so the bar stays for spectators and a missing opponent.
+        announceOnly={(!!myColor || isGameFinished) && !opponentMissing}
         status={gameStatus}
         color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}
