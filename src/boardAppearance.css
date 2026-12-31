@@ -1,7 +1,11 @@
 /* Keep the user's chosen hue when toggling the app's light and dark modes. */
 [data-board-theme] {
   --board-legal-bg: rgb(9 20 29 / 48%);
-  --board-capture-bg: rgb(9 20 29 / 66%);
+  --board-capture-color: #ff1f2d;
+  /* A pale edge keeps the red glow visible on dark squares, also to people who
+     see red and green alike. Sizes follow the width of the board. */
+  --board-capture-glow: drop-shadow(0 0 0.2cqw #ffd6d0) drop-shadow(0 0 0.3cqw #ff8f88)
+    drop-shadow(0 0 0.8cqw var(--board-capture-color)) drop-shadow(0 0 1.1cqw var(--board-capture-color));
   --board-coordinate-light: #fffef5;
   --board-coordinate-dark: #26373d;
 }
@@ -38,9 +42,7 @@
   box-shadow: 0 4px 14px rgb(12 22 32 / 12%);
 }
 
-/* A capture marker darkens the corners, where the coordinates are. */
-[data-square]:has(> [style*="--board-capture-bg"]) > span { color: var(--board-coordinate-light) !important; }
-[data-square]:has(> [style*="--board-capture-bg"]) > span > span { z-index: 1; }
+[data-board-cell] [data-piece] { filter: var(--piece-glow, none); }
 
 .board-appearance button {
   display: flex;

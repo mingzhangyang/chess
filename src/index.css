@@ -34,7 +34,6 @@
   --board-selected-bg: rgba(29, 156, 132, 0.30);
   --board-legal-bg: rgba(9, 100, 88, 0.48);
   --board-last-move-bg: rgba(250, 210, 62, 0.5);
-  --board-capture-bg: rgba(6, 78, 70, 0.62);
   --board-check-bg: rgba(233, 67, 71, 0.46);
   --board-invalid-bg: rgba(230, 51, 69, 0.6);
 }
@@ -65,7 +64,6 @@
   --board-selected-bg: rgba(37, 195, 164, 0.34);
   --board-legal-bg: rgba(13, 118, 105, 0.54);
   --board-last-move-bg: rgba(244, 202, 66, 0.5);
-  --board-capture-bg: rgba(4, 60, 54, 0.6);
   --board-check-bg: rgba(248, 86, 94, 0.54);
   --board-invalid-bg: rgba(248, 75, 89, 0.65);
 }

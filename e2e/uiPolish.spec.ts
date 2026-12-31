@@ -93,24 +93,22 @@ test('the row of the side to move stays clear of the board frame', async ({ page
   }
 });
 
-test('marking a capture on the edge keeps its coordinate readable', async ({ page }) => {
+test('selecting a piece lights up only what it can take', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('single-player-saved-game', JSON.stringify({
-    version: 2, difficulty: 'easy', playerColor: 'w', savedAt: Date.now(), moves: ['h3', 'h6'],
-    startFen: 'r3k3/7p/8/8/8/8/7P/R3K3 w - - 0 1',
+    version: 2, difficulty: 'easy', playerColor: 'w', savedAt: Date.now(), moves: ['e4', 'd5'],
   })));
   await page.reload();
   await page.getByRole('button', { name: 'vs Computer' }).click();
   await page.getByRole('button', { name: /Continue saved game/ }).click();
-  const target = page.locator('[data-board-cell="a8"]');
-  const rank = page.locator('[data-square="a8"]').getByText('8', { exact: true });
-  const color = () => rank.evaluate(element => getComputedStyle(element).color);
-  const dark = await color();
-  await page.locator('[data-board-cell="a1"]').click();
-  await expect(target).toHaveCSS('background-image', /radial-gradient/);
-  // The marker darkens the corner under the number, so the number turns light.
-  await expect.poll(color).not.toBe(dark);
-  await expect(rank).toHaveCSS('z-index', '1');
+  const piece = (square: string) => page.locator(`[data-board-cell="${square}"] [data-piece]`);
+  await expect(piece('d5')).toHaveCSS('filter', 'none');
+  await page.locator('[data-board-cell="e4"]').click();
+  await expect(piece('d5')).toHaveCSS('filter', /drop-shadow/);
+  await expect(piece('e4')).toHaveCSS('filter', 'none');
+  await expect(piece('e7')).toHaveCSS('filter', 'none');
+  await page.locator('[data-board-cell="g1"]').click();
+  await expect(piece('d5')).toHaveCSS('filter', 'none');
 });
 
 test.describe('on a phone held sideways', () => {
