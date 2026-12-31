@@ -35,19 +35,39 @@ export function legalSanMoves(fen: string): string[] {
   return new Chess(fen).moves();
 }
 
-/** The move that leads from one position to the next, in SAN, or null if none does. */
+/** The 64 squares from a8 to h1, '.' where empty. */
+function squaresOf(fen: string): string {
+  return fen.split(' ')[0].replace(/\//g, '').replace(/\d/g, (count) => '.'.repeat(Number(count)));
+}
+
+const squareName = (index: number) => `${'abcdefgh'[index % 8]}${8 - Math.floor(index / 8)}`;
+
+/**
+ * The move that leads from one position to the next, in SAN, or null if none does.
+ * Reads the move off the squares that changed: trying every legal move takes
+ * several milliseconds a move, and the whole game is read back on each call.
+ */
 function sanBetween(fen: string, nextFen: string): string | null {
-  const game = new Chess(fen);
-  const target = nextFen.split(' ').slice(0, 4).join(' ');
-  for (const move of game.moves({ verbose: true })) {
-    game.move(move);
-    const reached = game.fen().split(' ').slice(0, 4).join(' ');
-    game.undo();
-    if (reached === target) {
-      return move.san;
-    }
+  const before = squaresOf(fen);
+  const after = squaresOf(nextFen);
+  const isMover = (piece: string) => (fen.split(' ')[1] === 'w' ? /[A-Z]/ : /[a-z]/).test(piece);
+  const changed = [...before].flatMap((piece, index) => (piece === after[index] ? [] : [index]));
+  const left = changed.filter((index) => isMover(before[index]));
+  const reached = changed.filter((index) => isMover(after[index]));
+  // Castling moves two pieces and is written as a move of the king.
+  const from = left.find((index) => /k/i.test(before[index])) ?? left[0];
+  const to = reached.find((index) => /k/i.test(after[index])) ?? reached[0];
+  if (from === undefined || to === undefined) {
+    return null;
   }
-  return null;
+  const game = new Chess(fen);
+  try {
+    const { san } = game.move({ from: squareName(from), to: squareName(to), promotion: after[to].toLowerCase() });
+    const position = (text: string) => text.split(' ').slice(0, 4).join(' ');
+    return position(game.fen()) === position(nextFen) ? san : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The game so far in SAN, e.g. "1. e4 e5 2. Nf3". */

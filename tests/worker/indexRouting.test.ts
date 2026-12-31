@@ -164,10 +164,14 @@ for (const page of ['/zh', '/fr', '/es', '/ja', '/privacy', '/zh/privacy', '/ja/
   });
 }
 
-function createMcpEnv() {
+function createMcpEnv(callsAllowed = Infinity) {
+  const limitKeys: string[] = [];
   const roomCalls: { name: string; url: string; body: unknown }[] = [];
   const env = {
     ALLOWED_ORIGINS: 'https://chess.example',
+    AGENT_CALL_LIMIT: {
+      limit: async ({ key }: { key: string }) => ({ success: limitKeys.push(key) <= callsAllowed }),
+    },
     ROOMS: {
       idFromName: (name: string) => ({ name }),
       get: (id: { name: string }) => ({
@@ -178,7 +182,7 @@ function createMcpEnv() {
       }),
     },
   } as any;
-  return { env, roomCalls };
+  return { env, roomCalls, limitKeys };
 }
 
 function mcpCall(headers: Record<string, string> = {}) {
@@ -219,4 +223,21 @@ test('room sockets never reach the agent path', async () => {
   const response = await app.fetch(new Request('https://example.test/agent', { method: 'POST' }), env, ctx);
   assert.equal(calls.length, 0);
   assert.equal(await response.text(), 'asset-response');
+});
+
+test('/mcp limits the calls to rooms from one address, also within a batch', async () => {
+  const { env, roomCalls, limitKeys } = createMcpEnv(2);
+  const call = (id: number) => ({
+    jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'get_state', arguments: { code: `ROOM12345${id}.${'s'.repeat(32)}` } },
+  });
+  const response = await app.fetch(new Request('https://chess.example/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.7' },
+    body: JSON.stringify([call(1), call(2), call(3), { jsonrpc: '2.0', id: 4, method: 'tools/list' }]),
+  }), env, ctx);
+  const answers = await response.json() as { result: { isError?: boolean; content?: { text: string }[] } }[];
+  assert.deepEqual(answers.map((answer) => !!answer.result.isError), [false, false, true, false]);
+  assert.match(answers[2].result.content![0].text, /Too many calls/);
+  assert.equal(roomCalls.length, 2);
+  assert.deepEqual(limitKeys, ['203.0.113.7', '203.0.113.7', '203.0.113.7']);
 });

@@ -402,3 +402,38 @@ test('the player gets the same code again after a reload', async () => {
   const back = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
   assert.equal((await inviteAgent(room, back)).secret, secret);
 });
+
+test('chat neither wakes a waiting agent nor uses up its calls', async () => {
+  const { room, host, secret } = await seatedAgent();
+  const waiting = agentCall(room, { op: 'wait', secret });
+  let answered = false;
+  void waiting.then(() => { answered = true; });
+  await flushAsyncWork();
+  for (let i = 0; i < 7; i += 1) {
+    const watcher = await joinRoom(room, `Watcher ${i}`);
+    for (let j = 0; j < 10; j += 1) await sendTo(room, watcher, 'chat-message', 'hi');
+  }
+  assert.equal(answered, false);
+  assert.equal((await agentCall(room, { op: 'state', secret })).error, undefined);
+  await humanMove(room, host, 'e4');
+  assert.equal((await waiting).state?.status, 'your_turn');
+});
+
+test('a wrong code leaves no trace in a room nobody uses', async () => {
+  const { room, state } = await createRoom();
+  for (const op of ['state', 'wait', 'join'] as const) {
+    assert.deepEqual(await agentCall(room, { op, secret: 'B'.repeat(32) }), { error: 'invalid-code' });
+  }
+  assert.equal(state.storage.alarmAt, null);
+  assert.equal(state.storage.size, 0);
+});
+
+test('the agent is told how long its opponent has been away', async (t) => {
+  const tick = freezeTime(t);
+  const { room, host, secret } = await seatedAgent();
+  await closeSocket(room, host);
+  tick(7 * 60_000 + 1);
+  assert.deepEqual((await agentCall(room, { op: 'state', secret })).state?.opponent, { name: null, present: false, away_minutes: 7 });
+  await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  assert.deepEqual((await agentCall(room, { op: 'state', secret })).state?.opponent, { name: 'Alice', present: true });
+});

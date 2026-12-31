@@ -14,6 +14,11 @@ name = "CLIENT_ERROR_LIMIT"
 namespace_id = "7301"
 simple = { limit = 20, period = 60 }
 
+[[env.dev.ratelimits]]
+name = "AGENT_CALL_LIMIT"
+namespace_id = "7302"
+simple = { limit = 600, period = 60 }
+
 [env.dev.durable_objects]
 bindings = [
   { name = "ROOMS", class_name = "RoomDurableObject" },
@@ -33,6 +38,13 @@ persist = true
 name = "CLIENT_ERROR_LIMIT"
 namespace_id = "7301"
 simple = { limit = 20, period = 60 }
+
+# Calls from AI agents to rooms, per client address. Generous, because the agents
+# of one provider share addresses. Each room has its own, lower limit.
+[[ratelimits]]
+name = "AGENT_CALL_LIMIT"
+namespace_id = "7302"
+simple = { limit = 600, period = 60 }
 
 [assets]
 directory = "./dist"

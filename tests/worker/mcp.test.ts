@@ -131,3 +131,50 @@ test('a batch is answered in one array', async () => {
   ]);
   assert.deepEqual(body.map((entry: { id: number }) => entry.id), [1, 2]);
 });
+
+test('tools say which of them only look and which cannot be undone', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const tools = body.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint?: boolean } }[];
+  const named = (test: (tool: typeof tools[number]) => boolean) => tools.filter(test).map((tool) => tool.name);
+  assert.deepEqual(named((tool) => tool.annotations.readOnlyHint), ['get_state', 'wait_for_turn']);
+  assert.deepEqual(named((tool) => !tool.annotations.readOnlyHint && tool.annotations.destructiveHint !== false), ['resign']);
+});
+
+test('a room that fails is reported as a tool error the agent can act on', async (t) => {
+  const logged = t.mock.method(console, 'error', () => undefined);
+  const { status, body } = await rpc({
+    jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'make_move', arguments: { code: CODE, move: 'e4' } },
+  }, async () => { throw new Error('Durable Object reset because its code was updated.'); });
+  assert.equal(status, 200);
+  assert.equal(body.id, 7);
+  assert.equal(body.result.isError, true);
+  assert.match(body.result.content[0].text, /get_state/);
+  assert.equal(logged.mock.callCount(), 1);
+  assert.doesNotMatch(String(logged.mock.calls[0].arguments[0]), /ROOM123456|AAAA/, 'the log names no room or code');
+});
+
+test('a body of unknown length is not read past the limit', async () => {
+  let pulled = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulled += 1;
+      if (pulled > 1_000) controller.close();
+      else controller.enqueue(new Uint8Array(4_096).fill(32));
+    },
+  });
+  const request = new Request('https://chess.test/mcp', { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
+  assert.equal((await handleMcpRequest(request, recordingRoom().callRoom)).status, 413);
+  assert.ok(pulled < 10, `${pulled} chunks`);
+});
+
+test('a body sent in pieces is put back together', async () => {
+  const bytes = new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', id: 'é', method: 'ping' }));
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+      controller.close();
+    },
+  });
+  const request = new Request('https://chess.test/mcp', { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
+  assert.deepEqual(await (await handleMcpRequest(request, recordingRoom().callRoom)).json(), { jsonrpc: '2.0', id: 'é', result: {} });
+});

@@ -1088,7 +1088,8 @@ export class RoomDurableObject {
 
   /** A call from an AI agent, passed on by the Worker's MCP server. */
   async handleAgentRequest(request: AgentRoomRequest | null): Promise<AgentRoomResponse> {
-    if (!request || typeof request.secret !== 'string') {
+    if (!request || typeof request.secret !== 'string' || !this.knowsAgentSecret(request.secret)) {
+      // Answered without a command, which would store an alarm in a room that may not exist.
       return { error: 'invalid-code' };
     }
     if (request.op !== 'wait') {
@@ -1097,8 +1098,8 @@ export class RoomDurableObject {
 
     // Wait outside the command queue, so the room goes on while the agent waits.
     const deadline = Date.now() + AGENT_WAIT_MS;
-    for (;;) {
-      const response = await this.runCommand(() => this.handleAgentCommand({ ...request, op: 'state' }));
+    for (let isNewCall = true; ; isNewCall = false) {
+      const response = await this.runCommand(() => this.handleAgentCommand({ ...request, op: 'state' }, isNewCall));
       const remaining = deadline - Date.now();
       if (response.error || response.state?.status !== 'opponent_turn' || remaining <= 0) {
         return response;
@@ -1116,7 +1117,12 @@ export class RoomDurableObject {
     }
   }
 
-  private async handleAgentCommand(request: AgentRoomRequest): Promise<AgentRoomResponse> {
+  private knowsAgentSecret(secret: string): boolean {
+    return this.agent.matches(secret) || (!!this.endedAgentGame && sameSecret(this.endedAgentGame.secret, secret));
+  }
+
+  /** `isNewCall` is false when a waiting call looks again. Only new calls count towards the limit. */
+  private async handleAgentCommand(request: AgentRoomRequest, isNewCall = true): Promise<AgentRoomResponse> {
     const now = Date.now();
     if (!this.agent.matches(request.secret)) {
       const ended = this.endedAgentGame;
@@ -1125,7 +1131,7 @@ export class RoomDurableObject {
       }
       return { ...((request.op === 'move' || request.op === 'resign') && { error: 'game-over' }), state: ended.state };
     }
-    if (!this.agentLimiter.allow(now)) {
+    if (isNewCall && !this.agentLimiter.allow(now)) {
       return { error: 'rate-limited' };
     }
     if (request.op === 'join') {
@@ -1203,6 +1209,7 @@ export class RoomDurableObject {
     const ending = describeEnding(fen, fenHistory, this.roomState.getResult());
     const status = ending ? 'game_over' : sideToMove(fen) === color ? 'your_turn' : 'opponent_turn';
     const opponent = this.sessions.joined().find(([, session]) => session.color && session.color !== color)?.[1];
+    const awayMs = opponent ? null : this.seats.awayMs(color === 'w' ? 'b' : 'w', Date.now());
     return {
       your_color: colorName(color),
       status,
@@ -1210,7 +1217,11 @@ export class RoomDurableObject {
       moves: movesText(fenHistory),
       last_move: lastMoveSan(fenHistory),
       ...(status === 'your_turn' && { legal_moves: legalSanMoves(fen) }),
-      opponent: { name: opponent?.name ?? null, present: !!opponent },
+      opponent: {
+        name: opponent?.name ?? null,
+        present: !!opponent,
+        ...(awayMs !== null && { away_minutes: Math.floor(awayMs / 60_000) }),
+      },
       ...(ending && {
         result: {
           winner: colorName(ending.winner),
@@ -1335,7 +1346,9 @@ export class RoomDurableObject {
   }
 
   private broadcast(message: ServerEnvelope, excludeSessionId?: string): void {
-    this.wakeAgentWaiters();
+    if (message.type === 'chess-move') {
+      this.wakeAgentWaiters();
+    }
     const serializedMessage = JSON.stringify(message);
     for (const [ws, session] of this.sessions.joined()) {
       if ((message.type === 'action-requested' || message.type === 'action-resolved') && session.role !== 'player') {
