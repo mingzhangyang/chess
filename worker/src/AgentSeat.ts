@@ -19,6 +19,8 @@ const SECRET_LENGTH = 32;
 interface AgentSeatState {
   color: PlayerColor;
   secret: string;
+  /** Identifies the player who invited the agent. Never sent to anyone. */
+  inviter: string;
   name: string;
   /** Null until the agent has used the invite. */
   joinedAt: number | null;
@@ -32,7 +34,7 @@ function createSecret(): string {
 }
 
 /** Compares without stopping at the first difference. */
-function sameSecret(a: string, b: string): boolean {
+export function sameSecret(a: string, b: string): boolean {
   if (a.length !== b.length) {
     return false;
   }
@@ -60,11 +62,12 @@ export class AgentSeat {
     if (!isObjectRecord(stored)) {
       return;
     }
-    const { color, secret, name, joinedAt, lastSeenAt } = stored;
+    const { color, secret, inviter, name, joinedAt, lastSeenAt } = stored;
     if ((color === 'w' || color === 'b') && isAgentSecret(secret)
       && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
       && typeof lastSeenAt === 'number') {
-      this.seat = { color, secret, name, joinedAt, lastSeenAt };
+      // Seats stored before `inviter` existed belong to nobody.
+      this.seat = { color, secret, inviter: typeof inviter === 'string' ? inviter : '', name, joinedAt, lastSeenAt };
     }
   }
 
@@ -84,10 +87,15 @@ export class AgentSeat {
     return this.seat?.name ?? DEFAULT_AGENT_NAME;
   }
 
-  /** Reserves `color` for an agent and returns the secret it will use. */
-  reserve(color: PlayerColor, now: number): string {
+  /** Whether this player invited the agent and so may see its secret. */
+  isInvitedBy(inviter: string): boolean {
+    return !!this.seat && this.seat.inviter === inviter;
+  }
+
+  /** Reserves `color` for an agent of `inviter` and returns the secret it will use. */
+  reserve(color: PlayerColor, inviter: string, now: number): string {
     const secret = createSecret();
-    this.seat = { color, secret, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now };
+    this.seat = { color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now };
     return secret;
   }
 
@@ -129,6 +137,12 @@ export class AgentSeat {
   statusEndsAt(now: number): number | null {
     const status = this.status(now);
     return status === 'absent' ? null : this.seat!.lastSeenAt + (status === 'active' ? AGENT_QUIET_MS : AGENT_AWAY_MS);
+  }
+
+  swap(): void {
+    if (this.seat) {
+      this.seat.color = this.seat.color === 'w' ? 'b' : 'w';
+    }
   }
 
   clear(): void {

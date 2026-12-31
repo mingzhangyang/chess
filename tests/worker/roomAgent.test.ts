@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import { AGENT_AWAY_MS, AGENT_QUIET_MS } from '../../worker/src/AgentSeat';
 import type { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 import type { AgentRoomRequest } from '../../worker/src/mcp';
-import { createRoom, findLastMessage, flushAsyncWork, joinRoom, seatOf, sendTo, type TestSession } from './roomHarness';
+import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, seatOf, sendTo, type TestSession } from './roomHarness';
 
 const TOKEN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const TOKEN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -207,9 +207,27 @@ test('the person cannot restart mid-game, and a rematch needs a new code', async
   await agentCall(room, { op: 'resign', secret });
   await sendTo(room, host, 'request-reset');
   assert.ok(findLastMessage(host.client.incoming, 'reset-game'));
-  assert.equal((await agentCall(room, { op: 'state', secret })).error, 'invalid-code');
+  for (const op of ['state', 'wait'] as const) {
+    const ended = await agentCall(room, { op, secret });
+    assert.equal(ended.error, undefined, op);
+    assert.deepEqual(ended.state?.result, { winner: 'white', reason: 'resignation', you: 'lost' }, op);
+  }
+  const late = await agentCall(room, { op: 'move', secret, move: 'e5' });
+  assert.equal(late.error, 'game-over');
+  assert.equal(late.state?.status, 'game_over');
+  assert.deepEqual(await agentCall(room, { op: 'join', secret }), { error: 'invalid-code' });
+
   const next = await inviteAgent(room, host);
   assert.notEqual(next.secret, secret);
+});
+
+test('the ending stays known to an agent after the room was reloaded', async () => {
+  const { room, state, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  await sendTo(room, host, 'resign');
+  await sendTo(room, host, 'request-reset');
+  const { room: reloaded } = await createRoom(state);
+  assert.equal((await agentCall(reloaded, { op: 'wait', secret })).state?.result.you, 'won');
 });
 
 test('the agent survives the room being reloaded from storage', async () => {
@@ -283,4 +301,104 @@ test('a room without an agent gets no extra update when it wakes', async () => {
   const before = host.client.incoming.length;
   await awake.alarm();
   assert.equal(host.client.incoming.length, before);
+});
+
+const roomStateOf = (session: TestSession) => findLastMessage(session.client.incoming, 'room-state')?.payload as {
+  agentAwaited?: boolean; myColor: string | null; fen: string; users: { color: string; agent?: boolean }[];
+};
+
+async function invitedAgent() {
+  const { room, state } = await createRoom();
+  const host = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A, supportsAbandonment: true });
+  return { room, state, host, ...await inviteAgent(room, host) };
+}
+
+test('everyone in the room learns that the seat waits for an agent', async (t) => {
+  const tick = freezeTime(t);
+  const { room, host, secret } = await invitedAgent();
+  assert.equal(roomStateOf(host).agentAwaited, true);
+  const friend = await joinRoom(room, 'Bob', { resumeToken: TOKEN_B });
+  assert.equal(roomStateOf(friend).agentAwaited, true);
+
+  await agentCall(room, { op: 'join', secret });
+  assert.equal(roomStateOf(host).agentAwaited, undefined);
+  tick(AGENT_AWAY_MS);
+  await room.alarm();
+  assert.equal(roomStateOf(host).agentAwaited, true);
+});
+
+test('taking back the invite ends the code and gives the seat to a waiting friend', async () => {
+  const { room, host, secret } = await invitedAgent();
+  const friend = await joinRoom(room, 'Bob', { resumeToken: TOKEN_B });
+  assert.equal(seatOf(friend), 'spectator/null');
+
+  await sendTo(room, friend, 'cancel-agent-invite');
+  assert.equal(seatOf(friend), 'spectator/null', 'a spectator cannot take the invite back');
+
+  await sendTo(room, host, 'cancel-agent-invite');
+  assert.equal(seatOf(friend), 'player/b');
+  assert.equal(roomStateOf(host).agentAwaited, undefined);
+  assert.deepEqual(await agentCall(room, { op: 'join', secret }), { error: 'invalid-code' });
+});
+
+test('an agent that is playing cannot be sent away', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await sendTo(room, host, 'cancel-agent-invite');
+  assert.equal((await agentCall(room, { op: 'state', secret })).error, undefined);
+});
+
+test('the board can be reset while the agent has not come, and the code still works', async () => {
+  const { room, host, secret } = await invitedAgent();
+  await humanMove(room, host, 'e4');
+  await sendTo(room, host, 'request-reset');
+  assert.ok(findLastMessage(host.client.incoming, 'reset-game'));
+  assert.equal(roomStateOf(host).agentAwaited, true);
+  assert.equal((await agentCall(room, { op: 'join', secret })).state?.status, 'opponent_turn');
+});
+
+test('the player can take the other color before the first move', async () => {
+  const { room, state, host, secret } = await invitedAgent();
+  await sendTo(room, host, 'request-swap');
+  assert.equal(seatOf(host), 'player/b');
+  assert.equal((await agentCall(room, { op: 'join', secret })).state?.your_color, 'white');
+
+  // Also with the agent there, which is told by the call it is waiting on.
+  await sendTo(room, host, 'request-swap');
+  assert.equal(seatOf(host), 'player/w');
+  const waiting = agentCall(room, { op: 'wait', secret });
+  await flushAsyncWork();
+  await sendTo(room, host, 'request-swap');
+  const answer = await waiting;
+  assert.equal(answer.state?.your_color, 'white');
+  assert.equal(answer.state?.status, 'your_turn');
+  assert.deepEqual(roomStateOf(host).users.map(({ color, agent }) => [color, !!agent]), [['b', false], ['w', true]]);
+
+  const { room: reloaded } = await createRoom(state);
+  assert.equal((await agentCall(reloaded, { op: 'move', secret, move: 'e4' })).error, undefined);
+  await sendTo(reloaded, host, 'request-swap');
+  assert.equal(seatOf(host), 'player/b', 'not once the game has begun');
+});
+
+test('someone who takes over the seat of the player never sees that player\'s code', async (t) => {
+  const tick = freezeTime(t);
+  const { room, host, secret } = await seatedAgent();
+  const friend = await joinRoom(room, 'Bob', { resumeToken: TOKEN_B });
+  await closeSocket(room, host, 1000);
+  assert.equal(findLastMessage(friend.client.incoming, 'seat-updated') !== undefined, true);
+
+  await sendTo(room, friend, 'create-agent-invite');
+  assert.equal(findLastMessage(friend.client.incoming, 'agent-invite'), undefined);
+  assert.deepEqual(findLastMessage(friend.client.incoming, 'error')?.payload, { code: 'agent-invite-unavailable' });
+
+  // Once the agent is gone, they may bring their own.
+  tick(AGENT_AWAY_MS);
+  assert.notEqual((await inviteAgent(room, friend)).secret, secret);
+  assert.deepEqual(await agentCall(room, { op: 'state', secret }), { error: 'invalid-code' });
+});
+
+test('the player gets the same code again after a reload', async () => {
+  const { room, host, secret } = await invitedAgent();
+  await closeSocket(room, host);
+  const back = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  assert.equal((await inviteAgent(room, back)).secret, secret);
 });

@@ -28,7 +28,7 @@ import { RoomStateStore } from './RoomStateStore';
 import { SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
-import { AGENT_USER_ID, AgentSeat, type AgentStatus } from './AgentSeat';
+import { AGENT_USER_ID, AgentSeat, sameSecret, type AgentStatus } from './AgentSeat';
 import { describeEnding, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
@@ -56,6 +56,7 @@ const PENDING_ACTION_TIMEOUT_MS = 60_000;
 const PENDING_ACTION_STORAGE_KEY = 'pending-room-action';
 const OCCUPANCY_STORAGE_KEY = 'room-occupancy';
 const AGENT_STORAGE_KEY = 'agent-seat';
+const ENDED_AGENT_GAME_STORAGE_KEY = 'ended-agent-game';
 /** The path the Worker uses for an agent's calls. Public requests never carry it. */
 export const AGENT_REQUEST_PATH = '/agent';
 /** How long wait_for_turn holds a call open before the agent has to ask again. */
@@ -72,6 +73,12 @@ const MESSAGE_RATE_WINDOW_MS = 10_000;
 const MAX_MESSAGES_PER_WINDOW = 120;
 const MAX_CHAT_MESSAGES_PER_WINDOW = 10;
 const MAX_SIGNAL_MESSAGES_PER_WINDOW = 60;
+
+/** An agent's last game, kept so that an agent that was thinking still learns how it ended. */
+interface EndedAgentGame {
+  secret: string;
+  state: Record<string, unknown>;
+}
 
 type RateLimitBucket = 'control' | 'chat' | 'signaling';
 
@@ -139,6 +146,7 @@ export class RoomDurableObject {
   private commandQueue: Promise<void> = Promise.resolve();
   private readonly getIceServers: (now: number) => Promise<IceServer[]>;
   private readonly agent = new AgentSeat();
+  private endedAgentGame: EndedAgentGame | null = null;
   private readonly agentWaiters = new Set<() => void>();
   private readonly agentLimiter = new SlidingWindowRateLimiter({
     maxRequests: MAX_AGENT_CALLS_PER_WINDOW,
@@ -160,6 +168,7 @@ export class RoomDurableObject {
       );
       this.sessions.hydrateFromWebSockets(this.state.getWebSockets());
       this.agent.hydrate(await this.state.storage.get<unknown>(AGENT_STORAGE_KEY));
+      this.endedAgentGame = await this.state.storage.get<EndedAgentGame>(ENDED_AGENT_GAME_STORAGE_KEY) ?? null;
       const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
       const occupancy = isObjectRecord(stored) ? stored : {};
       this.seats.hydrate(occupancy.seats, this.occupiedSeats(), Date.now());
@@ -302,6 +311,10 @@ export class RoomDurableObject {
         this.enqueueSessionCommand(ws, session, () => this.handleAgentInvite(ws, session));
         return;
       }
+      case 'cancel-agent-invite': {
+        this.enqueueSessionCommand(ws, session, () => this.handleAgentInviteCancel(session));
+        return;
+      }
       case 'request-ice-servers': {
         this.enqueueSessionCommand(ws, session, () => {
           if (session.color) {
@@ -405,6 +418,7 @@ export class RoomDurableObject {
     this.roomState.clear();
     this.seats.clear();
     this.agent.clear();
+    this.endedAgentGame = null;
     this.matched = false;
     this.pendingRoomAction = null;
     await this.state.storage.deleteAlarm();
@@ -668,19 +682,27 @@ export class RoomDurableObject {
     if (this.sessions.findOpponentPlayer(session.id)) {
       return this.handleActionRequest(ws, session, 'reset');
     }
-    const agentGameFinished = this.agent.color !== null && this.roomState.isFinished();
-    if (this.agent.color !== null && this.roomState.isRunning()) {
+    const agentPresent = this.agent.isPresent(Date.now());
+    if (agentPresent && this.roomState.isRunning()) {
       // An agent cannot agree to start over; the game ends by mate, a draw or resigning.
       this.sendError(ws, 'action-requires-opponent');
       return;
     }
+    // An invite is for one game. A rematch takes a new code.
+    const agentIsDone = this.agent.hasJoined() && (this.roomState.isFinished() || !agentPresent);
+    const endedGame = this.agent.secret && this.roomState.isFinished()
+      ? { secret: this.agent.secret, state: this.agentState() }
+      : null;
     const result = await this.roomState.reset(session.role);
     if ('code' in result) {
       this.sendError(ws, result.code);
       return;
     }
-    if (agentGameFinished) {
-      // An invite is for one game. A rematch takes a new code.
+    if (agentIsDone) {
+      if (endedGame) {
+        this.endedAgentGame = endedGame;
+        await this.state.storage.put(ENDED_AGENT_GAME_STORAGE_KEY, endedGame);
+      }
       await this.clearAgentSeat();
     }
 
@@ -725,6 +747,10 @@ export class RoomDurableObject {
     }
 
     const opponent = this.sessions.findOpponentPlayer(session.id);
+    if (action === 'swap' && !opponent && this.agent.color && this.roomState.getMoveCount() === 0) {
+      // Nobody to ask: an agent plays the color it is given.
+      return this.swapWithAgent(ws, session);
+    }
     if (!opponent) {
       this.sendError(ws, 'action-requires-opponent');
       return;
@@ -769,6 +795,16 @@ export class RoomDurableObject {
         requesterName: session.name,
       },
     });
+  }
+
+  private async swapWithAgent(ws: WebSocket, session: Session): Promise<void> {
+    session.color = session.color === 'w' ? 'b' : 'w';
+    ws.serializeAttachment(session);
+    this.seats.swap();
+    this.agent.swap();
+    await this.persistAgent();
+    await this.persistOccupancy();
+    this.syncRoomStateToAll();
   }
 
   private async handleActionResponse(ws: WebSocket, session: Session, payload: unknown): Promise<void> {
@@ -996,6 +1032,19 @@ export class RoomDurableObject {
     await this.persistAgent();
   }
 
+  /** The player no longer waits for the agent, so someone else can have the seat. */
+  private async handleAgentInviteCancel(session: Session): Promise<void> {
+    const now = Date.now();
+    if (!session.color || !this.agent.color || this.agent.isPresent(now)) {
+      // If the agent arrived just now, the room state has told so.
+      return;
+    }
+    await this.clearAgentSeat();
+    this.fillOpenSeats(now);
+    await this.persistOccupancy();
+    this.syncRoomStateToAll();
+  }
+
   /** A player reserves the other seat for their AI agent, or asks for its code again. */
   private async handleAgentInvite(ws: WebSocket, session: Session): Promise<void> {
     const color = session.color;
@@ -1005,17 +1054,21 @@ export class RoomDurableObject {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    if (this.agent.color === other && this.agent.secret) {
+    const inviter = session.resumeToken ?? session.id;
+    if (this.agent.secret && this.agent.isInvitedBy(inviter)) {
       this.send(ws, { type: 'agent-invite', payload: { secret: this.agent.secret, color: other } });
       return;
     }
     const now = Date.now();
-    if (this.agent.color || !this.seats.isFree(other, this.occupiedSeats(), now)) {
+    // The agent of a player who left may finish its game. Once gone, it makes way for another.
+    const isOpen = this.agent.color ? !this.agent.isPresent(now) : this.seats.isFree(other, this.occupiedSeats(), now);
+    if (!isOpen) {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const secret = this.agent.reserve(other, now);
+    const secret = this.agent.reserve(other, inviter, now);
     await this.persistAgent();
+    this.syncRoomStateToAll();
     this.send(ws, { type: 'agent-invite', payload: { secret, color: other } });
   }
 
@@ -1066,7 +1119,11 @@ export class RoomDurableObject {
   private async handleAgentCommand(request: AgentRoomRequest): Promise<AgentRoomResponse> {
     const now = Date.now();
     if (!this.agent.matches(request.secret)) {
-      return { error: 'invalid-code' };
+      const ended = this.endedAgentGame;
+      if (!ended || !sameSecret(ended.secret, request.secret) || request.op === 'join') {
+        return { error: 'invalid-code' };
+      }
+      return { ...((request.op === 'move' || request.op === 'resign') && { error: 'game-over' }), state: ended.state };
     }
     if (!this.agentLimiter.allow(now)) {
       return { error: 'rate-limited' };
@@ -1173,6 +1230,7 @@ export class RoomDurableObject {
   private syncRoomStateToAll(): void {
     const now = Date.now();
     const users = this.roomUsers(now);
+    const agentAwaited = this.agent.color !== null && !this.agent.isPresent(now);
     this.agentShownStatus = this.agent.status(now);
     this.wakeAgentWaiters();
     const fen = this.roomState.getFen();
@@ -1190,6 +1248,7 @@ export class RoomDurableObject {
           clock,
           result: session.supportsAbandonment ? result : resultForOldClients,
           claimInMs: this.claimInMs(session, now),
+          ...(agentAwaited && { agentAwaited }),
           myColor: session.color,
           role: session.role,
         },

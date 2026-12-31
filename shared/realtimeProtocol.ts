@@ -174,6 +174,8 @@ export interface RoomStatePayload {
   result?: GameEnd;
   /** Set while the opponent is gone: the time until this player can claim the win, 0 for now. */
   claimInMs?: number;
+  /** A seat is reserved for an AI agent that is not there: it has yet to join, or is gone. */
+  agentAwaited?: boolean;
   myColor: PlayerColor | null;
   role: RoomRole;
 }
@@ -275,6 +277,8 @@ export interface ClientEventMap {
   'claim-win': undefined;
   /** Reserve the other seat for the sender's AI agent, or get the code again. */
   'create-agent-invite': undefined;
+  /** Give up the seat reserved for an agent that is not there. */
+  'cancel-agent-invite': undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -355,6 +359,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'resign',
   'claim-win',
   'create-agent-invite',
+  'cancel-agent-invite',
   'action-response',
   'offer',
   'answer',
