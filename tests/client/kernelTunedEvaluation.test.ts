@@ -7,7 +7,7 @@ import { setSearchDeadline } from '../../src/utils/chess-ai/chessAISearchTiming'
 import { DEFAULT_KERNEL_EVAL_WEIGHTS, flattenWeights, pieceSquareTables } from '../../src/utils/chess-ai/independent/kernelEvalWeights';
 import { KernelEvaluator } from '../../src/utils/chess-ai/independent/kernelEvaluation';
 import {
-  ALL_FEATURES, KERNEL_FEATURES, kernelStaticAndQuiescence, REFERENCE_FEATURES, runKernelSearch,
+  ALL_FEATURES, KERNEL_FEATURES, kernelStaticAndQuiescence, NO_FEATURES, runKernelSearch,
 } from '../../src/utils/chess-ai/independent/kernelSearch';
 import { TUNED_KERNEL_EVAL_WEIGHTS } from '../../src/utils/chess-ai/independent/kernelTunedWeights';
 import { MAX_MOVES } from '../../src/utils/chess-ai/independent/moveCode';
@@ -20,8 +20,8 @@ const FENS = [
   '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
 ];
 
-test('the tuned evaluation is the default (SPRT at 100 ms and 1 s), off in the reference', () => {
-  assert.equal(REFERENCE_FEATURES.tunedEvaluation, false);
+test('the tuned evaluation is the default (SPRT at 100 ms and 1 s), off without features', () => {
+  assert.equal(NO_FEATURES.tunedEvaluation, false);
   assert.equal(KERNEL_FEATURES.tunedEvaluation, true);
   assert.equal(ALL_FEATURES.tunedEvaluation, true);
 });
@@ -30,7 +30,7 @@ test('the tuned weights are a complete, valid weight set', () => {
   assert.equal(flattenWeights(TUNED_KERNEL_EVAL_WEIGHTS).length, flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS).length);
   // Integers where SearchPosition and the pawn table need them.
   pieceSquareTables(TUNED_KERNEL_EVAL_WEIGHTS);
-  new KernelEvaluator(DEFAULT_AI_TUNING, 12, TUNED_KERNEL_EVAL_WEIGHTS);
+  new KernelEvaluator('balanced', 12, TUNED_KERNEL_EVAL_WEIGHTS);
   // The weights the tuner never changes.
   assert.deepEqual(TUNED_KERNEL_EVAL_WEIGHTS.kingAttackByType, DEFAULT_KERNEL_EVAL_WEIGHTS.kingAttackByType);
   assert.equal(TUNED_KERNEL_EVAL_WEIGHTS.kingSafetyPct, DEFAULT_KERNEL_EVAL_WEIGHTS.kingSafetyPct);
@@ -44,8 +44,8 @@ test('the tuned weights are the recorded result of the tuner', () => {
 test('with the flag the kernel evaluates with the tuned weights, without it with the defaults', () => {
   for (const fen of FENS) {
     const turn = fen.split(' ')[1] as 'w' | 'b';
-    const tuned = new KernelEvaluator(DEFAULT_AI_TUNING, 12, TUNED_KERNEL_EVAL_WEIGHTS).evaluate(new SearchPosition(fen), turn);
-    const plain = new KernelEvaluator(DEFAULT_AI_TUNING).evaluate(new SearchPosition(fen), turn);
+    const tuned = new KernelEvaluator('balanced', 12, TUNED_KERNEL_EVAL_WEIGHTS).evaluate(new SearchPosition(fen), turn);
+    const plain = new KernelEvaluator('balanced').evaluate(new SearchPosition(fen), turn);
     assert.equal(kernelStaticAndQuiescence(new SearchPosition(fen), DEFAULT_AI_TUNING, { ...KERNEL_FEATURES, tunedEvaluation: true }).staticEval, tuned);
     assert.equal(kernelStaticAndQuiescence(new SearchPosition(fen), DEFAULT_AI_TUNING, { ...KERNEL_FEATURES, tunedEvaluation: false }).staticEval, plain);
   }

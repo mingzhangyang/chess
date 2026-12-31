@@ -1,6 +1,5 @@
 import { resolveSearchTimeLimit, type AiTuning } from '../utils/chessAI';
 import { MAX_REPETITION_HISTORY_LENGTH } from '../utils/chess-ai/chessAIRepetition';
-import { TT_BYTES } from '../utils/chess-ai/chessAITranspositionTable';
 import {
   RATED_REPLY_MIN_MS,
   STOCKFISH_LEVELS,
@@ -12,13 +11,7 @@ import {
 import { getRatedOpponent, type RatedOpponent } from '../utils/ratedOpponents';
 import type { AiEngineBackend, EngineAdapter, EngineAdapterComputeInput } from './engineAdapter';
 import { StockfishWasmAdapter } from './stockfishWasmAdapter';
-import { KernelSearchError, TsEngineAdapter } from './tsEngineAdapter';
-
-export interface AiInitSharedTTMessage {
-  type: 'init-shared-tt';
-  buffer: SharedArrayBuffer;
-  backend?: AiEngineBackend;
-}
+import { TsEngineAdapter } from './tsEngineAdapter';
 
 export interface AiComputeRequest {
   type: 'compute-best-move';
@@ -34,8 +27,6 @@ export interface AiComputeRequest {
   stockfishSkillLevel?: number;
   /** The opponent of a `rated` game, by its rating. */
   opponentRating?: number;
-  /** TS backend only. Omit for legacy search. */
-  tsSearchKernel?: 'independent';
 }
 
 export interface AiComputeResponse {
@@ -99,11 +90,6 @@ const isValidTuning = (value: unknown): boolean => {
   return true;
 };
 
-const isValidSharedTTBuffer = (value: unknown): value is SharedArrayBuffer =>
-  typeof SharedArrayBuffer !== 'undefined'
-  && value instanceof SharedArrayBuffer
-  && value.byteLength === TT_BYTES;
-
 export const isAiComputeRequest = (payload: unknown): payload is AiComputeRequest => {
   if (!isRecord(payload) || payload.type !== 'compute-best-move') return false;
   if (!Number.isSafeInteger(payload.requestId) || (payload.requestId as number) < 0) return false;
@@ -141,16 +127,9 @@ export const isAiComputeRequest = (payload: unknown): payload is AiComputeReques
   if (payload.stockfishSkillLevel !== undefined && !isBoundedFiniteNumber(payload.stockfishSkillLevel, 0, 20)) {
     return false;
   }
-  if (payload.tsSearchKernel !== undefined && payload.tsSearchKernel !== 'independent') return false;
   if (payload.difficulty === 'rated' ? !getRatedOpponent(payload.opponentRating) : payload.opponentRating !== undefined) return false;
   return true;
 };
-
-export const isAiInitSharedTTMessage = (payload: unknown): payload is AiInitSharedTTMessage =>
-  isRecord(payload)
-  && payload.type === 'init-shared-tt'
-  && isValidSharedTTBuffer(payload.buffer)
-  && (payload.backend === undefined || payload.backend === 'ts' || payload.backend === 'stockfish-wasm');
 
 const monotonicNow = (): number => (
   typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -234,46 +213,6 @@ const emitTelemetry = (
   });
 };
 
-export async function handleInitSharedTT(
-  payload: AiInitSharedTTMessage,
-  deps?: Partial<AiWorkerRuntimeDeps>,
-): Promise<void> {
-  if (!isAiInitSharedTTMessage(payload)) {
-    throw new Error('invalid AI worker request');
-  }
-  const runtimeDeps = withRuntimeDeps(deps);
-  const backend = runtimeDeps.resolveBackend(payload.backend);
-  try {
-    const adapter = runtimeDeps.getAdapter(backend);
-    await adapter.init({ sharedTTBuffer: payload.buffer });
-  } catch (error) {
-    if (backend === 'ts') {
-      emitTelemetry(
-        runtimeDeps,
-        'error',
-        'backend-init-failed',
-        {
-          backend,
-          error: error instanceof Error ? error.message : String(error),
-        },
-      );
-      throw error;
-    }
-    emitTelemetry(
-      runtimeDeps,
-      'warn',
-      'backend-init-fallback',
-      {
-        fromBackend: backend,
-        toBackend: 'ts',
-        error: error instanceof Error ? error.message : String(error),
-      },
-    );
-    const tsAdapter = runtimeDeps.getAdapter('ts');
-    await tsAdapter.init({ sharedTTBuffer: payload.buffer });
-  }
-}
-
 const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** One move of a level-test opponent. The easy share decides which engine answers. */
@@ -327,8 +266,6 @@ export async function handleAiComputeRequest(
       tuning: payload.tuning,
       timeLimitMs: stockfish ? resolveAiSearchTimeMs(backend, payload.difficulty, payload.timeLimitMs) : payload.timeLimitMs,
       stockfishSkillLevel: stockfish ? resolveStockfishSkill(payload.difficulty, payload.stockfishSkillLevel) : payload.stockfishSkillLevel,
-      // The switch applies to the TS backend only, so a Stockfish fallback never sees it.
-      ...(backend === 'ts' && payload.tsSearchKernel !== undefined ? { tsSearchKernel: payload.tsSearchKernel } : {}),
     };
     const ratedOpponent = getRatedOpponent(payload.opponentRating);
     if (ratedOpponent) {
@@ -343,27 +280,6 @@ export async function handleAiComputeRequest(
       const adapter = runtimeDeps.getAdapter(backend);
       response.bestMove = await adapter.computeBestMove(computeInput);
     } catch (error) {
-      if (backend === 'ts' && error instanceof KernelSearchError) {
-        // The kernel failed mid-search: answer with the existing TS search in
-        // the time that is left.
-        emitTelemetry(
-          runtimeDeps,
-          'warn',
-          'ts-kernel-fallback',
-          { error: error.message, fen: payload.fen, difficulty: payload.difficulty },
-          payload.requestId,
-        );
-        const { tsSearchKernel: _kernel, ...existingSearchInput } = computeInput;
-        response.bestMove = await runtimeDeps.getAdapter('ts').computeBestMove({
-          ...existingSearchInput,
-          timeLimitMs: resolveAiFallbackTimeLimit(
-            payload.difficulty,
-            payload.timeLimitMs ?? resolveSearchTimeLimit(payload.difficulty),
-            monotonicNow() - requestStartedAt,
-          ),
-        });
-        return response;
-      }
       if (backend === 'ts') {
         throw error;
       }

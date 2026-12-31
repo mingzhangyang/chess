@@ -13,7 +13,7 @@
  * Evaluations here are continuous (not rounded to a centipawn): the features
  * are linear (features.ts). The exact, rounded error is reported separately.
  */
-import { MAX_PHASE } from '../../../src/utils/chess-ai/chessAIEvaluation';
+import { MAX_PHASE } from '../../../src/utils/chess-ai/independent/kernelEvaluation';
 import { WEIGHT_COUNT, WEIGHT_OFFSETS } from '../../../src/utils/chess-ai/independent/kernelEvalWeights';
 import { linearEvaluation, WEIGHT_CLASS, type PositionFeatures } from './features';
 

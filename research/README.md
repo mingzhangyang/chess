@@ -46,6 +46,13 @@ This directory is a local research memory system for upgrading single-player AI 
 - `phaseC26-benchmark-2026-03-03.md`
   - C2.5 baseline vs C2.6(tempo bonus) benchmark snapshot.
 
+## Removed code
+
+The first search, which ran on chess.js, and the scripts that measured it
+(`phaseA` to `phaseE2`, `phase14`, the `search-position-*` benchmarks) are no
+longer in the tree. The reports above and in this directory describe them;
+the code is in the git history up to `c1bc900`.
+
 ## Scope
 
 - No gameplay logic changed in this research step.

@@ -1,9 +1,8 @@
 /**
  * Weights of the independent kernel's evaluation (phase 11), as one
- * replaceable object. DEFAULT_KERNEL_EVAL_WEIGHTS reproduces the shared
- * evaluator (chessAIEvaluation.ts with DEFAULT_EVAL_WEIGHTS) exactly; the
- * shared module, the reference backend and the frozen reference evaluator do
- * not read these weights, so tuning them changes only the kernel.
+ * replaceable object. DEFAULT_KERNEL_EVAL_WEIGHTS are the weights before the
+ * tuning, the starting point of the Texel scripts; the search uses
+ * kernelTunedWeights.ts.
  *
  * Arrays indexed "by type" use the piece codes 1..6 (pawn, knight, bishop,
  * rook, queen, king; index 0 unused). Piece-square arrays have 64 entries,
@@ -47,7 +46,7 @@ export interface KernelEvalWeights {
   kingShield: readonly number[];
   /** Per unit of enemy attack weight in the 5x5 king zone (capped at 80 units). */
   kingZoneAttack: number;
-  /** Per floor(units^2 / 64), with the nonlinear king safety tuning on. */
+  /** Per floor(units^2 / 64). */
   kingZoneAttackQuadratic: number;
   /** Attack units by enemy piece type in the king zone. */
   kingAttackByType: readonly number[];
@@ -66,7 +65,7 @@ const w = DEFAULT_EVAL_WEIGHTS;
 const scaledPst = (percent: number, endgame: boolean): number[][] => TYPE_LETTERS.map((letter, type) => (
   letter ? Array.from(type === 6 && endgame ? KING_ENDGAME_PST : PST_BY_TYPE[type], (v) => (v * percent) / 100) : []));
 
-/** The shared evaluator's weights, in this layout. */
+/** DEFAULT_EVAL_WEIGHTS (evaluationTables.ts), in this layout. */
 export const DEFAULT_KERNEL_EVAL_WEIGHTS: KernelEvalWeights = Object.freeze({
   materialMg: byType(w.materialMg), materialEg: byType(w.materialEg),
   pstMg: scaledPst(w.pstMgPct, false), pstEg: scaledPst(w.pstEgPct, true),

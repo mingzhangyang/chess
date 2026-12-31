@@ -52,7 +52,7 @@ for (const c of controls) c.depth = c.name === 'ply 40' ? 7 : 11;
 if (trace) {
   const search = (id, c) => controls.includes(c)
     ? engines[id].searchForComparison({
-      backend: 'independent', input: c.input, maxDepth: c.depth, timeLimitMs: 60_000, random: () => 0,
+      input: c.input, maxDepth: c.depth, timeLimitMs: 60_000, random: () => 0,
     })
     : engines[id].runGoldenCase(c);
   // Compare each restored/advanced position directly, even at leaves that
@@ -120,7 +120,7 @@ for (let round = -2; round < 8; round++) {
       const start = performance.now();
       const result = controls.includes(c)
         ? engines[id].searchForComparison({
-          backend: 'independent', input: c.input, maxDepth: c.depth, timeLimitMs: 60_000, random: () => 0,
+          input: c.input, maxDepth: c.depth, timeLimitMs: 60_000, random: () => 0,
         })
         : engines[id].runGoldenCase(c);
       ms[id] = +(performance.now() - start).toFixed(3);
@@ -139,7 +139,7 @@ for (let round = 0; round < 6; round++) {
     const depths = [];
     for (const id of order(round + i)) {
       const result = engines[id].searchForComparison({
-        backend: 'independent', input: c.input, timeLimitMs: 400, random: () => 0,
+        input: c.input, timeLimitMs: 400, random: () => 0,
       });
       depths[id] = result.completedDepth;
     }

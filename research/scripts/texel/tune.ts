@@ -11,7 +11,6 @@
  * on the training set with the default weights and then kept fixed.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { DEFAULT_AI_TUNING } from '../../../src/utils/chess-ai/chessAITuning';
 import {
   DEFAULT_KERNEL_EVAL_WEIGHTS, flattenWeights, unflattenWeights, WEIGHT_COUNT, WEIGHT_FIELDS, WEIGHT_OFFSETS,
 } from '../../../src/utils/chess-ai/independent/kernelEvalWeights';
@@ -27,7 +26,7 @@ const GAMES_DIR = `${ROOT}/games`;
 const POSITIONS = `${ROOT}/positions.jsonl`;
 /** What --tune reads: the game results, or Stockfish's judgement (label.ts). */
 const TUNE_POSITIONS = option('--positions', POSITIONS);
-/** Weights to start from and to be pulled toward; without it, the shared evaluator's. */
+/** Weights to start from and to be pulled toward; without it, the kernel's default weights. */
 const START = option('--start', '');
 const STEPS = option('--steps', '8,4,2,1').split(',').map(Number);
 const MAX_PASSES = Number(option('--max-passes', '200'));
@@ -79,7 +78,7 @@ const tuneWeights = () => {
   const sets = { train: [] as DataPosition[], validation: [] as DataPosition[] };
   for (const p of positions) sets[splitTrainValidation(p.game)].push(p);
   const build = (list: DataPosition[]) => buildDataset(
-    list.map((p) => extractFeatures(new SearchPosition(p.fen), DEFAULT_AI_TUNING)), list.map((p) => p.result));
+    list.map((p) => extractFeatures(new SearchPosition(p.fen))), list.map((p) => p.result));
   const train = build(sets.train);
   const validation = build(sets.validation);
   const start = START ? Float64Array.from((JSON.parse(readFileSync(START, 'utf8')) as { weights: number[] }).weights)

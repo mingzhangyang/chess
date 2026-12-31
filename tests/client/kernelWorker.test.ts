@@ -1,18 +1,19 @@
 /**
- * End-to-end tests of the independent kernel behind the worker's default-off
- * switch (`tsSearchKernel: 'independent'`): requests go through the worker
- * runtime and the real TypeScript adapter, as in aiWorkerRuntime.test.ts.
+ * End-to-end tests of the kernel in the worker: requests go through the
+ * worker runtime and the real TypeScript adapter.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { handleAiComputeRequest, isAiComputeRequest, type AiTelemetryMessage, type AiWorkerRuntimeDeps } from '../../src/workers/aiWorkerRuntime';
+import { handleAiComputeRequest, type AiTelemetryMessage, type AiWorkerRuntimeDeps } from '../../src/workers/aiWorkerRuntime';
 import type { EngineAdapter, EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
-import { clearLoadedKernelSearchTable, createLazyKernelLoader, TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
-import { getLastMoveByColor, getLastSearchDiagnostics, resetOpeningState, resolveAiTuning } from '../../src/utils/chessAI';
+import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { getLastSearchDiagnostics, resetOpeningState, resolveAiTuning } from '../../src/utils/chessAI';
 import { searchState } from '../../src/utils/chess-ai/chessAISearchDiagnostics';
 import { createIndependentPosition } from '../../src/utils/chess-ai/independentSearch';
-import { kernelPositionFromInput, kernelTableForTesting, previousOwnMoveFromHistory, searchKernelMove } from '../../src/utils/chess-ai/independent/kernelEngine';
+import {
+  clearKernelSearchTable, kernelPositionFromInput, kernelTableForTesting, previousOwnMoveFromHistory, searchKernelMove,
+} from '../../src/utils/chess-ai/independent/kernelEngine';
 import type { SearchPosition } from '../../src/utils/chess-ai/searchPosition';
 import { squareFromAlgebraic } from '../../src/utils/chess-ai/searchPosition';
 
@@ -25,7 +26,7 @@ const play = (ucis: readonly string[], start?: string): Chess => {
 const request = (overrides: Record<string, unknown> = {}) => ({
   type: 'compute-best-move', requestId: 1, fen: play(RUY_LOPEZ).fen(), history: RUY_LOPEZ,
   difficulty: 'hard', backend: 'ts', tuning: { openingBookEnabled: false }, timeLimitMs: 150,
-  tsSearchKernel: 'independent', ...overrides,
+  ...overrides,
 });
 const runtime = (adapter: EngineAdapter, telemetry: AiTelemetryMessage[] = []): Partial<AiWorkerRuntimeDeps> => ({
   resolveBackend: (backend) => backend ?? 'ts',
@@ -42,15 +43,9 @@ const seeded = (seed: number) => () => {
   return seed / 4294967296;
 };
 
-test('the switch is a validated, optional request field', () => {
-  assert.equal(isAiComputeRequest(request()), true);
-  assert.equal(isAiComputeRequest(request({ tsSearchKernel: undefined })), true);
-  for (const bad of ['legacy', 'Independent', 1, true, null]) assert.equal(isAiComputeRequest(request({ tsSearchKernel: bad })), false, String(bad));
-});
-
-test('with the switch on, the worker answers with a legal kernel move', async () => {
+test('the worker answers with a legal kernel move', async () => {
   const positions: SearchPosition[] = [];
-  const adapter = new TsEngineAdapter({ kernelHooks: { onPosition: (p) => positions.push(p) } });
+  const adapter = new TsEngineAdapter({ onPosition: (p) => positions.push(p) });
   for (const difficulty of ['medium', 'hard', 'expert']) {
     const telemetry: AiTelemetryMessage[] = [];
     const response = await handleAiComputeRequest(request({ difficulty }), runtime(adapter, telemetry));
@@ -62,32 +57,16 @@ test('with the switch on, the worker answers with a legal kernel move', async ()
   assert.equal(positions.length, 3, 'the kernel searched each request');
 });
 
-test('with the switch off, the kernel is never reached', async () => {
-  const positions: SearchPosition[] = [];
-  const adapter = new TsEngineAdapter({ kernelHooks: { onPosition: (p) => positions.push(p) } });
-  const response = await handleAiComputeRequest(request({ tsSearchKernel: undefined }), runtime(adapter));
-  assert.ok(response?.bestMove);
-  assert.equal(positions.length, 0);
-});
-
-test('opening book and easy moves are the production ones, with the same random draws', async () => {
-  const cases: Array<Record<string, unknown>> = [];
-  for (const difficulty of ['easy', 'medium', 'hard']) {
-    for (const history of [[], ['e2e4'], ['e2e4', 'e7e5'], ['d2d4', 'g8f6', 'c2c4']]) {
-      cases.push({ difficulty, history, fen: play(history).fen(), tuning: { openingBookEnabled: true, openingBookMaxPly: 10 }, timeLimitMs: undefined });
-    }
-  }
-  for (const overrides of cases) for (const seed of [1, 2, 3]) {
+test('easy and opening-book moves need no search', async () => {
+  for (const difficulty of ['easy', 'medium', 'hard']) for (const history of [[], ['e2e4'], ['e2e4', 'e7e5'], ['d2d4', 'g8f6', 'c2c4']]) {
     const positions: SearchPosition[] = [];
-    const on = new TsEngineAdapter({ kernelHooks: { onPosition: (p) => positions.push(p) } });
-    const off = new TsEngineAdapter();
-    // The committed opening line is worker-global state: start both runs from the same state.
+    const adapter = new TsEngineAdapter({ onPosition: (p) => positions.push(p) });
+    // The committed opening line is worker-global state.
     resetOpeningState();
-    const withSwitch = await withRandom(seeded(seed), () => handleAiComputeRequest(request(overrides), runtime(on)));
-    resetOpeningState();
-    const without = await withRandom(seeded(seed), () => handleAiComputeRequest(request({ ...overrides, tsSearchKernel: undefined }), runtime(off)));
-    assert.equal(withSwitch?.bestMove, without?.bestMove, JSON.stringify(overrides));
-    assert.equal(positions.length, 0, `book or easy move expected: ${JSON.stringify(overrides)}`);
+    const response = await handleAiComputeRequest(request({ difficulty, history, fen: play(history).fen(),
+      tuning: { openingBookEnabled: true, openingBookMaxPly: 10 }, timeLimitMs: undefined }), runtime(adapter));
+    assert.ok(response?.bestMove && play(history).move(response.bestMove), `${difficulty} ${history}`);
+    assert.equal(positions.length, 0, `${difficulty} ${history}`);
   }
 });
 
@@ -108,10 +87,10 @@ test('a search cancelled midway still returns a legal move and leaves the positi
     let checks = 0;
     let position: SearchPosition | undefined;
     let rootFen = '';
-    const adapter = new TsEngineAdapter({ kernelHooks: {
+    const adapter = new TsEngineAdapter({
       onPosition: (p) => { position = p; rootFen = p.toFen(); },
       shouldAbort: () => (checks += 1) >= abortAfter,
-    } });
+    });
     const response = await handleAiComputeRequest(request({ timeLimitMs: 5_000, difficulty: 'expert' }), runtime(adapter));
     assert.equal(response?.error, undefined);
     assert.ok(response?.bestMove && play(RUY_LOPEZ).move(response.bestMove), `abort after ${abortAfter}: ${response?.bestMove}`);
@@ -126,61 +105,27 @@ test('a search cancelled midway still returns a legal move and leaves the positi
   assert.ok(getLastSearchDiagnostics().completedDepth >= 1);
 });
 
-test('a kernel that throws mid-search falls back to the existing TS search', async () => {
+test('a kernel that throws reports the error, and the worker can answer the next request', async () => {
   let checks = 0;
   let position: SearchPosition | undefined;
   let rootFen = '';
   const telemetry: AiTelemetryMessage[] = [];
-  const adapter = new TsEngineAdapter({ kernelHooks: {
+  const adapter = new TsEngineAdapter({
     onPosition: (p) => { position = p; rootFen = p.toFen(); },
     shouldAbort: () => { if ((checks += 1) === 20) throw new Error('kernel exploded'); return false; },
-  } });
-  const calls: EngineAdapterComputeInput[] = [];
-  const spy: EngineAdapter = {
-    init: () => {},
-    computeBestMove: (input) => { calls.push(input); return adapter.computeBestMove(input); },
-    dispose: () => {},
-  };
-  const response = await handleAiComputeRequest(request({ timeLimitMs: 2_000 }), runtime(spy, telemetry));
-  assert.equal(response?.error, undefined);
-  assert.ok(response?.bestMove && play(RUY_LOPEZ).move(response.bestMove), String(response?.bestMove));
-  assert.equal(position?.toFen(), rootFen, 'the kernel restored its position before failing over');
-  assert.deepEqual(telemetry.map(({ name, level }) => [name, level]), [['ts-kernel-fallback', 'warn']]);
-  assert.match(String(telemetry[0].data?.error), /kernel exploded/);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].tsSearchKernel, undefined, 'the fallback is the existing search');
-  assert.ok((calls[1].timeLimitMs ?? 0) > 0 && (calls[1].timeLimitMs ?? 0) <= 2_000, `fallback budget ${calls[1].timeLimitMs}`);
-});
-
-test('a rejected kernel chunk import falls back and a later request retries the import', async () => {
-  let imports = 0;
-  const loader = createLazyKernelLoader(async () => {
-    imports += 1;
-    if (imports === 1) throw new Error('kernel chunk unavailable');
-    return import('../../src/utils/chess-ai/independent/kernelEngine');
   });
-  const adapter = new TsEngineAdapter({ kernelModuleLoader: loader.load });
-  const telemetry: AiTelemetryMessage[] = [];
-  assert.equal(loader.loaded(), undefined, 'the module is not eagerly loaded');
+  const failed = await handleAiComputeRequest(request({ timeLimitMs: 2_000 }), runtime(adapter, telemetry));
+  assert.deepEqual([failed?.bestMove, failed?.error], [null, 'kernel exploded']);
+  assert.equal(position?.toFen(), rootFen, 'the kernel restored its position');
+  assert.deepEqual(telemetry.map(({ name, level }) => [name, level]), [['backend-compute-failed', 'error']]);
 
-  const first = await handleAiComputeRequest(request({ timeLimitMs: 75 }), runtime(adapter, telemetry));
-  assert.equal(first?.error, undefined);
-  assert.ok(first?.bestMove && play(RUY_LOPEZ).move(first.bestMove));
-  assert.equal(imports, 1);
-  assert.equal(loader.loaded(), undefined, 'the failed import was not cached as loaded');
-  assert.deepEqual(telemetry.map(({ name, level }) => [name, level]), [['ts-kernel-fallback', 'warn']]);
-  assert.match(String(telemetry[0].data?.error), /kernel chunk unavailable/);
-
-  const second = await handleAiComputeRequest(request({ timeLimitMs: 75 }), runtime(adapter, telemetry));
-  assert.equal(second?.error, undefined);
-  assert.ok(second?.bestMove && play(RUY_LOPEZ).move(second.bestMove));
-  assert.equal(imports, 2, 'retry a rejected import on the next request');
-  assert.equal(telemetry.length, 1, 'the successful retry does not fall back');
-  assert.equal(await loader.load(), loader.loaded(), 'successful imports remain cached');
-  assert.equal(imports, 2);
+  const next = await handleAiComputeRequest(request({ timeLimitMs: 75 }), runtime(adapter, telemetry));
+  assert.equal(next?.error, undefined);
+  assert.ok(next?.bestMove && play(RUY_LOPEZ).move(next.bestMove), String(next?.bestMove));
+  assert.equal(telemetry.length, 1);
 });
 
-test('history errors are reported, not retried, with the switch on', async () => {
+test('history errors are reported', async () => {
   const telemetry: AiTelemetryMessage[] = [];
   const response = await handleAiComputeRequest(request({ history: ['e2e5'], fen: 'start' }), runtime(new TsEngineAdapter(), telemetry));
   assert.equal(response?.bestMove, null);
@@ -188,20 +133,20 @@ test('history errors are reported, not retried, with the switch on', async () =>
   assert.deepEqual(telemetry.map(({ name }) => name), ['backend-compute-failed']);
 });
 
-test('the Stockfish fallback is unaffected by the switch', async () => {
-  const received: EngineAdapterComputeInput[] = [];
+test('the kernel answers when Stockfish fails', async () => {
+  const positions: SearchPosition[] = [];
   const telemetry: AiTelemetryMessage[] = [];
+  const kernel = new TsEngineAdapter({ onPosition: (p) => positions.push(p) });
   const response = await handleAiComputeRequest(request({ backend: 'stockfish-wasm', difficulty: 'expert' }), {
     resolveBackend: (backend) => backend ?? 'ts',
-    getAdapter: (backend) => (backend === 'stockfish-wasm'
-      ? { init: () => {}, computeBestMove: () => { throw new Error('stockfish-wasm-timeout'); }, dispose: () => {} }
-      : { init: () => {}, computeBestMove: (input) => { received.push(input); return 'Nc3'; }, dispose: () => {} }),
+    getAdapter: (backend) => (backend === 'ts' ? kernel
+      : { computeBestMove: () => { throw new Error('stockfish-wasm-timeout'); }, dispose: () => {} }),
     emitTelemetry: (event) => { telemetry.push(event); },
   });
-  assert.equal(response?.bestMove, 'Nc3');
+  assert.equal(response?.error, undefined);
+  assert.ok(response?.bestMove && play(RUY_LOPEZ).move(response.bestMove), String(response?.bestMove));
+  assert.equal(positions.length, 1);
   assert.deepEqual(telemetry.map(({ name }) => name), ['backend-compute-fallback']);
-  assert.equal(received.length, 1);
-  assert.equal('tsSearchKernel' in received[0], false);
 });
 
 test('the worker reuses one kernel transposition table object', async () => {
@@ -214,9 +159,9 @@ test('the worker reuses one kernel transposition table object', async () => {
   assert.equal(kernelTableForTesting(), table);
 });
 
-test('profiling reset clears the loaded kernel table but preserves its allocation', async () => {
+test('profiling reset clears the kernel table but preserves its allocation', async () => {
   const previousTable = kernelTableForTesting();
-  clearLoadedKernelSearchTable();
+  clearKernelSearchTable();
   assert.equal(kernelTableForTesting(), previousTable, 'reset never instantiates a table');
 
   const adapter = new TsEngineAdapter();
@@ -225,7 +170,7 @@ test('profiling reset clears the loaded kernel table but preserves its allocatio
   const table = kernelTableForTesting();
   assert.ok(table && table.occupiedSlotsForTesting() > 0, 'search populated the table');
 
-  clearLoadedKernelSearchTable();
+  clearKernelSearchTable();
   assert.equal(kernelTableForTesting(), table, 'reuse the same table object');
   assert.equal(table.occupiedSlotsForTesting(), 0, 'reset removes all cached entries');
 
@@ -259,7 +204,7 @@ test('the kernel stage rebuilds the boundary like the research entry, without ch
     const move = captures.length && random() < 0.5 ? captures[Math.floor(random() * captures.length)] : moves[Math.floor(random() * moves.length)];
     game.move(move);
     history.push(`${move.from}${move.to}${move.promotion ?? ''}`);
-    const expected = getLastMoveByColor(game, game.turn());
+    const expected = game.history({ verbose: true }).at(-2);
     const position = kernelPositionFromInput({ fen: game.fen(), history, difficulty: 'hard' }, game);
     const actual = previousOwnMoveFromHistory(position, history);
     if (!expected) { assert.equal(actual, null); continue; }

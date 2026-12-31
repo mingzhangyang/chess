@@ -1,10 +1,8 @@
 /**
- * The independent kernel as the worker's search stage, selected by the
- * `tsSearchKernel: 'independent'` request field. getBestMove (chessAI.ts)
- * still handles game over, easy and the opening books; this module replaces
- * only its time-managed search. Root selection is the production one: the
- * same deadlines, backtrack penalty, medium noise and band picker, with the
- * real random source.
+ * The independent kernel as the worker's search. getMoveWithoutSearch
+ * (chessAI.ts) handles finished games, Easy and the opening books before it.
+ * The move is chosen among the searched root moves with the backtrack
+ * penalty, medium noise and band picker of chessAI.ts.
  *
  * Per search it validates nothing twice: the adapter has already replayed the
  * history with chess.js (createGameFromInput), so the position is rebuilt
@@ -13,11 +11,10 @@
  * table is reused for the worker's lifetime: kept across the moves of one
  * side with one tuning, cleared when either changes.
  */
-import { Chess, type PieceSymbol, type Square } from 'chess.js';
+import { Chess } from 'chess.js';
 import type { EngineAdapterComputeInput } from '../../../workers/engineAdapter';
 import { TS_MIN_DEPTH_GRACE_MS } from '../../aiWorkerPolicy';
 import { pickMoveFromTopBand, resolveSearchBudgetMs, resolveSearchDeadlinesMs } from '../../chessAI';
-import { moveToSan } from '../chessAIBoardOps';
 import { commitSearchDiagnostics, resetSearchCounters, searchState } from '../chessAISearchDiagnostics';
 import { setSearchCancellationCheck, setSearchDeadline } from '../chessAISearchTiming';
 import type { AiTuning } from '../chessAITuning';
@@ -25,7 +22,7 @@ import { SearchPosition, squareFromAlgebraic, type SearchMove } from '../searchP
 import { backtrackPenalty, createHistoryTables, KERNEL_FEATURES, runKernelSearch, type KernelFeatures, type PreviousOwnMove } from './kernelSearch';
 import { KernelTranspositionTable } from './kernelTranspositionTable';
 import type { QuietHistoryTables } from './quietHistory';
-import { MAX_MOVES, moveCodeToUci } from './moveCode';
+import { MAX_MOVES, moveCodeToSan } from './moveCode';
 
 export type KernelStageHooks = {
   /** Polled with the deadline; true cancels the search (tests). */
@@ -38,9 +35,9 @@ const STANDARD_FEN = new Chess().fen();
 
 /**
  * The search position for a request whose history `validated` (chess.js) has
- * already replayed. Same completeness rule as the research entry
- * (independentSearch.ts): a custom start FEN is complete only when the
- * request says historyTruncated: false.
+ * already replayed. A custom start FEN proves nothing about the positions
+ * before it: the history is complete only when the request says
+ * historyTruncated: false.
  */
 export const kernelPositionFromInput = (input: EngineAdapterComputeInput, validated: Chess): SearchPosition => {
   const start = input.historyStartFen ?? STANDARD_FEN;
@@ -88,7 +85,7 @@ export const kernelTableForTesting = (): KernelTranspositionTable | undefined =>
 /** Empty entries between profiling samples without allocating a new table. */
 export const clearKernelSearchTable = (): void => { table?.clear(); history = undefined; };
 
-/** Search `game` (validated from `input`) with the kernel; SAN or null. May throw: callers fall back. */
+/** SAN of the kernel's move in `game` (validated from `input`), or null when the game is over. */
 export const searchKernelMove = (
   game: Chess,
   input: EngineAdapterComputeInput,
@@ -111,7 +108,6 @@ export const searchKernelMove = (
       const buffer = new Int32Array(MAX_MOVES);
       const rootOrder = Array.from(buffer.subarray(0, position.generateMoveCodes(buffer)));
       const previousOwnMove = previousOwnMoveFromHistory(position, input.history);
-      // getBestMove's openingPhase: the chess.js game's history is exactly input.history.
       const openingPhase = (input.history?.length ?? 0) < 8;
       const { softMs, hardMs } = resolveSearchDeadlinesMs(difficulty, input.timeLimitMs);
       const start = performance.now();
@@ -132,12 +128,7 @@ export const searchKernelMove = (
       selected = pickMoveFromTopBand(scored, difficulty, openingPhase, tuning, random);
     }
     commitSearchDiagnostics(completedDepth, partialDepth);
-    if (selected === undefined) return null;
-    const uci = moveCodeToUci(selected);
-    const san = moveToSan(game, { from: uci.slice(0, 2) as Square, to: uci.slice(2, 4) as Square,
-      promotion: uci[4] as PieceSymbol | undefined });
-    if (san === null) throw new Error('independent kernel returned an illegal root move');
-    return san;
+    return selected === undefined ? null : moveCodeToSan(game, selected);
   } finally {
     position.restore(checkpoint);
     setSearchCancellationCheck(); setSearchDeadline(Infinity);

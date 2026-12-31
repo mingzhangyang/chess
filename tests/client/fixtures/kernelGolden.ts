@@ -72,15 +72,10 @@ export const goldenCases = (): GoldenCase[] => {
     { name: 'repetition history', input: repetitionInput(), depth: 5 },
     ...randomGamePositions(8).map(([name, input]): GoldenCase => ({ name, input, depth: 4 })),
   ];
-  // Evaluation and pruning variants on a few positions.
+  // The play styles on a few positions.
   const variants: Array<[string, Partial<AiTuning>]> = [
     ['aggressive', { aiStyle: 'aggressive' }],
     ['defensive', { aiStyle: 'defensive' }],
-    ['untapered', { enableTaperedEval: false, enableTempoBonus: false }],
-    ['plain search', { enableLmrTable: false, enableHistoryMalus: false, enableCountermove: false, enableRfp: false, enableFp: false,
-      enableLmp: false, enableQDelta: false, enableNmpStaticGuard: false }],
-    ['plain eval', { enableNonlinearKingSafety: false, enableBackwardPawn: false, enableKnightOutpost: false,
-      enablePassedPawnKingDistance: false, enableRookBehindPassedPawn: false }],
   ];
   for (const [label, tuning] of variants) {
     cases.push({ name: `ply 40, ${label}`, input: history.get(40)!, depth: 5, tuning });

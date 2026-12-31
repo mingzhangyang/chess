@@ -1,16 +1,11 @@
 /**
  * Search of the independent kernel: root iteration, PVS, quiescence, pruning
  * and move-ordering heuristics, all on a SearchPosition with integer moves
- * (see moveCode.ts). No chess.js objects, square names or 8x8 grids.
+ * (see moveCode.ts). No chess.js objects, square names or 8x8 grids. The main
+ * search takes its moves from a staged MovePicker (movePicker.ts).
  *
- * The algorithm follows the frozen shared-code search (chessAISearchCore,
- * chessAIPvsSearch, chessAIQuiescence, chessAIRootSearch and their
- * heuristics) decision for decision, with one deliberate difference: the
- * main search takes its moves from a staged MovePicker (movePicker.ts)
- * instead of sorting all of them up front. That changes the order of moves
- * the reference treats as ties, so the trees and node counts differ.
- * tests/client/independentKernel.test.ts requires the reference's move and
- * score at fixed depths, and the legacy kernel's at the benchmark depths.
+ * tests/client/kernelGolden.test.ts holds the tree of the default features
+ * node for node.
  */
 import { searchState } from '../chessAISearchDiagnostics';
 import { checkSearchDeadline, setSearchDeadline } from '../chessAISearchTiming';
@@ -33,12 +28,12 @@ const MAX_LINE = 510;
 const TIME_CHECK_MASK = 255;
 const Q_TIME_CHECK_MASK = 63;
 
-// --- Heuristic constants, identical to chessAIMoveHeuristics (more in movePicker.ts) ---
+// --- Move-ordering constants (more in movePicker.ts) ---
 const MAX_KILLER_PLY = 10;
 /** Killer slots with allPlyKillers; deeper plies (never reached in practice) get none. */
 const MAX_KILLER_PLY_ALL = 127;
 
-// --- LMR table, identical to chessAISearchHeuristics ---
+// --- Late-move reductions ---
 const LMR_MAX = 64;
 const LMR_HISTORY_GOOD_THRESHOLD = 48;
 /** With historyLmr: this much history is worth one ply of reduction. */
@@ -49,6 +44,20 @@ for (let depth = 1; depth <= LMR_MAX; depth += 1) {
     LMR_TABLE[depth * (LMR_MAX + 1) + moveNumber] = Math.max(1, Math.round(0.77 + (Math.log(depth) * Math.log(moveNumber)) / 2.36));
   }
 }
+
+// --- Pruning limits (centipawns and plies) ---
+/** Null move only when the static evaluation is at most this far short of the bound. */
+const NULL_MOVE_MARGIN = 120;
+/** Quiescence skips a capture that cannot reach the window even with this much more. */
+const DELTA_MARGIN = 120;
+const LMP_DEPTH = 3;
+const LMP_MOVES = 6;
+const LMP_MOVES_PER_PLY = 2;
+const LMP_MARGIN = 180;
+const LMP_MARGIN_PER_PLY = 90;
+const FUTILITY_DEPTH = 2;
+const FUTILITY_MARGIN = 120;
+const FUTILITY_MARGIN_PER_PLY = 80;
 
 // --- Limits of the phase 16 features (centipawns and plies) ---
 const RFP_DEPTH = 6;
@@ -73,10 +82,9 @@ export type RootMove = { move: number; rawScore: number };
 export type PreviousOwnMove = { from: number; to: number; piece: number };
 
 /**
- * Search features that change the tree relative to the frozen reference
- * search (phase 10). Each was kept only after an SPRT match against the
- * kernel without it. REFERENCE_FEATURES turns them all off, so the
- * differential tests can still require the reference's move and score.
+ * Search features that change the tree (phases 10 to 16). A feature is on by
+ * default only after a match against the kernel without it. NO_FEATURES turns
+ * them all off.
  */
 export type KernelFeatures = {
   /** Null-move and delta pruning for the side to move at minimizing nodes too, not only the AI's. */
@@ -99,7 +107,7 @@ export type KernelFeatures = {
   iir: boolean;
   /** A root aspiration failure doubles the window instead of opening it completely. */
   aspirationWidening: boolean;
-  /** Evaluate with the Texel-tuned weights (kernelTunedWeights.ts, phase 11) instead of the shared evaluator's. */
+  /** Evaluate with the Texel-tuned weights (kernelTunedWeights.ts, phase 11) instead of the default ones. */
   tunedEvaluation: boolean;
   /** Key the table by the board alone, so move orders transpose and null-move subtrees use the table (positionKeyLow). */
   positionKey: boolean;
@@ -134,7 +142,7 @@ export type KernelFeatures = {
   /** A node that fails low keeps the table move it had, since none of its moves proved better. */
   keepTableMove: boolean;
 };
-export const REFERENCE_FEATURES: Readonly<KernelFeatures> = Object.freeze({
+export const NO_FEATURES: Readonly<KernelFeatures> = Object.freeze({
   symmetricPruning: false, persistentTable: false, seeQuiescence: false, seeOrdering: false, checkExtension: false,
   allPlyKillers: false, iir: false, aspirationWidening: false, tunedEvaluation: false,
   positionKey: false, colorHistory: false, gravityHistory: false, continuationHistory: false, historyLmr: false,
@@ -152,11 +160,10 @@ export const ALL_FEATURES: Readonly<KernelFeatures> = Object.freeze({
  * persistent table (accepted by SPRT), and static-exchange quiescence and
  * ordering (positive inside the accepted package). Phase 11
  * (search-position-phase11.md) added the tuned evaluation, accepted by SPRT
- * at 100 ms and at 1 s per move. The tests that compare the kernel with the
- * legacy search and the Texel scripts stay on this set.
+ * at 100 ms and at 1 s per move. The Texel scripts stay on this set.
  */
 export const PHASE_11_FEATURES: Readonly<KernelFeatures> = Object.freeze({
-  ...REFERENCE_FEATURES, persistentTable: true, seeQuiescence: true, seeOrdering: true, tunedEvaluation: true });
+  ...NO_FEATURES, persistentTable: true, seeQuiescence: true, seeOrdering: true, tunedEvaluation: true });
 /**
  * The default. Phase 16 (search-position-phase16.md) added the features its
  * matches accepted: first the package of ten that starts with symmetric
@@ -208,7 +215,8 @@ const selectionBand = (difficulty: string, openingPhase: boolean, tuning: AiTuni
 export const createHistoryTables = (features: Readonly<KernelFeatures>): QuietHistoryTables => new QuietHistoryTables({
   byColor: features.colorHistory, gravity: features.gravityHistory, continuation: features.continuationHistory });
 
-class Kernel {
+/** One search of `position` for the side `color`. Exported for tests of its rules. */
+export class Kernel {
   private readonly table: KernelTranspositionTable;
   private readonly killers = new Int32Array((MAX_KILLER_PLY_ALL + 1) * 2);
   private readonly killerPlyLimit: number;
@@ -284,7 +292,7 @@ class Kernel {
     this.table = table ?? new KernelTranspositionTable();
     this.isWhite = color === 'w';
     const weights = features.tunedEvaluation ? TUNED_KERNEL_EVAL_WEIGHTS : DEFAULT_KERNEL_EVAL_WEIGHTS;
-    this.evaluator = new KernelEvaluator(tuning, undefined, weights);
+    this.evaluator = new KernelEvaluator(tuning.aiStyle, undefined, weights);
     // The position sums the weights' material and piece-square tables; it can switch only here, at the root.
     const tables = pieceSquareTables(weights);
     position.usePieceSquareTables(tables.mg, tables.eg);
@@ -366,7 +374,6 @@ class Kernel {
     this.excluded = 0;
 
     const position = this.position;
-    const tuning = this.tuning;
     const inCheck = position.isInCheck();
     if (this.isDraw()) return inCheck && !position.hasLegalMove() ? this.matedScore(ply) : this.drawScore();
 
@@ -427,25 +434,12 @@ class Kernel {
       return staticEval;
     }
 
-    // Reverse futility pruning.
-    if (tuning.enableRfp && !inCheck && !isPvNode && depth <= tuning.rfpDepthLimit) {
-      const margin = tuning.rfpMarginBase + depth * tuning.rfpMarginPerDepth;
-      if (isMax ? staticEval - margin >= beta : staticEval + margin <= alpha) {
-        // A quiet stalemate must not be returned as a static score.
-        if (!position.hasLegalMove()) return this.drawScore();
-        searchState.rfpPruneCount += 1;
-        return staticEval;
-      }
-    }
-
     // Null-move pruning, off in endgames and without non-pawn material: if the
     // side to move could pass and still fail high (fail low, at a minimizing
-    // node), the node is cut. The reference prunes only the AI's nodes.
+    // node), the node is cut. Without symmetricPruning, only at the AI's nodes.
     if (allowNullMove && excluded === 0 && (isMax || this.symmetricPruning) && depth >= 3 && !inCheck
       && this.allowNullMovePruning(isMax) && position.hasLegalMove()) {
-      const guard = !tuning.enableNmpStaticGuard
-        || (isMax ? staticEval >= beta - tuning.nmpStaticGuardMargin : staticEval <= alpha + tuning.nmpStaticGuardMargin);
-      if (guard) {
+      if (isMax ? staticEval >= beta - NULL_MOVE_MARGIN : staticEval <= alpha + NULL_MOVE_MARGIN) {
         const R = this.adaptiveNullMove
           ? Math.min(depth - 1, 3 + Math.floor(depth / 4) + clamp(Math.floor(surplus / 200), 0, 2))
           : depth >= 5 ? 3 : 2;
@@ -484,9 +478,8 @@ class Kernel {
     const frame = this.pushFrame();
     const picker = this.pickers[frame];
     const quiets = this.quietStack[frame];
-    const useCountermove = tuning.enableCountermove;
     const counterIndex = previousMove ? this.countermoveIndex(previousMove) : -1;
-    const expectedCounter = useCountermove && counterIndex >= 0 ? this.countermoves[counterIndex] : 0;
+    const expectedCounter = counterIndex >= 0 ? this.countermoves[counterIndex] : 0;
     const killers = ply <= this.killerPlyLimit;
     const history = this.histories[frame];
     history.enter(position.sideToMove, this.line[ply + 1] | 0, this.line[ply] | 0);
@@ -515,18 +508,17 @@ class Kernel {
         // so every later quiet move would be pruned too: the picker drops
         // them without generating them. The counters count the first only.
         // Late-move pruning.
-        if (tuning.enableLmp && depth <= tuning.lmpDepthLimit
-          && moveIndex >= tuning.lmpMoveCountBase + depth * tuning.lmpMoveCountPerDepth) {
-          const evalMargin = tuning.lmpEvalMarginBase + depth * tuning.lmpEvalMarginPerDepth;
-          if (isMax ? staticEval + evalMargin <= alpha : staticEval - evalMargin >= beta) {
+        if (depth <= LMP_DEPTH && moveIndex >= LMP_MOVES + depth * LMP_MOVES_PER_PLY) {
+          const margin = LMP_MARGIN + depth * LMP_MARGIN_PER_PLY;
+          if (isMax ? staticEval + margin <= alpha : staticEval - margin >= beta) {
             searchState.lmpPruneCount += 1;
             picker.skipQuiets();
             continue;
           }
         }
         // Futility pruning.
-        if (tuning.enableFp && depth <= tuning.fpDepthLimit) {
-          const margin = tuning.fpMarginBase + depth * tuning.fpMarginPerDepth;
+        if (depth <= FUTILITY_DEPTH) {
+          const margin = FUTILITY_MARGIN + depth * FUTILITY_MARGIN_PER_PLY;
           if (isMax ? staticEval + margin <= alpha : staticEval - margin >= beta) {
             searchState.fpPruneCount += 1;
             picker.skipQuiets();
@@ -540,9 +532,7 @@ class Kernel {
       let reduction = 0;
       const losingCapture = this.widerLmr && !isQuiet && picker.atLosingCapture;
       if ((isQuiet || losingCapture) && !inCheck && depth >= 2 && (isPvNode ? this.widerLmr && moveIndex >= 3 : moveIndex >= 2)) {
-        reduction = tuning.enableLmrTable
-          ? LMR_TABLE[clamp(depth, 1, LMR_MAX) * (LMR_MAX + 1) + clamp(moveIndex + 1, 1, LMR_MAX)]
-          : 1;
+        reduction = LMR_TABLE[clamp(depth, 1, LMR_MAX) * (LMR_MAX + 1) + clamp(moveIndex + 1, 1, LMR_MAX)];
         if (isPvNode || losingCapture) reduction -= 1;
         if (this.killerScore(move, ply) > 0) reduction -= 1;
         if (isImproving) reduction -= 1;
@@ -602,8 +592,8 @@ class Kernel {
       if (beta <= alpha) {
         if (isQuiet) {
           this.storeKiller(move, ply);
-          history.update(move, depth, quiets, tuning.enableHistoryMalus ? quietCount : 0);
-          if (useCountermove && counterIndex >= 0) this.countermoves[counterIndex] = moveKey(move);
+          history.update(move, depth, quiets, quietCount);
+          if (counterIndex >= 0) this.countermoves[counterIndex] = moveKey(move);
         }
         break;
       }
@@ -663,7 +653,6 @@ class Kernel {
     if (this.qDeadline()) return 0;
 
     const position = this.position;
-    const tuning = this.tuning;
     const inCheck = position.isInCheck();
     const originalAlpha = alpha;
     const originalBeta = beta;
@@ -715,10 +704,10 @@ class Kernel {
       // A capture that loses material in the exchange cannot raise the stand-pat score.
       if (this.seeQuiescence && !inCheck && !movePromotion(move) && position.exchangeLoss(move) < 0) continue;
       position.makeMoveCode(move);
-      if ((isMax || this.symmetricPruning) && !inCheck && !movePromotion(move) && tuning.enableQDelta) {
+      if ((isMax || this.symmetricPruning) && !inCheck && !movePromotion(move)) {
         // Delta pruning, unless the capture gives check: even winning the
         // captured piece cannot bring the score back into the window.
-        const gain = VALUE[moveCaptured(move)] + tuning.qDeltaMargin;
+        const gain = VALUE[moveCaptured(move)] + DELTA_MARGIN;
         if ((isMax ? standPat + gain < alpha : standPat - gain > beta) && !position.isInCheck()) { position.undo(); continue; }
       }
       const value = this.quiescence(alpha, beta, !isMax, ply + 1);

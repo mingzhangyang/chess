@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess, type Move } from 'chess.js';
 import { SearchPosition, squareFromAlgebraic, type SearchMove } from '../../src/utils/chess-ai/searchPosition';
-import { generateMoves, makeMove, undoMove } from '../../src/utils/chess-ai/chessAIBoardOps';
 
 const INITIAL = new Chess().fen();
 const toMove = (uci: string): SearchMove => ({
@@ -171,12 +170,12 @@ test('nested reference move trees preserve state through every make and undo', (
     if (depth === 0) return 1;
     const before = snapshot(position);
     let leaves = 0;
-    for (const move of generateMoves(game)) {
+    for (const move of game.moves({ verbose: true })) {
       position.makeMove(fromChessMove(move));
-      makeMove(game, move);
+      game.move(move);
       checkAgainstChess(position, game, 'reference move tree');
       leaves += walk(game, position, depth - 1);
-      undoMove(game);
+      game.undo();
       position.undo();
       assert.deepEqual(snapshot(position), before, 'every tree edge must restore its parent');
     }

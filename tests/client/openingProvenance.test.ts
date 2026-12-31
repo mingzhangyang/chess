@@ -1,5 +1,5 @@
 /**
- * getBestMove's steps before the search (game over, easy, opening books) must
+ * The steps before the search (game over, easy, opening books) must
  * not depend on whether the caller supplies the ply count and the
  * standard-opening provenance, and the worker must supply them only when its
  * request proves them. Supplying them skips two whole-game chess.js replays
@@ -8,11 +8,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { getBestMove, hasStandardOpeningProvenance, resetOpeningState, type AiTuning } from '../../src/utils/chessAI';
+import {
+  getMoveWithoutSearch, hasStandardOpeningProvenance, resetOpeningState, resolveAiTuning, type AiTuning, type KnownGameContext,
+} from '../../src/utils/chessAI';
 import type { EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
-import { createGameFromInput, knownBestMoveContext, resolveTsTuning, TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { createGameFromInput, knownGameContext, resolveTsTuning, TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
 
-const STAGE = 'search-stage';
+/** The move before any search; undefined when the search must choose. */
+const early = (game: Chess, difficulty: string, tuning: Partial<AiTuning>, known?: KnownGameContext) =>
+  getMoveWithoutSearch(game, difficulty, resolveAiTuning(tuning), known);
 const seeded = (seed: number) => () => {
   seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
   return seed / 4294967296;
@@ -39,7 +43,7 @@ const TUNINGS: Array<Partial<AiTuning>> = [
   { openingBookEnabled: false, openingBookMaxPly: 0 },
 ];
 
-/** Every call of a sequence with fresh opening state, a seeded random source and the search cut off by a stage. */
+/** Every call of a sequence with fresh opening state and a seeded random source. */
 const runSequence = (difficulty: string, tuning: Partial<AiTuning>, seed: number, supplyContext: boolean) => {
   const original = Math.random;
   const random = seeded(seed);
@@ -49,10 +53,7 @@ const runSequence = (difficulty: string, tuning: Partial<AiTuning>, seed: number
   try {
     return LINES.map((line) => {
       const game = play(line);
-      const options = supplyContext
-        ? { searchStage: () => STAGE, plyCount: line.length, standardOpeningProvenance: true }
-        : { searchStage: () => STAGE };
-      return [getBestMove(game, difficulty, tuning, undefined, options), draws];
+      return [early(game, difficulty, tuning, supplyContext ? { plyCount: line.length, standardOpeningProvenance: true } : undefined), draws];
     });
   } finally {
     Math.random = original;
@@ -65,9 +66,9 @@ test('known ply count and provenance leave every step before the search unchange
     const label = `${difficulty} ${JSON.stringify(tuning)} seed ${seed}`;
     const computed = runSequence(difficulty, tuning, seed, false);
     assert.deepEqual(runSequence(difficulty, tuning, seed, true), computed, label);
-    // The sequences really exercise the books and the search stage.
-    if (difficulty === 'hard' && tuning.openingBookEnabled) assert.ok(computed.some(([move]) => move !== STAGE), label);
-    if (difficulty !== 'easy') assert.ok(computed.some(([move]) => move === STAGE), label);
+    // The sequences really reach both the books and the search.
+    if (difficulty === 'hard' && tuning.openingBookEnabled) assert.ok(computed.some(([move]) => move !== undefined), label);
+    if (difficulty !== 'easy') assert.ok(computed.some(([move]) => move === undefined), label);
   }
 });
 
@@ -78,12 +79,12 @@ test('games that do not start from the standard position keep their computed pro
   for (const difficulty of ['medium', 'hard']) {
     const tuning = { openingBookEnabled: true, openingBookMaxPly: 10 };
     resetOpeningState();
-    const without = getBestMove(custom, difficulty, tuning, undefined, { searchStage: () => STAGE });
+    const without = early(custom, difficulty, tuning);
     resetOpeningState();
     // Only the ply count is supplied: provenance is still computed (false).
-    const withPly = getBestMove(custom, difficulty, tuning, undefined, { searchStage: () => STAGE, plyCount: 2 });
+    const withPly = early(custom, difficulty, tuning, { plyCount: 2 });
     assert.equal(withPly, without);
-    assert.equal(without, STAGE);
+    assert.equal(without, undefined);
   }
 });
 
@@ -104,7 +105,7 @@ test('the worker supplies the ply count and provenance only when its request pro
   ];
   for (const input of inputs) {
     const game = createGameFromInput(input);
-    const known = knownBestMoveContext(input);
+    const known = knownGameContext(input);
     assert.equal(known.plyCount, game.history().length, JSON.stringify(input));
     if (known.standardOpeningProvenance !== undefined) {
       assert.equal(known.standardOpeningProvenance, hasStandardOpeningProvenance(game), JSON.stringify(input));
@@ -129,19 +130,18 @@ test('with the known context, a request past the book replays no chess.js histor
       resetOpeningState();
       calls = 0;
       const root = createGameFromInput({ ...input, difficulty });
-      assert.equal(getBestMove(root, difficulty, input.tuning, undefined, { searchStage: () => STAGE }), STAGE);
+      assert.equal(early(root, difficulty, input.tuning), undefined);
       const computed = calls;
       calls = 0;
-      assert.equal(getBestMove(root, difficulty, input.tuning, undefined,
-        { searchStage: () => STAGE, ...knownBestMoveContext({ ...input, difficulty }) }), STAGE);
+      assert.equal(early(root, difficulty, input.tuning, knownGameContext({ ...input, difficulty })), undefined);
       // Without it: the ply count and the provenance replay (the book lookup is already skipped past its range).
       assert.ok(computed >= 2, `${difficulty}: ${computed} history calls without the context`);
       assert.equal(calls, 0, `${difficulty}: history calls with the context`);
-      // The kernel request as a whole replays no history either.
+      // The request as a whole replays no history either.
       calls = 0;
-      const move = await new TsEngineAdapter().computeBestMove({ ...input, difficulty, timeLimitMs: 50, tsSearchKernel: 'independent' });
+      const move = new TsEngineAdapter().computeBestMove({ ...input, difficulty, timeLimitMs: 50 });
       assert.ok(move && game.moves().includes(move));
-      assert.equal(calls, 0, `${difficulty}: history calls in a kernel request`);
+      assert.equal(calls, 0, `${difficulty}: history calls in a request`);
     }
   } finally {
     Chess.prototype.history = original;

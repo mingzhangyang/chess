@@ -46,11 +46,10 @@ window.profileReset = () => new Promise((resolve) => {
 // The same runtime on the page's main thread, where CDP CPU throttling applies
 // (it does not reach dedicated workers). A cross-check only: loaded on demand.
 window.profileSearchMainThread = async (request) => {
-  const [{ handleAiComputeRequest }, { clearCountermoves, clearHistory, clearTranspositionTable, getLastSearchDiagnostics },
-    { clearLoadedKernelSearchTable }] = await Promise.all([
-    import('../../src/workers/aiWorkerRuntime'), import('../../src/utils/chessAI'),
-    import('../../src/workers/tsEngineAdapter')]);
-  clearTranspositionTable(); clearHistory(); clearCountermoves(); clearLoadedKernelSearchTable();
+  const [{ handleAiComputeRequest }, { getLastSearchDiagnostics }, { clearKernelSearchTable }] = await Promise.all([
+    import('../../src/workers/aiWorkerRuntime'), import('../../src/utils/chess-ai/chessAISearchDiagnostics'),
+    import('../../src/utils/chess-ai/independent/kernelEngine')]);
+  clearKernelSearchTable();
   const telemetry: string[] = [];
   const started = performance.now();
   const response = await handleAiComputeRequest(request, {
@@ -75,33 +74,31 @@ runButton.addEventListener('click', async () => {
   runButton.disabled = true;
   const { default: positions } = await import('./positions.json');
   const table = document.getElementById('results') as HTMLTableElement;
-  table.innerHTML = '<tr><th>Ply</th><th>Search</th><th>Visits/s (median)</th><th>Completed depth</th><th>ms</th></tr>';
+  table.innerHTML = '<tr><th>Ply</th><th>Visits/s (median)</th><th>Completed depth</th><th>ms</th></tr>';
   const status = document.getElementById('status')!;
-  const request = (backend: string, ply: '40' | '80', requestId: number) => ({
-    type: 'compute-best-move', requestId, fen: positions[ply].fen, history: positions[ply].history, difficulty: 'expert', backend: 'ts',
-    tuning: { openingBookEnabled: false }, timeLimitMs: 1000, ...(backend === 'kernel' ? { tsSearchKernel: 'independent' } : {}),
-  });
-  const reset = () => new Promise<number>((resolve) => { pendingCalibration = resolve; worker.postMessage({ type: 'reset-search-state' }); });
-  const rows: Array<Record<string, unknown>> = [];
+  const plies = ['40', '80'] as const;
   let id = 1;
+  const search = async (ply: '40' | '80') => {
+    await window.profileReset();
+    return window.profileSearch({ type: 'compute-best-move', requestId: id++, fen: positions[ply].fen, history: positions[ply].history,
+      difficulty: 'expert', backend: 'ts', tuning: { openingBookEnabled: false }, timeLimitMs: 1000 });
+  };
+  const rows: Array<Record<string, unknown>> = [];
   status.textContent = 'warming up';
-  for (const ply of ['40', '80'] as const) for (const backend of ['ts', 'kernel']) { await reset(); await window.profileSearch(request(backend, ply, id++)); }
+  for (const ply of plies) await search(ply);
   const calibrationMs = await window.profileCalibrate();
-  for (const ply of ['40', '80'] as const) {
-    const samples: Record<string, ProfileResult[]> = { ts: [], kernel: [] };
-    for (let sample = 0; sample < 3; sample += 1) for (const backend of sample % 2 ? ['kernel', 'ts'] : ['ts', 'kernel']) {
-      status.textContent = `ply ${ply}, ${backend}, sample ${sample + 1}/3`;
-      await reset();
-      samples[backend].push(await window.profileSearch(request(backend, ply, id++)));
+  for (const ply of plies) {
+    const samples: ProfileResult[] = [];
+    for (let sample = 1; sample <= 3; sample += 1) {
+      status.textContent = `ply ${ply}, sample ${sample}/3`;
+      samples.push(await search(ply));
     }
-    for (const backend of ['ts', 'kernel']) {
-      const rates = samples[backend].map((r) => (r.diagnostics.nodes + r.diagnostics.qNodes) / (r.elapsedMs / 1000)).sort((a, b) => a - b);
-      const row = { ply, backend, visitsPerSecond: Math.round(rates[1]), completedDepth: samples[backend].map((r) => r.diagnostics.completedDepth).join('/'),
-        elapsedMs: samples[backend].map((r) => Math.round(r.elapsedMs)).join('/'), moves: samples[backend].map((r) => r.bestMove).join(' '),
-        telemetry: samples[backend].flatMap((r) => r.telemetry) };
-      rows.push(row);
-      table.insertAdjacentHTML('beforeend', `<tr><td>${ply}</td><td>${backend === 'ts' ? 'existing TS' : 'kernel'}</td><td>${row.visitsPerSecond}</td><td>${row.completedDepth}</td><td>${row.elapsedMs}</td></tr>`);
-    }
+    const rates = samples.map((r) => (r.diagnostics.nodes + r.diagnostics.qNodes) / (r.elapsedMs / 1000)).sort((a, b) => a - b);
+    const row = { ply, visitsPerSecond: Math.round(rates[1]), completedDepth: samples.map((r) => r.diagnostics.completedDepth).join('/'),
+      elapsedMs: samples.map((r) => Math.round(r.elapsedMs)).join('/'), moves: samples.map((r) => r.bestMove).join(' '),
+      telemetry: samples.flatMap((r) => r.telemetry) };
+    rows.push(row);
+    table.insertAdjacentHTML('beforeend', `<tr><td>${ply}</td><td>${row.visitsPerSecond}</td><td>${row.completedDepth}</td><td>${row.elapsedMs}</td></tr>`);
   }
   status.textContent = 'done';
   (document.getElementById('json') as HTMLTextAreaElement).value = JSON.stringify({ userAgent: navigator.userAgent,

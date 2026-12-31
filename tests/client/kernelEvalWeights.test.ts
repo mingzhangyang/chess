@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
 import { PIECE_SQUARE_EG, PIECE_SQUARE_MG } from '../../src/utils/chess-ai/evaluationTables';
 import {
   DEFAULT_KERNEL_EVAL_WEIGHTS, flattenWeights, pieceSquareTables, unflattenWeights, WEIGHT_COUNT, WEIGHT_FIELDS, WEIGHT_OFFSETS,
@@ -72,44 +71,15 @@ test('a position switched to other piece-square tables keeps exact sums through 
 });
 
 test('changed weights change the kernel evaluation in the expected direction', () => {
-  const tuning = { ...DEFAULT_AI_TUNING };
   const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
-  const base = new KernelEvaluator(tuning).evaluate(new SearchPosition(fen), 'w');
+  const base = new KernelEvaluator('balanced').evaluate(new SearchPosition(fen), 'w');
   // Ten more tempo for the side to move.
-  const tempo = new KernelEvaluator(tuning, 12, withChange((v) => { v[WEIGHT_OFFSETS.tempo] += 10; }));
+  const tempo = new KernelEvaluator('balanced', 12, withChange((v) => { v[WEIGHT_OFFSETS.tempo] += 10; }));
   assert.equal(tempo.evaluate(new SearchPosition(fen), 'w'), base + 10);
   // A knight worth 24 more in both phases, on a board where only white has one.
-  const knights = new KernelEvaluator(tuning, 12, withChange((v) => { v[WEIGHT_OFFSETS.materialMg + 2] += 24; v[WEIGHT_OFFSETS.materialEg + 2] += 24; }));
+  const knights = new KernelEvaluator('balanced', 12, withChange((v) => { v[WEIGHT_OFFSETS.materialMg + 2] += 24; v[WEIGHT_OFFSETS.materialEg + 2] += 24; }));
   const unbalanced = '4k3/8/8/8/8/8/8/1N2K3 w - - 0 1';
-  const plain = new KernelEvaluator(tuning).evaluate(new SearchPosition(unbalanced), 'w');
+  const plain = new KernelEvaluator('balanced').evaluate(new SearchPosition(unbalanced), 'w');
   assert.equal(knights.evaluate(new SearchPosition(unbalanced), 'w'), plain + 24);
   assert.equal(knights.evaluate(new SearchPosition(unbalanced), 'b'), -(plain + 24));
-});
-
-test('the kernel pawn structure with default weights equals the shared one in both phases', async () => {
-  const { evaluatePawnStructure, lastPassedPawnScore, DEFAULT_EVAL_WEIGHTS } = await import('../../src/utils/chess-ai/chessAIEvaluation');
-  const { kernelPawnStructure } = await import('../../src/utils/chess-ai/independent/kernelEvaluation');
-  let seed = 99;
-  const random = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
-  const out = [0, 0];
-  for (let trial = 0; trial < 5000; trial += 1) {
-    const mine = new Uint8Array(8); const theirs = new Uint8Array(8);
-    // Pawns on ranks 1..6 (indices), random density.
-    for (let file = 0; file < 8; file += 1) {
-      for (let rank = 1; rank < 7; rank += 1) {
-        if (random(6) === 0) mine[file] |= 1 << rank;
-        else if (random(6) === 0) theirs[file] |= 1 << rank;
-      }
-    }
-    for (const white of [true, false]) for (const enableBackwardPawn of [true, false]) {
-      const tuning = { ...DEFAULT_AI_TUNING, enableBackwardPawn };
-      const sharedPassed = new Uint8Array(8); const kernelPassed = new Uint8Array(8);
-      const total = evaluatePawnStructure(mine, theirs, white ? 'w' : 'b', tuning, sharedPassed, DEFAULT_EVAL_WEIGHTS);
-      const passed = lastPassedPawnScore();
-      kernelPawnStructure(mine, theirs, white, tuning, kernelPassed, DEFAULT_KERNEL_EVAL_WEIGHTS, out);
-      assert.deepEqual(kernelPassed, sharedPassed);
-      assert.equal(out[0], total - passed + (passed * DEFAULT_EVAL_WEIGHTS.passedPawnMgPct) / 100);
-      assert.equal(out[1], total - passed + (passed * DEFAULT_EVAL_WEIGHTS.passedPawnEgPct) / 100);
-    }
-  }
 });

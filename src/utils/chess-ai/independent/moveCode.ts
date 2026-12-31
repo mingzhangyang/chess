@@ -1,3 +1,5 @@
+import type { Chess } from 'chess.js';
+
 /**
  * Integer move encoding for the independent kernel. One move is a
  * non-negative 24-bit integer, never 0 (a move cannot go from a8 to a8):
@@ -44,4 +46,12 @@ const PROMOTION_LETTERS = '  nbrq';
 export const moveCodeToUci = (move: number): string => {
   const from = moveFrom(move); const to = moveTo(move); const promotion = movePromotion(move);
   return `${FILES[from & 7]}${8 - (from >> 3)}${FILES[to & 7]}${8 - (to >> 3)}${promotion ? PROMOTION_LETTERS[promotion] : ''}`;
+};
+
+/** SAN of `move`, which must be legal in `game`. */
+export const moveCodeToSan = (game: Chess, move: number): string => {
+  const uci = moveCodeToUci(move);
+  const legal = game.moves({ verbose: true }).find(({ lan }) => lan === uci);
+  if (!legal) throw new Error(`illegal engine move ${uci} in ${game.fen()}`);
+  return legal.san;
 };

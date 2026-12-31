@@ -1,19 +1,18 @@
 /**
  * The production worker runtime and adapters (src/workers/aiWorkerRuntime.ts,
- * tsEngineAdapter.ts, the kernel chunk) behind a message wrapper that also
+ * tsEngineAdapter.ts) behind a message wrapper that also
  * reports the search diagnostics, which the production entry
  * (chessAiWorker.ts) does not post.
  */
 import { handleAiComputeRequest } from '../../src/workers/aiWorkerRuntime';
-import { clearCountermoves, clearHistory, clearTranspositionTable, getLastSearchDiagnostics } from '../../src/utils/chessAI';
-import { clearLoadedKernelSearchTable } from '../../src/workers/tsEngineAdapter';
+import { getLastSearchDiagnostics } from '../../src/utils/chess-ai/chessAISearchDiagnostics';
+import { clearKernelSearchTable } from '../../src/utils/chess-ai/independent/kernelEngine';
 import { calibrationWork } from './calibration';
 
 self.addEventListener('message', async (event: MessageEvent<unknown>) => {
   if ((event.data as { type?: string })?.type === 'reset-search-state') {
-    // The existing search keeps its table and history heuristics across
-    // requests; reset them so that a repeated benchmark position starts cold.
-    clearTranspositionTable(); clearHistory(); clearCountermoves(); clearLoadedKernelSearchTable();
+    // The table outlives a request: a repeated benchmark position must start cold.
+    clearKernelSearchTable();
     self.postMessage({ type: 'calibration-result', elapsedMs: 0, value: 0 });
     return;
   }

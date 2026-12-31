@@ -1,24 +1,20 @@
-/** Phase 13.1 symmetric per-backend V8 CPU workload.
- * Bundle with esbuild, then run Node separately with
- * --backend=legacy and --backend=independent.
+/** The kernel's V8 CPU profile over a fixed search workload.
+ * Bundle with esbuild, then run with
  * --profile-output=/absolute/file.cpuprofile (Inspector records only the loop).
- * Summarise each via cpu-profile-summary.mjs <profile-dir> profileMeasuredSearch 25 --measured-window.
- * This stable root excludes the setup self-play from attributed samples.
+ * Summarise with cpu-profile-summary.mjs <profile-dir> profileMeasuredSearch 25 --measured-window.
+ * This stable root excludes the warmup from attributed samples.
  */
 import { Session } from 'node:inspector';
 import { writeFileSync } from 'node:fs';
-import { searchForComparison, type ComparisonOptions } from '../../src/utils/chess-ai/independentSearch';
+import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { selfPlayHistoryPositions } from '../../tests/client/fixtures/selfPlayHistory';
 
-const backendArg = process.argv.find((a) => a.startsWith('--backend='))?.slice(10) ?? 'independent';
-if (!['legacy','independent'].includes(backendArg)) throw new Error('invalid --backend option');
-const backend = backendArg as ComparisonOptions['backend'];
 const positions = selfPlayHistoryPositions([40,80]);
 for (const ply of [40,80]) searchForComparison({
-  backend, input: positions.get(ply)!, timeLimitMs:400, random:()=>0 });
+  input: positions.get(ply)!, timeLimitMs:400, random:()=>0 });
 
 function profileMeasuredSearch(ply:number) {
-  return searchForComparison({ backend, input:positions.get(ply)!, timeLimitMs:400, random:()=>0 });
+  return searchForComparison({ input:positions.get(ply)!, timeLimitMs:400, random:()=>0 });
 }
 // Inspector starts AFTER fixture generation and warmup, so even rootless GC
 // belongs to this measured window. Whole-process --cpu-prof cannot do this.
@@ -49,7 +45,7 @@ const seconds=(performance.now()-start)/1000;
 const { profile } = await post('Profiler.stop');
 session.disconnect();
 writeFileSync(output, JSON.stringify(profile), {flag:'wx'});
-console.log(JSON.stringify({backend,root:'profileMeasuredSearch',searches:samples.length,
+console.log(JSON.stringify({root:'profileMeasuredSearch',searches:samples.length,
   seconds:Number(seconds.toFixed(2)),visitsPerSecond:Math.round(visits/seconds),
   fixtures:[...positions].map(([ply,input])=>({ply,fen:input.fen,history:input.history})),
   note:'Inspector window excludes fixture generation and warmup. Visits count main + quiescence; they are not comparable work units',samples}));

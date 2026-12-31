@@ -11,12 +11,10 @@
  * (tests/research/texelTuner.test.ts). The constants are the terms that are
  * not weighted: mop-up and the passed pawns' king distance.
  */
-import {
-  countRooksBehindPassedPawns, evaluateMopUp, evaluatePassedPawnKingDistance, hasKnightOutpost, MAX_PHASE, POPCOUNT8,
-  type EvaluationTuning,
-} from '../../../src/utils/chess-ai/chessAIEvaluation';
 import { DEFAULT_KERNEL_EVAL_WEIGHTS, WEIGHT_FIELDS, WEIGHT_OFFSETS, type KernelEvalWeights } from '../../../src/utils/chess-ai/independent/kernelEvalWeights';
-import { kernelMobility, kingZoneAttackUnits } from '../../../src/utils/chess-ai/independent/kernelEvaluation';
+import {
+  evaluateMopUp, hasKnightOutpost, kernelMobility, kingZoneAttackUnits, MAX_PHASE, PASSED_PAWN_KING_DISTANCE_FACTOR, POPCOUNT8,
+} from '../../../src/utils/chess-ai/independent/kernelEvaluation';
 import type { SearchPosition } from '../../../src/utils/chess-ai/searchPosition';
 
 export type WeightClass = 'mg' | 'eg' | 'flat' | 'fixed';
@@ -32,7 +30,7 @@ export const WEIGHT_CLASS: readonly WeightClass[] = WEIGHT_FIELDS.flatMap((field
 
 export type PositionFeatures = {
   phase: number;
-  /** +1 white to move, -1 black, 0 with the tempo bonus off. */
+  /** +1 white to move, -1 black. */
   tempoSign: number;
   constMg: number;
   constEg: number;
@@ -47,10 +45,35 @@ const atOrAhead = (rank: number, white: boolean): number => (white ? (2 << rank)
 const ahead = (rank: number, white: boolean): number => (white ? (1 << rank) - 1 : 0xff & ~((2 << rank) - 1));
 const hasBit = (mask: number, rank: number): boolean => rank >= 0 && rank < 8 && ((mask >> rank) & 1) === 1;
 
+/** How much nearer our king is to the promotion squares of our passed pawns than theirs. */
+const passedPawnKingDistance = (passed: Uint8Array, white: boolean, ownKing: number, enemyKing: number): number => {
+  const promotionRank = white ? 0 : 7;
+  let score = 0;
+  for (let file = 0; file < 8; file += 1) {
+    const distance = (king: number) => Math.abs((king >> 3) - promotionRank) + Math.abs((king & 7) - file);
+    for (let rank = 0; rank < 8; rank += 1) {
+      if (!hasBit(passed[file], rank)) continue;
+      const advancement = Math.max(1, 7 - (white ? rank : 7 - rank));
+      score += Math.trunc(((distance(enemyKing) - distance(ownKing)) * PASSED_PAWN_KING_DISTANCE_FACTOR * advancement) / 4);
+    }
+  }
+  return score;
+};
+
+/** Passed pawns with a rook of their side behind them, further from the promotion rank. */
+const rooksBehindPassed = (passed: Uint8Array, rooks: Uint8Array, white: boolean): number => {
+  let count = 0;
+  for (let file = 0; file < 8; file += 1) {
+    for (let rank = 0; rank < 8; rank += 1) {
+      if (hasBit(passed[file], rank) && (rooks[file] & ~atOrAhead(rank, white) & 0xff) !== 0) count += 1;
+    }
+  }
+  return count;
+};
+
 /** Linear features of `position` (any FEN-built or reached SearchPosition), from white's side. */
-export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuning,
+export const extractFeatures = (position: SearchPosition,
   weights: KernelEvalWeights = DEFAULT_KERNEL_EVAL_WEIGHTS): PositionFeatures => {
-  if (!tuning.enableTaperedEval || tuning.aiStyle !== 'balanced') throw new Error('only the balanced tapered evaluation is modelled');
   const acc = new Map<number, number>();
   const add = (index: number, value: number) => { if (value !== 0) acc.set(index, (acc.get(index) ?? 0) + value); };
   const both = (mgIndex: number, egIndex: number, value: number) => { add(mgIndex, value); add(egIndex, value); };
@@ -86,7 +109,7 @@ export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuni
       if (rank === (white ? 1 : 6)) both(O.rookSeventhRankMg, O.rookSeventhRankEg, sign);
       if (POPCOUNT8[(white ? rooks.w : rooks.b)[file]] >= 2) both(O.doubledRooksMg, O.doubledRooksEg, sign);
     }
-    if (type === 2 && tuning.enableKnightOutpost && hasKnightOutpost(rank, file, white, own, enemy)) {
+    if (type === 2 && hasKnightOutpost(rank, file, white, own, enemy)) {
       both(O.knightOutpostMg, O.knightOutpostEg, sign);
     }
   }
@@ -114,7 +137,7 @@ export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuni
           const advancement = white ? 7 - rank : rank;
           both(O.passedPawnMg + advancement, O.passedPawnEg + advancement, sign);
           passed[color][file] |= 1 << rank;
-        } else if (tuning.enableBackwardPawn && ((left | right) & blockers) === 0 && ((oppLeft | oppRight) & ahead(rank, white)) !== 0) {
+        } else if (((left | right) & blockers) === 0 && ((oppLeft | oppRight) & ahead(rank, white)) !== 0) {
           both(O.backwardPawnMg, O.backwardPawnEg, sign);
         }
         const behind = white ? rank + 1 : rank - 1;
@@ -125,11 +148,10 @@ export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuni
   const wk = position.whiteKingSquare; const bk = position.blackKingSquare;
   let constMg = 0; let constEg = 0;
   if (passed.w.some((m) => m !== 0) || passed.b.some((m) => m !== 0)) {
-    const kingDistanceNet = evaluatePassedPawnKingDistance(passed.w, 'w', wk >> 3, wk & 7, bk >> 3, bk & 7, tuning)
-      - evaluatePassedPawnKingDistance(passed.b, 'b', bk >> 3, bk & 7, wk >> 3, wk & 7, tuning);
+    const kingDistanceNet = passedPawnKingDistance(passed.w, true, wk, bk) - passedPawnKingDistance(passed.b, false, bk, wk);
     constMg += Math.trunc(kingDistanceNet / 2);
     constEg += kingDistanceNet;
-    const rooksBehind = countRooksBehindPassedPawns(passed.w, rooks.w, 'w', tuning) - countRooksBehindPassedPawns(passed.b, rooks.b, 'b', tuning);
+    const rooksBehind = rooksBehindPassed(passed.w, rooks.w, true) - rooksBehindPassed(passed.b, rooks.b, false);
     both(O.rookBehindPassedMg, O.rookBehindPassedEg, rooksBehind);
   }
 
@@ -151,7 +173,7 @@ export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuni
     }
     const units = kingZoneAttackUnits(position, king, color, weights);
     add(O.kingZoneAttack, sign * units);
-    if (tuning.enableNonlinearKingSafety && units > 0) add(O.kingZoneAttackQuadratic, sign * Math.floor((units * units) / 64));
+    if (units > 0) add(O.kingZoneAttackQuadratic, sign * Math.floor((units * units) / 64));
   }
 
   const pawnCount = (m: Uint8Array) => m.reduce((s, v) => s + POPCOUNT8[v], 0);
@@ -161,7 +183,7 @@ export const extractFeatures = (position: SearchPosition, tuning: EvaluationTuni
   const entries = [...acc.entries()].filter(([, v]) => v !== 0).sort((a, b) => a[0] - b[0]);
   return {
     phase: Math.max(0, Math.min(MAX_PHASE, position.phaseWeight)),
-    tempoSign: tuning.enableTempoBonus ? position.sideToMove : 0,
+    tempoSign: position.sideToMove,
     constMg, constEg,
     index: Int32Array.from(entries.map(([i]) => i)),
     coef: Float64Array.from(entries.map(([, v]) => v)),

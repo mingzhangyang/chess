@@ -10,7 +10,6 @@ import {
   isStockfishDifficulty,
   isStockfishSkillAdjustable,
   resolveAiSearchTimeMs,
-  resolveAiWorkerCount,
   resolveAiWorkerResponseTimeoutMs,
   resolveStockfishDefaultMoveTimeMs,
   resolveStockfishMaxMoveTimeMs,
@@ -37,7 +36,6 @@ test('Stockfish presets lock both engine parameters and watchdog budgets', () =>
       assert.equal(resolveAiWorkerResponseTimeoutMs('stockfish-wasm', level, requested), ms + STOCKFISH_WORKER_RESPONSE_GRACE_MS);
       assert.equal(resolveAiFallbackTimeLimit(level, requested, 100), ms - 100);
     }
-    assert.equal(resolveAiWorkerCount('stockfish-wasm', level, true, 16), 1);
   }
   assert.equal(resolveSearchTimeLimit('grandmaster', undefined), 8000);
 });

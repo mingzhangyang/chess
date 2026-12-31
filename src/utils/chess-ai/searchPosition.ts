@@ -85,7 +85,6 @@ const WHITE_QUEEN_SIDE = 2;
 const BLACK_KING_SIDE = 4;
 const BLACK_QUEEN_SIDE = 8;
 const NO_SQUARE = -1;
-const PROMOTIONS = ['n', 'b', 'r', 'q'] as const;
 const CASTLING_KEYS = 12 * 64;
 const EP_KEYS = CASTLING_KEYS + 16;
 const TURN_KEY = EP_KEYS + 8;
@@ -1185,11 +1184,6 @@ export class SearchPosition {
 
   /** Legal captures, en passant and all promotions, even quiet promotions. */
   generateTacticalMoves(): SearchMove[] { return this.generateMoves(true); }
-
-  /** In check, quiescence must consider every legal evasion, including quiet ones. */
-  generateQuiescenceMoves(): SearchMove[] {
-    return this.isInCheck() ? this.generateLegalMoves() : this.generateTacticalMoves();
-  }
 
   /** Hash en-passant only when at least one capture is actually legal. */
   private findLegalEnPassantFile(): number {

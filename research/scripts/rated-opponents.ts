@@ -94,7 +94,7 @@ const playShard = async (): Promise<void> => {
       const move = await ('skill' in opponent
         ? adapter('stockfish-wasm').computeBestMove({ ...input, difficulty: 'custom', stockfishSkillLevel: opponent.skill, timeLimitMs: opponent.ms })
         : 'tsMs' in opponent
-        ? adapter('ts').computeBestMove({ ...input, difficulty: Math.random() < opponent.easyMoveShare ? 'easy' : 'hard', timeLimitMs: opponent.tsMs, tsSearchKernel: 'independent' })
+        ? adapter('ts').computeBestMove({ ...input, difficulty: Math.random() < opponent.easyMoveShare ? 'easy' : 'hard', timeLimitMs: opponent.tsMs })
         : computeRatedMove(opponent, input, adapter));
       if (!move) throw new Error(`no move in ${game.fen()}`);
       play(move);

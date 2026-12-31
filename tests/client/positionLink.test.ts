@@ -12,10 +12,10 @@ test('a position link is readable: slashes stay, spaces become underscores', () 
 });
 
 test('a position link round-trips and keeps other parameters', () => {
-  const url = withPosition('https://chess.example/?aiKernel=default#x', AFTER_E4);
-  assert.match(url, /^https:\/\/chess\.example\/\?aiKernel=default&fen=.*#x$/);
+  const url = withPosition('https://chess.example/?theme=dark#x', AFTER_E4);
+  assert.match(url, /^https:\/\/chess\.example\/\?theme=dark&fen=.*#x$/);
   assert.equal(positionFromUrl(url), AFTER_E4);
-  assert.equal(withPosition(url, null), 'https://chess.example/?aiKernel=default#x');
+  assert.equal(withPosition(url, null), 'https://chess.example/?theme=dark#x');
 });
 
 test('links written by hand, with spaces or plus signs, also read', () => {
@@ -32,7 +32,7 @@ test('anything that is not shaped like a FEN is ignored', () => {
 
 test('the shared link carries only the page and the position, not the room', () => {
   assert.equal(
-    positionLink('https://chess.example/fr/?room=ABCDEFGHJK&aiKernel=default#x', AFTER_E4),
+    positionLink('https://chess.example/fr/?room=ABCDEFGHJK&theme=dark#x', AFTER_E4),
     'https://chess.example/fr/?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR_b_KQkq_e3_0_1',
   );
 });

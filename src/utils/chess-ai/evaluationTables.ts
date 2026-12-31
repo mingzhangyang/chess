@@ -1,5 +1,5 @@
 /**
- * Evaluation constants shared by the evaluator (chessAIEvaluation.ts) and by
+ * Evaluation constants shared by the evaluator (kernelEvaluation.ts) and by
  * SearchPosition, which keeps the material and piece-square sums of the
  * tapered evaluation up to date on every move. This module imports nothing,
  * so SearchPosition can use it without an import cycle.
