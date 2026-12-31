@@ -324,6 +324,7 @@ export default function GameRoom({
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
   // An AI agent cannot answer undo, swap, draw or restart requests.
   const opponentIsAgent = !!myColor && users.some((user) => user.agent && user.color !== myColor);
+  const agentQuiet = opponentIsAgent && users.some((user) => user.agent && user.quiet);
   const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
   const canRestart = canRequestRoomAction && !(isMatched && opponentMissing)
     && !(opponentIsAgent && isGameStarted && !isGameFinished);
@@ -422,10 +423,10 @@ export default function GameRoom({
     if (gameResult) return resultLine;
     if (game.isCheck()) return t('game.check');
     return t(
-      roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim }),
+      roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim, agentQuiet }),
       { minutes: CLAIM_WAIT_MS / 60_000 },
     );
-  }, [claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
+  }, [agentQuiet, claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
 
   const displayName = useCallback(
     (user: RoomUser | undefined) => user?.agent ? t('agent.label', { name: user.name }) : user?.name,

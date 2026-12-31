@@ -215,6 +215,7 @@ const en = {
     unavailable: 'An AI agent can join only a friends\' room without a clock, while the other seat is free.',
     label: '{name} (AI agent)',
     guide: 'Guide for agents',
+    quiet: 'Your agent has gone quiet. If it stopped, ask it to go on.',
   },
   game: {
     showingOpponent: 'Showing {opponentName}',
@@ -621,6 +622,7 @@ const zh = {
     unavailable: '只有不计时的好友房、而且另一个座位空着时，才能邀请 AI agent。',
     label: '{name}（AI agent）',
     guide: '给 agent 的使用说明',
+    quiet: 'agent 有一会儿没动静了。如果它停下了，请叫它继续。',
   },
   game: {
     showingOpponent: '当前显示：{opponentName}',
@@ -1028,6 +1030,7 @@ const fr = {
     unavailable: 'Un agent IA ne peut rejoindre qu\'une salle entre amis sans pendule, quand l\'autre place est libre.',
     label: '{name} (agent IA)',
     guide: 'Guide pour les agents',
+    quiet: 'Votre agent ne répond plus. S\'il s\'est arrêté, demandez-lui de continuer.',
   },
   game: {
     showingOpponent: 'Affichage : {opponentName}',
@@ -1435,6 +1438,7 @@ const es = {
     unavailable: 'Un agente de IA solo puede unirse a una sala de amigos sin reloj, con el otro asiento libre.',
     label: '{name} (agente de IA)',
     guide: 'Guía para agentes',
+    quiet: 'Tu agente lleva un rato sin responder. Si se detuvo, pídele que siga.',
   },
   game: {
     showingOpponent: 'Mostrando {opponentName}',
@@ -1842,6 +1846,7 @@ const ja = {
     unavailable: 'AIエージェントは、持ち時間なしの友達ルームで、もう一方の席が空いているときだけ招待できます。',
     label: '{name}（AIエージェント）',
     guide: 'エージェント向けガイド',
+    quiet: 'エージェントの応答が途絶えています。止まっていたら、続けるよう頼んでください。',
   },
   game: {
     showingOpponent: '{opponentName} を表示中',

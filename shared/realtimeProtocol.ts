@@ -8,6 +8,8 @@ export interface RoomUser {
   color: PlayerColor | null;
   /** An AI agent playing through the MCP server, not a person in a browser. */
   agent?: boolean;
+  /** An agent that has not called for a while and may have stopped. */
+  quiet?: boolean;
 }
 
 export interface ChatMessage {

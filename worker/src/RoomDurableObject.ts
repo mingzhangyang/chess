@@ -28,7 +28,7 @@ import { RoomStateStore } from './RoomStateStore';
 import { SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
-import { AGENT_USER_ID, AgentSeat } from './AgentSeat';
+import { AGENT_USER_ID, AgentSeat, type AgentStatus } from './AgentSeat';
 import { describeEnding, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
@@ -144,8 +144,8 @@ export class RoomDurableObject {
     maxRequests: MAX_AGENT_CALLS_PER_WINDOW,
     windowMs: AGENT_RATE_WINDOW_MS,
   });
-  /** Whether the last room state told everyone the agent was there. */
-  private agentShownPresent = false;
+  /** The status in the last room state. Null after a restart or hibernation: nobody knows what was sent. */
+  private agentShownStatus: AgentStatus | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -348,8 +348,8 @@ export class RoomDurableObject {
     if (this.fillOpenSeats(now)) {
       this.syncRoomStateToAll();
       await this.persistOccupancy();
-    } else if (this.agentShownPresent !== this.agent.isPresent(now)) {
-      // The agent went quiet: its opponent may now claim the win.
+    } else if (this.agent.color && this.agentShownStatus !== this.agent.status(now)) {
+      // The agent went quiet or is gone. Then its opponent may claim the win.
       this.syncRoomStateToAll();
     }
     if (this.expiresAt <= now) {
@@ -372,9 +372,9 @@ export class RoomDurableObject {
     if (opening) {
       deadlines.push(opening);
     }
-    const agentAway = this.agent.awayAt(Date.now());
-    if (agentAway !== null) {
-      deadlines.push(agentAway);
+    const agentStatusEnd = this.agent.statusEndsAt(Date.now());
+    if (agentStatusEnd !== null) {
+      deadlines.push(agentStatusEnd);
     }
     const flag = this.roomState.flagFallsAt();
     if (flag !== null) {
@@ -963,7 +963,14 @@ export class RoomDurableObject {
   private roomUsers(now: number): RoomUser[] {
     const users = this.sessions.users();
     if (this.agent.isPresent(now) && this.agent.color) {
-      users.push({ id: AGENT_USER_ID, name: this.agent.name, role: 'player', color: this.agent.color, agent: true });
+      users.push({
+        id: AGENT_USER_ID,
+        name: this.agent.name,
+        role: 'player',
+        color: this.agent.color,
+        agent: true,
+        ...(this.agent.status(now) === 'quiet' && { quiet: true }),
+      });
     }
     return users;
   }
@@ -1075,7 +1082,6 @@ export class RoomDurableObject {
       return { error: 'not-joined' };
     }
 
-    const wasPresent = this.agentShownPresent;
     this.agent.touch(now);
     await this.persistAgent();
     let error: string | undefined;
@@ -1089,8 +1095,8 @@ export class RoomDurableObject {
         error = this.roomState.isFinished() ? 'game-over' : 'game-not-running';
       }
     }
-    if (!wasPresent && this.agent.isPresent(now) && !this.agentShownPresent) {
-      // Back after going quiet: the opponent can no longer claim the win.
+    if (this.agentShownStatus !== this.agent.status(now)) {
+      // Back after going quiet. If it had been gone, the opponent can no longer claim the win.
       this.syncRoomStateToAll();
     }
     return { ...(error && { error }), state: this.agentState() };
@@ -1167,7 +1173,7 @@ export class RoomDurableObject {
   private syncRoomStateToAll(): void {
     const now = Date.now();
     const users = this.roomUsers(now);
-    this.agentShownPresent = this.agent.isPresent(now);
+    this.agentShownStatus = this.agent.status(now);
     this.wakeAgentWaiters();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();

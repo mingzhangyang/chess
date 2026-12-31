@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { AGENT_AWAY_MS } from '../../worker/src/AgentSeat';
+import { AGENT_AWAY_MS, AGENT_QUIET_MS } from '../../worker/src/AgentSeat';
 import type { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 import type { AgentRoomRequest } from '../../worker/src/mcp';
 import { createRoom, findLastMessage, flushAsyncWork, joinRoom, seatOf, sendTo, type TestSession } from './roomHarness';
@@ -168,9 +168,12 @@ test('an agent that goes quiet mid-game can be claimed against', async (t) => {
   await humanMove(room, host, 'e4');
   await agentCall(room, { op: 'move', secret, move: 'e5' });
   await humanMove(room, host, 'Nf3');
-  assert.equal(state.storage.alarmAt, Date.now() + AGENT_AWAY_MS);
+  assert.equal(state.storage.alarmAt, Date.now() + AGENT_QUIET_MS);
+  tick(AGENT_QUIET_MS);
+  await room.alarm();
+  assert.equal(state.storage.alarmAt, Date.now() + AGENT_AWAY_MS - AGENT_QUIET_MS);
 
-  tick(AGENT_AWAY_MS);
+  tick(AGENT_AWAY_MS - AGENT_QUIET_MS);
   await room.alarm();
   const roomState = findLastMessage(host.client.incoming, 'room-state')?.payload as { claimInMs: number; users: unknown[] };
   assert.equal(roomState.claimInMs, 0);
@@ -223,4 +226,61 @@ test('an agent calling too often is slowed down', async () => {
   }
   assert.equal(answers.at(-1), 'rate-limited');
   assert.equal(answers.filter((error) => error === 'rate-limited').length, 2);
+});
+
+/** A room with an idle socket sleeps between messages. The next event builds the object anew. */
+async function wakeFromHibernation(state: Awaited<ReturnType<typeof seatedAgent>>['state']) {
+  return (await createRoom(state)).room;
+}
+
+test('the player learns that the agent is gone although the room slept in the meantime', async (t) => {
+  const tick = freezeTime(t);
+  const { room, state, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  await humanMove(room, host, 'Nf3');
+
+  tick(AGENT_AWAY_MS);
+  const awake = await wakeFromHibernation(state);
+  await awake.alarm();
+  const roomState = findLastMessage(host.client.incoming, 'room-state')?.payload as { claimInMs: number; users: unknown[] };
+  assert.equal(roomState.users.length, 1);
+  assert.equal(roomState.claimInMs, 0);
+});
+
+test('an agent that stops calling shows as quiet long before it counts as gone', async (t) => {
+  const tick = freezeTime(t);
+  const { room, state, host, secret } = await seatedAgent();
+  const quiet = () => (findLastMessage(host.client.incoming, 'room-state')?.payload as { users: { quiet?: boolean }[] })
+    .users.map((user) => !!user.quiet);
+  assert.deepEqual(quiet(), [false, false]);
+
+  tick(AGENT_QUIET_MS);
+  const awake = await wakeFromHibernation(state);
+  await awake.alarm();
+  assert.deepEqual(quiet(), [false, true]);
+
+  await agentCall(awake, { op: 'state', secret });
+  assert.deepEqual(quiet(), [false, false]);
+});
+
+test('an agent that keeps calling causes no room updates', async (t) => {
+  const tick = freezeTime(t);
+  const { room, host, secret } = await seatedAgent();
+  const before = host.client.incoming.length;
+  for (let i = 0; i < 10; i += 1) {
+    tick(25_000);
+    await agentCall(room, { op: 'state', secret });
+    await room.alarm();
+  }
+  assert.equal(host.client.incoming.length, before);
+});
+
+test('a room without an agent gets no extra update when it wakes', async () => {
+  const { room, state } = await createRoom();
+  const host = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  const awake = await wakeFromHibernation(state);
+  const before = host.client.incoming.length;
+  await awake.alarm();
+  assert.equal(host.client.incoming.length, before);
 });
