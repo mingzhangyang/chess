@@ -6,9 +6,11 @@
  *
  * An opponent is `<Stockfish Elo>:<easy move share>`, or
  * `ts:<ms>:<easy move share>` for the app's own search, as a yardstick that
- * shares no code with Stockfish. With --b-engine <script> and --b-nodes <count>,
- * b plays another UCI engine for Node, such as the previous Stockfish with the
- * search it had in the app. Colors alternate, and each opening is played twice.
+ * shares no code with Stockfish, or `skill:<level>:<ms>` for Stockfish at a
+ * skill level on one thread (20 is full strength). With --b-engine <script>
+ * and --b-nodes <count>, b plays another UCI engine for Node, such as the
+ * previous Stockfish with the search it had in the app. Colors alternate, and
+ * each opening is played twice.
  * Prints a's score and the rating difference.
  */
 import { spawn } from 'node:child_process';
@@ -27,7 +29,11 @@ const arg = (name: string, fallback?: string): string => {
   if (value === undefined) throw new Error(`--${name} is required`);
   return value;
 };
-const parseOpponent = (text: string): RatedOpponent | { tsMs: number; easyMoveShare: number } => {
+const parseOpponent = (text: string): RatedOpponent | { tsMs: number; easyMoveShare: number } | { skill: number; ms: number } => {
+  if (text.startsWith('skill:')) {
+    const [, skill, ms] = text.split(':').map(Number);
+    return { skill, ms };
+  }
   if (text.startsWith('ts:')) {
     const [, ms, easyMoveShare] = text.split(':').map(Number);
     return { tsMs: ms, easyMoveShare: easyMoveShare || 0 };
@@ -85,7 +91,9 @@ const playShard = async (): Promise<void> => {
       const opponent = aMoves ? a : b;
       const { adapter } = sides[aMoves ? 'a' : 'b'];
       const input = { fen: game.fen(), history, historyStartFen, historyTruncated: false, difficulty: 'rated' };
-      const move = await ('tsMs' in opponent
+      const move = await ('skill' in opponent
+        ? adapter('stockfish-wasm').computeBestMove({ ...input, difficulty: 'custom', stockfishSkillLevel: opponent.skill, timeLimitMs: opponent.ms })
+        : 'tsMs' in opponent
         ? adapter('ts').computeBestMove({ ...input, difficulty: Math.random() < opponent.easyMoveShare ? 'easy' : 'hard', timeLimitMs: opponent.tsMs, tsSearchKernel: 'independent' })
         : computeRatedMove(opponent, input, adapter));
       if (!move) throw new Error(`no move in ${game.fen()}`);
