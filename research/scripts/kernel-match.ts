@@ -15,6 +15,8 @@
  * With --stockfish-elo, Stockfish runs in Node instead, on one thread at
  * UCI_Elo and the app's fixed node count (as in the level test), so it does
  * not compete with the kernel for cores and shards can run in parallel.
+ * Its results are in kernel-vs-stockfish19-elo<N>-*; those without the version
+ * are from stockfish.wasm 0.10.0 at 200,000 nodes (search-position-phase16.md).
  * --kernel-root plays the kernel of another worktree:
  *
  *   node --import tsx research/scripts/kernel-match.ts --opponent stockfish --stockfish-elo 2250 --shard 0/4
@@ -36,8 +38,7 @@
  * the games already there. A game cut off midway is replayed from its start.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Chess } from 'chess.js';
 import { HARD_OPENING_BOOK, COMMITTED_LINES_BLACK, COMMITTED_LINES_WHITE } from '../../src/utils/chess-ai/chessAIOpenings';
@@ -45,6 +46,7 @@ import { clearCountermoves, clearHistory, clearTranspositionTable, getLastSearch
 import { describeGameResult } from '../../src/utils/gameResult';
 import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { startStockfishProcess } from './stockfish-node';
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string): string => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
@@ -57,7 +59,7 @@ const KERNEL_ROOT = option('--kernel-root', '.');
 const GAMES = Number(option('--games', '200'));
 /** Suffix for a rerun with another kernel version, e.g. --tag phase10 (keeps earlier results apart). */
 const TAG = args.includes('--tag') ? `-${option('--tag', '')}` : '';
-const DIR = OPPONENT === 'ts' ? `research/results/kernel-match${TAG}` : `research/results/kernel-vs-stockfish-${STOCKFISH_ELO === undefined ? `skill${SKILL}` : `elo${STOCKFISH_ELO}`}-${MOVE_TIME_MS}ms${TAG}`;
+const DIR = OPPONENT === 'ts' ? `research/results/kernel-match${TAG}` : `research/results/kernel-vs-${STOCKFISH_ELO === undefined ? `stockfish-skill${SKILL}` : `stockfish19-elo${STOCKFISH_ELO}`}-${MOVE_TIME_MS}ms${TAG}`;
 const SUMMARY = OPPONENT === 'ts' ? 'research/results/kernel-match-summary.json' : `${DIR}-summary.json`;
 const OPENING_COUNT = 100;
 const MAX_PLIES = 400;
@@ -113,15 +115,9 @@ const limitedStockfishMover = async (stockfishElo: number): Promise<MatchEngines
   const kernelAdapter = await load('src/workers/tsEngineAdapter.ts') as typeof import('../../src/workers/tsEngineAdapter');
   const { getLastSearchDiagnostics: getKernelDiagnostics } =
     await load('src/utils/chess-ai/chessAISearchDiagnostics.ts') as typeof import('../../src/utils/chess-ai/chessAISearchDiagnostics');
-  // Node's fetch does not read the paths Stockfish loads its wasm file from.
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!isAbsolute(url) && !url.startsWith('file://')) return nativeFetch(input, init);
-    return new Response(await readFile(isAbsolute(url) ? url : new URL(url)), { headers: { 'content-type': 'application/wasm' } });
-  };
   const kernel = new kernelAdapter.TsEngineAdapter();
-  const stockfish = new StockfishWasmAdapter({ resolveThreads: () => 1, resolveHashMb: () => 16, initTimeoutMs: 20_000 });
+  const stockfish = new StockfishWasmAdapter({ resolveThreads: () => 1, resolveHashMb: () => 16, initTimeoutMs: 20_000,
+    createEngine: startStockfishProcess() });
   const mover: Mover = async (engine, fen, history) => {
     if (engine === 'ts') {
       return { san: await stockfish.computeBestMove({ fen, history, difficulty: 'rated', stockfishElo }), depth: null, partial: false };
@@ -276,5 +272,4 @@ if (args.includes('--report')) {
 } else {
   const [shard, shards] = option('--shard', '0/1').split('/').map(Number);
   await play(shard, shards);
-  process.exit(0); // Stockfish's threads would keep the process alive.
 }

@@ -110,10 +110,17 @@ How to read them:
 The gain is checked against an engine that shares no code with the kernel,
 because phase 11's first self-play gain, +132, shrank to +6 there.
 
-**Setup:** Stockfish on one thread at a fixed `UCI_Elo` and 200,000 nodes per
-move, as in the level test. The kernel gets 300 ms per move, always plays its
-best move and uses no opening book. Both kernels play the same openings and
-colors.
+**Setup:** `stockfish.wasm` 0.10.0, the app's Stockfish at the time, on one
+thread at a fixed `UCI_Elo` and 200,000 nodes per move, as in the level test
+then. The kernel gets 300 ms per move, always plays its best move and uses no
+opening book. Both kernels play the same openings and colors.
+
+**The app has since moved to Stockfish 19** at 50,000 nodes, where the same
+`UCI_Elo` means another strength. These scores do not carry over to it. The
+difference between the two kernels was measured with one and the same opponent
+and stands. `kernel-match.ts --stockfish-elo` now plays Stockfish 19 and writes
+to `kernel-vs-stockfish19-elo*`; to repeat this match, check out
+`61fbe8b` from the pull request of this phase.
 
 | Stockfish | Kernel | Games | W / D / L | Score | Elo (paired 95%) | Mean depth |
 | --- | --- | ---: | --- | ---: | --- | ---: |
@@ -153,7 +160,8 @@ both kernels got the same time per move (281 to 286 ms).
 
 ## Checks
 
-- Lint, build and all 990 tests pass with the new default.
+- Lint, build, all unit tests and the browser tests pass with the new default,
+  also after merging Stockfish 19.
 - The golden search trees were regenerated, since the default tree changed on
   purpose. With the flags off they had matched node for node.
 - In one endgame the old default sees a mate at depth 11 after 197,000 nodes.
