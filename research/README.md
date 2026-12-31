@@ -23,6 +23,8 @@ This directory is a local research memory system for upgrading single-player AI 
   - Directly checkable task list for progress tracking across sessions.
 - `rated-opponents.md`
   - How the ratings of the level-test opponents were measured.
+- `tiny-eval/`
+  - An evaluation in 509 bytes, weights included, and what it is worth in games.
 - `session-handoff-template.md`
   - Structured template for cross-session progress handoff.
 - `phaseA-benchmark-2026-03-03.md`

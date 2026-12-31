@@ -1,5 +1,8 @@
 # Independent TypeScript search: phase 11, evaluation tuning
 
+**The weights were tuned again in [phase 17](search-position-phase17.md).** The
+tuned weights described here are in `results/texel/tuned-weights.json`.
+
 [Phase 10](search-position-phase10.md) took most of the easy search gains.
 This phase tunes the kernel's evaluation weights on its own self-play
 positions (Texel tuning) and gates the result with the same SPRT matches.

@@ -3,7 +3,7 @@
  *
  *   node --import tsx research/scripts/texel/tune.ts --extract   # games -> positions.jsonl (filtered, deduplicated)
  *   node --import tsx research/scripts/texel/tune.ts --tune      # positions -> tuned-weights.json and tune-summary.json
- *   node --import tsx research/scripts/texel/tune.ts --emit      # tuned-weights.json -> independent/kernelTunedWeights.ts
+ *   node --import tsx research/scripts/texel/tune.ts --emit      # tuned-weights.json (or --out) -> independent/kernelTunedWeights.ts
  *
  * Positions come from research/results/texel/games (selfplay.ts) in game-id
  * order, so the deduplication is deterministic. Games are split into a
@@ -25,6 +25,10 @@ const option = (name: string, fallback: string): string => (args.includes(name) 
 const ROOT = 'research/results/texel';
 const GAMES_DIR = `${ROOT}/games`;
 const POSITIONS = `${ROOT}/positions.jsonl`;
+/** What --tune reads: the game results, or Stockfish's judgement (label.ts). */
+const TUNE_POSITIONS = option('--positions', POSITIONS);
+/** Weights to start from and to be pulled toward; without it, the shared evaluator's. */
+const START = option('--start', '');
 const STEPS = option('--steps', '8,4,2,1').split(',').map(Number);
 const MAX_PASSES = Number(option('--max-passes', '200'));
 const MIN_POSITIONS = Number(option('--min-positions', '1000'));
@@ -70,15 +74,16 @@ const fieldOf = (index: number): string => {
 };
 
 const tuneWeights = () => {
-  if (!existsSync(POSITIONS)) throw new Error('run --extract first');
-  const positions = readFileSync(POSITIONS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as DataPosition);
+  if (!existsSync(TUNE_POSITIONS)) throw new Error('run --extract first, or label.ts for its positions');
+  const positions = readFileSync(TUNE_POSITIONS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as DataPosition);
   const sets = { train: [] as DataPosition[], validation: [] as DataPosition[] };
   for (const p of positions) sets[splitTrainValidation(p.game)].push(p);
   const build = (list: DataPosition[]) => buildDataset(
     list.map((p) => extractFeatures(new SearchPosition(p.fen), DEFAULT_AI_TUNING)), list.map((p) => p.result));
   const train = build(sets.train);
   const validation = build(sets.validation);
-  const start = flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS);
+  const start = START ? Float64Array.from((JSON.parse(readFileSync(START, 'utf8')) as { weights: number[] }).weights)
+    : flattenWeights(DEFAULT_KERNEL_EVAL_WEIGHTS);
   const k = fitK(train, start);
   const error = (data: typeof train, w: ArrayLike<number>) => meanSquaredError(data, evaluateAll(data, w), k);
   const before = { train: error(train, start), validation: error(validation, start),
@@ -106,7 +111,7 @@ const tuneWeights = () => {
   unflattenWeights(tuned);
   writeFileSync(OUT, `${JSON.stringify({ k, fields: WEIGHT_FIELDS.map((f) => f.name), weights: Array.from(tuned) })}\n`);
   writeFileSync(SUMMARY, `${JSON.stringify({ k, trainPositions: train.count, validationPositions: validation.count, steps: STEPS, minPositions: MIN_POSITIONS, l2: L2,
-    bestPass: best.pass, before, after, passes, changedWeights: changes.length, changes }, null, 2)}\n`);
+    bestPass: best.pass, before, after, passes, ...(START ? { start: START } : {}), ...(TUNE_POSITIONS === POSITIONS ? {} : { positions: TUNE_POSITIONS }), changedWeights: changes.length, changes }, null, 2)}\n`);
   console.log('after', after, `${changes.length} weights changed, best pass ${best.pass}`);
 };
 
@@ -125,10 +130,10 @@ const emit = () => {
     return `  ${name}: ${row(value as number[])},`;
   }).join('\n');
   const source = `/**
- * The kernel's Texel-tuned evaluation weights (phase 11), used with the
- * tunedEvaluation kernel feature. Written by research/scripts/texel/tune.ts
- * --emit from research/results/texel/tuned-weights.json (K = ${k.toFixed(4)});
- * see research/search-position-phase11.md. Do not edit by hand.
+ * The kernel's Texel-tuned evaluation weights, used with the tunedEvaluation
+ * kernel feature. Written by research/scripts/texel/tune.ts --emit --out
+ * ${OUT} (K = ${k.toFixed(4)}); see
+ * research/search-position-phase17.md. Do not edit by hand.
  */
 import type { KernelEvalWeights } from './kernelEvalWeights';
 

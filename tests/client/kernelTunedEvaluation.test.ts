@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DEFAULT_AI_TUNING } from '../../src/utils/chess-ai/chessAITuning';
 import { searchState } from '../../src/utils/chess-ai/chessAISearchDiagnostics';
 import { setSearchDeadline } from '../../src/utils/chess-ai/chessAISearchTiming';
@@ -33,6 +34,11 @@ test('the tuned weights are a complete, valid weight set', () => {
   // The weights the tuner never changes.
   assert.deepEqual(TUNED_KERNEL_EVAL_WEIGHTS.kingAttackByType, DEFAULT_KERNEL_EVAL_WEIGHTS.kingAttackByType);
   assert.equal(TUNED_KERNEL_EVAL_WEIGHTS.kingSafetyPct, DEFAULT_KERNEL_EVAL_WEIGHTS.kingSafetyPct);
+});
+
+test('the tuned weights are the recorded result of the tuner', () => {
+  const recorded = JSON.parse(readFileSync('research/results/texel/stockfish-weights.json', 'utf8')) as { weights: number[] };
+  assert.deepEqual(Array.from(flattenWeights(TUNED_KERNEL_EVAL_WEIGHTS)), recorded.weights);
 });
 
 test('with the flag the kernel evaluates with the tuned weights, without it with the defaults', () => {

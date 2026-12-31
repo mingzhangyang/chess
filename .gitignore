@@ -20,3 +20,5 @@ screenshot*.png
 
 # Texel positions: regenerated from the committed games by research/scripts/texel/tune.ts --extract
 research/results/texel/positions.jsonl
+# The same positions with Stockfish's judgement: research/scripts/texel/label.ts
+research/results/texel/positions-stockfish.jsonl
