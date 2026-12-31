@@ -52,8 +52,8 @@ In a friends' room without a clock, tap **Let my AI agent play**. Add the addres
 - Open the **vs Computer** tab and choose **Level test**. Your self-assessment only picks the first opponent. Every next opponent is the one closest to your estimated level, and colors alternate.
 - There are no take-backs, restarts or color swaps, and resigning counts as a loss. You can leave a game and continue it later. The test is stored only in the browser.
 - After six games the lobby shows the range that contains your rating with 80% probability, about 400 points wide. It narrows to about 300 points after ten games and 200 after twenty. A range that goes past the weakest or strongest opponent is shown as “Below” or “Above”.
-- From 1350 to 1950 the opponents are Stockfish limited with `UCI_Elo`. From 300 to 1200 they are Stockfish at 1350 with a share of moves from the Easy level. All of them search a fixed number of positions, so a fast device does not make them stronger. `src/utils/ratedOpponents.ts` holds the shares and [the calibration notes](research/rated-opponents.md) show how they were measured.
-- The scale is Stockfish’s own, set by games between engines. The result is an estimate, not a FIDE rating.
+- The opponents are Stockfish limited with `UCI_Elo`. The weaker ones also take a share of their moves from the Easy level. All of them search a fixed number of positions, so a fast device does not make them stronger. `src/utils/ratedOpponents.ts` holds the settings and [the calibration notes](research/rated-opponents.md) show how they were measured.
+- The scale is the one of `UCI_Elo` in the Stockfish version that the test began with, set by games between engines. Later versions are matched to it, so that saved results stay valid. The result is an estimate, not a FIDE rating.
 - If Stockfish fails, a level-test game waits for **Retry**. It never switches to another engine, because the opponent’s strength would no longer be known.
 
 ## Famous games
