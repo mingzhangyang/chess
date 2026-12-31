@@ -45,3 +45,10 @@ test('a quiet agent is named while its move is awaited, also the first one', () 
 test('a spectator learns why the free seat cannot be taken', () => {
   assert.equal(roomStatusKey({ ...white, myColor: null, agentAwaited: true }), 'agent.seatReserved');
 });
+
+test('a player who invited an agent waits for the agent, not for just anyone', () => {
+  const waiting = { ...white, opponentMissing: true, opponentSeen: false, agentAwaited: true } as const;
+  assert.equal(roomStatusKey(waiting), 'agent.awaited');
+  assert.equal(roomStatusKey({ ...waiting, opponentSeen: true }), 'game.opponentOffline');
+  assert.equal(roomStatusKey({ ...waiting, started: true }), 'game.opponentOffline');
+});

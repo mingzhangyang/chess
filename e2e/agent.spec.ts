@@ -90,6 +90,45 @@ test('a phone shows that the agent wrote something', async ({ browser, request }
   await expect(page.getByRole('button', { name: 'Open chat', exact: true })).toBeVisible();
 });
 
+test('from the lobby a phone goes straight to the invite, and to the board once the agent is there', async ({ browser, request }) => {
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
+  const page = await (await browser.newContext({ ...phone, locale: 'en-US' })).newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'My AI agent' }).click();
+  await expect(page.getByText('Why did you play c5?')).toBeVisible();
+  await page.getByLabel('Your name').fill('Alice');
+  const start = page.getByRole('button', { name: 'Play my AI agent' });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await start.click();
+
+  const message = page.getByTestId('agent-invite-message');
+  await expect(message).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Copy message' })).toHaveClass(/button-accent/);
+  const code = /([A-Z0-9]{10}\.[A-Za-z0-9]{32})/.exec((await message.textContent()) ?? '')![1];
+
+  // The menu can be closed: the invite is one tap away.
+  await page.getByRole('button', { name: 'Hide controls' }).last().click();
+  await expect(page.locator('[role=status]:not([aria-hidden=true] *)', { hasText: 'Waiting for your agent to join' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Invite your AI agent' }).click();
+  await expect(message).toBeInViewport();
+
+  await callTool(request, 'join_game', { code, name: 'Claude' });
+  await expect(message).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open chat' })).toBeVisible();
+  await move(page, 'e2', 'e4');
+  expect((await callTool(request, 'wait_for_turn', { code })).structuredContent).toMatchObject({ status: 'your_turn' });
+});
+
+test('leaving a game with an agent goes back to where it began', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'My AI agent' }).click();
+  await page.getByLabel('Your name').fill('Alice');
+  await page.getByRole('button', { name: 'Play my AI agent' }).click();
+  await expect(page.getByTestId('agent-invite-message')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave room' }).click();
+  await expect(page.getByRole('button', { name: 'Play my AI agent' })).toBeVisible();
+});
+
 test('the guide for agents is served', async ({ page }) => {
   await page.goto('/agents/');
   await expect(page.getByRole('heading', { name: 'Guide for AI agents' })).toBeVisible();

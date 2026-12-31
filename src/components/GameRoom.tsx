@@ -7,7 +7,7 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
+import { Bot, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
 import { CLAIM_WAIT_MS, type AgentInvitePayload, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
@@ -50,6 +50,8 @@ interface GameRoomProps {
   timeControl?: TimeControl;
   /** The color given by the matchmaker. */
   matchedColor?: PlayerColor;
+  /** The player opened the room for their AI agent, so the invite comes up by itself. */
+  bringsAgent?: boolean;
   /** Given when the opponent was found by matching: leaves and looks for someone else. */
   onNewOpponent?: () => void;
   onLeave: () => void;
@@ -66,6 +68,7 @@ export default function GameRoom({
   userName,
   timeControl,
   matchedColor,
+  bringsAgent = false,
   onNewOpponent,
   onLeave,
   isDark,
@@ -336,6 +339,18 @@ export default function GameRoom({
   const canInvite = opponentMissing && !isMatched;
   // Agents play friends' games without a clock. Once seated they show as the opponent.
   const canInviteAgent = canInvite && !clock && !isGameFinished;
+  // On a phone the invite is in the menu, which makes way for the board once the agent is there.
+  const agentInviteStep = useRef<'open' | 'close' | null>(bringsAgent ? 'open' : null);
+  useEffect(() => {
+    if (agentInviteStep.current === 'open' && canInviteAgent) {
+      agentInviteStep.current = 'close';
+      socket?.emit('create-agent-invite');
+      setShowControls(true);
+    } else if (agentInviteStep.current === 'close' && opponentIsAgent) {
+      agentInviteStep.current = null;
+      setShowControls(isDesktopLayout);
+    }
+  }, [canInviteAgent, isDesktopLayout, opponentIsAgent, setShowControls, socket]);
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
@@ -542,6 +557,13 @@ export default function GameRoom({
               ariaLabel: t('game.newOpponent'),
               onClick: onNewOpponent!,
               primary: true,
+            } : canInviteAgent && agentAwaited && !isGameStarted ? {
+              key: 'invite-agent',
+              icon: Bot,
+              label: t('game.invite'),
+              ariaLabel: t('agent.title'),
+              onClick: () => setShowControls(true),
+              primary: true,
             } : canInvite && !isGameStarted ? {
               key: 'invite',
               icon: UserPlus,
@@ -657,7 +679,7 @@ export default function GameRoom({
               type="button"
               onClick={() => (onNewOpponent ? onNewOpponent() : void invite())}
               disabled={isMatched && !canReplaceOpponent}
-              className={`${opponentMissing && !canClaimWin && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
+              className={`${opponentMissing && !canClaimWin && !agentAwaited && (isMatched || !isGameStarted) ? 'button-accent' : 'button-neutral'} flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45`}
             >
               {isMatched
                 ? <UserSearch aria-hidden="true" className="h-4 w-4" />

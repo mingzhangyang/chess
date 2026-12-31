@@ -42,6 +42,25 @@ test('each lobby page has one accented button: the next step', () => {
   assert.equal(accents(lobby()), 1);
   assert.equal(accents(lobby({ savedGame: saved, onResumeSinglePlayer: noop })), 1);
   assert.equal(accents(lobby({ openFamousGames: true })), 0);
+  assert.equal(accents(lobby({ openAgent: true })), 1);
+});
+
+test('playing your own AI agent is one of the ways to play, whichever tab is open', () => {
+  for (const props of [{}, { savedGame: saved, onResumeSinglePlayer: noop }, { openFamousGames: true }]) {
+    assert.match(lobby(props), /<button[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*My AI agent<\/button>/);
+  }
+});
+
+test('the agent tab shows what it is like, asks for a name and starts without a time control', () => {
+  const html = lobby({ openAgent: true });
+  assert.match(html, /aria-pressed="true"[^>]*>(?:(?!<\/button>).)*My AI agent</);
+  assert.match(html, /<figure[\s\S]*Example[\s\S]*Why did you play c5\?[\s\S]*<\/figure>/);
+  assert.match(html, /<input id="userName"[^>]*required=""/);
+  assert.match(html, /<button type="submit"[^>]*>(?:(?!<\/button>).)*Play my AI agent<\/button>/);
+  assert.match(html, /MCP/);
+  assert.doesNotMatch(html, /name="time-control"/);
+  // An invite link or a search is what the visitor came for.
+  assert.match(lobby({ openAgent: true, invitedRoomId: 'ABCDEFGHJK' }), /id="roomId"/);
 });
 
 test('famous games are recognizable by their position', () => {

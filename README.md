@@ -7,7 +7,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Shareable multiplayer rooms over WebSocket + Durable Objects (random room IDs, invite links)
 - Random opponents: get paired with someone waiting for the same time control
 - Optional chess clocks, resignation and draw offers in multiplayer games
-- Bring your own AI agent: in a friends' room without a clock, your Claude or other agent can take the empty seat through the built-in MCP server
+- Bring your own AI agent: play your Claude or another agent through the built-in MCP server, and talk with it about the moves
 - Single-player mode with difficulty levels
 - Level test: play computer opponents of known strength and see your likely rating range
 - Famous games: watch twelve real games from 1750 to 1999 move by move, or choose **Guess the moves** from a game or the **vs Computer** tab to practice
@@ -45,7 +45,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Let your AI agent play
 
-In a friends' room without a clock, tap **Let my AI agent play**. Add the address it shows, `https://<your site>/mcp`, to your agent as an MCP server once (in Claude, as a custom connector), then send your agent the message for this game. The agent joins with the code and plays through six tools: `join_game`, `get_state`, `wait_for_turn`, `make_move`, `send_message` and `resign`. Swap colors before the first move to play Black, or cancel the invite to give the seat to a friend. The game says so when your agent has not called for two minutes.
+Choose **My AI agent** in the lobby and start: a room opens with the invite. In a friends' room without a clock, **Let my AI agent play** does the same. Add the address it shows, `https://<your site>/mcp`, to your agent as an MCP server once (in Claude, as a custom connector), then send your agent the message for this game. The agent joins with the code and plays through six tools: `join_game`, `get_state`, `wait_for_turn`, `make_move`, `send_message` and `resign`. Swap colors before the first move to play Black, or cancel the invite to give the seat to a friend. The game says so when your agent has not called for two minutes.
 
 Talk with your agent in the chat of the game: ask why it played a move, or what it thinks of yours. It can also add a comment to each move. The chat button shows how many messages you have not read. The agent hears only the player who invited it, and only while it keeps calling: it answers at once while it waits for you, and after its move while it is thinking. After the game it usually stops, so go on talking in its own app.
 

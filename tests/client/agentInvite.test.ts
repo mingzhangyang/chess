@@ -83,11 +83,16 @@ test('a reserved seat can be given back even when the code is not at hand', () =
   assert.match(html, /Cancel invite/);
 });
 
-test('the lobby mentions agents, and the privacy policy says what they receive, in every language', () => {
+test('the site says that you can bring an agent, and the privacy policy what it receives, in every language', () => {
   for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
-    assert.match(translate(language, 'lobby.startHelp'), /AI|IA/, language);
-    // Agents play only without a clock, so the text names the option to choose.
-    assert.ok(translate(language, 'lobby.startHelp').includes(translate(language, 'lobby.noTimeLimit')), language);
+    const names = /agent|エージェント/i;
+    for (const key of ['lobby.subtitle', 'app.baseDescription', 'agent.tab', 'agent.intro', 'agent.start']) {
+      assert.match(translate(language, key), names, `${language}: ${key}`);
+    }
+    // Agents have a place of their own in the lobby, so nobody has to know about time limits first.
+    assert.doesNotMatch(translate(language, 'lobby.startHelp'), names, language);
+    const home = readFileSync(path.resolve(language === 'en' ? '' : language, 'index.html'), 'utf8');
+    assert.match(home, new RegExp(`name="description"\\s+content="[^"]*(${names.source})`, 'i'), language);
     const page = readFileSync(path.resolve('public', language === 'en' ? '' : language, 'privacy/index.html'), 'utf8');
     assert.match(page, /<li>[^<]*(agent|エージェント)[^<]*(chat|聊天|チャット)[^<]*<\/li>/i, language);
   }
