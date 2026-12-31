@@ -7,6 +7,17 @@ import { useI18n } from '../i18n/I18nContext';
 import { useMaxSquareSize } from '../utils/useMaxSquareSize';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
+import { Flag, Handshake, Trophy } from 'lucide-react';
+import type { GameOutcome } from '../utils/gameResult';
+
+export interface BoardResult {
+  winner: Color | null;
+  outcome: GameOutcome;
+  /** Who won and why, such as "You won · Checkmate". */
+  text: string;
+  /** Buttons such as reopening the result or starting again. */
+  actions?: React.ReactNode;
+}
 
 export interface BoardPlayers {
   names: Record<Color, string>;
@@ -25,6 +36,8 @@ export interface BoardPlayers {
   exitReview?: () => void;
   /** Why the game is held up. Stays visible in focus mode and full screen. */
   notice?: React.ReactNode;
+  /** Shown on the board once the game is finished. */
+  result?: BoardResult;
 }
 
 interface BoardStageProps extends BoardPlayers {
@@ -32,6 +45,10 @@ interface BoardStageProps extends BoardPlayers {
   bottom: Color;
   children: React.ReactNode;
 }
+
+const RESULT_ICONS: Record<GameOutcome, typeof Trophy> = {
+  win: Trophy, decisive: Trophy, draw: Handshake, loss: Flag,
+};
 
 const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
@@ -60,7 +77,7 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
 }
 
 export function BoardStage({
-  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, clockRunning, you, children, reviewLabel, reviewControls, exitReview, notice,
+  fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, clockRunning, you, children, reviewLabel, reviewControls, exitReview, notice, result,
 }: BoardStageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
@@ -76,6 +93,9 @@ export function BoardStage({
   const size = useMaxSquareSize(viewport, expanded ? Infinity : undefined);
   const balance = materialBalance(fen);
   const turn = fen.split(' ')[1];
+  const shownResult = finished ? result : undefined;
+  // The frame lights up only when the person at this screen has a move to make.
+  const yourTurn = !finished && !reviewLabel && !!you && turn === you;
 
   function player(color: Color) {
     const active = !finished && turn === color;
@@ -83,11 +103,24 @@ export function BoardStage({
     const side = t(color === 'w' ? 'common.white' : 'common.black');
     const check = active && inCheck;
     const markTurn = active && (!clockRunning || check);
+    const won = !!shownResult && shownResult.winner === color;
+    const drawn = !!shownResult && shownResult.winner === null;
     return (
-      <div data-player={color} className={`board-player ${color === bottom ? 'top-full' : 'bottom-full'}`}>
+      <div data-player={color} data-active={active || undefined} data-waiting={(!finished && !active) || undefined}
+        data-check={check || undefined} className={`board-player ${color === bottom ? 'top-full' : 'bottom-full'}`}>
         <span aria-hidden="true" className="size-6 shrink-0"><BoardPiece color={color} type="k" /></span>
         <span className="sr-only">{side}</span>
         <bdi title={names[color]} className="truncate text-sm font-semibold md:text-base">{names[color]}</bdi>
+        {won && (
+          <span className="board-result-mark" data-won="true">
+            <Trophy aria-hidden="true" className="size-3.5" />{t('game.winner')}
+          </span>
+        )}
+        {drawn && (
+          <span className="board-result-mark" title={t('result.draw')}>
+            <span aria-hidden="true">½</span><span className="sr-only">{t('result.draw')}</span>
+          </span>
+        )}
         <CapturedPieces pieces={captures[color]} color={color === 'w' ? 'b' : 'w'} />
         {ahead > 0 && (
           <span className="text-xs font-bold tabular-nums text-[var(--accent)]" title={t('game.materialLead')}>
@@ -115,8 +148,15 @@ export function BoardStage({
 
   return (
     <div ref={stage} className="board-stage h-full w-full" data-expanded={expanded || undefined}
-      data-drawing={drawing || undefined}>
-      {(reviewLabel || reviewControls || notice) && (
+      data-drawing={drawing || undefined} data-turn={yourTurn ? 'you' : undefined}
+      data-check={(yourTurn && inCheck) || undefined}>
+      {shownResult ? (
+        <div className="board-result" role="status" data-outcome={shownResult.outcome}>
+          {React.createElement(RESULT_ICONS[shownResult.outcome], { 'aria-hidden': true, className: 'size-4 shrink-0' })}
+          <strong>{shownResult.text}</strong>
+          {shownResult.actions && <div className="board-result-actions">{shownResult.actions}</div>}
+        </div>
+      ) : (reviewLabel || reviewControls || notice) && (
         <div className="board-review-strip">
           {reviewLabel ? <strong role="status">{reviewLabel}</strong> : notice}
           {(reviewLabel || !notice) && <div>{reviewControls}</div>}

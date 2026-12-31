@@ -138,3 +138,15 @@ test('an abandoned game has a text in every language and a score in the PGN', ()
   assert.ok(texts.every((text) => !text.includes('.')));
   assert.match(buildPgn({ names: { w: 'A', b: 'B' }, endFen: new Chess().fen(), moves: [], result }), /\[Result "1-0"\]/);
 });
+
+test('a finished game reads as one line with who won and why', async () => {
+  const { formatResultLine } = await import('../../src/utils/gameResult');
+  const { translate } = await import('../../src/i18n/translations');
+  const line = (language: 'en' | 'zh' | 'es', result: Parameters<typeof formatResultLine>[0]) =>
+    formatResultLine(result, (key, params) => translate(language, key, params));
+  assert.equal(line('en', { outcome: 'win', reason: 'checkmate', winner: 'w' }), 'You won · Checkmate');
+  assert.equal(line('zh', { outcome: 'loss', reason: 'resignation', winner: 'b' }), '你输了 · 认输');
+  assert.equal(line('es', { outcome: 'win', reason: 'timeout', winner: 'b' }).startsWith('Has ganado · '), true);
+  assert.equal(line('en', { outcome: 'decisive', reason: 'resignation', winner: 'b' }), 'Black wins · Resignation');
+  assert.equal(line('en', null), '');
+});
