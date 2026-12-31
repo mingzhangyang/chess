@@ -1,6 +1,6 @@
 import { PremoveButton } from './PremoveButton';
 import { BoardTools, BoardViewContext } from './BoardTools';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Color, PieceSymbol } from 'chess.js';
 import { BoardPiece } from './BoardPiece';
 import { useI18n } from '../i18n/I18nContext';
@@ -76,6 +76,41 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
   );
 }
 
+interface Turn {
+  /** The side to move, in words. */
+  side: string;
+  you: boolean;
+  check: boolean;
+  thinking: boolean;
+}
+
+// As long as --turn-change in boardTools.css, delay included.
+const TURN_CHANGE_MS = 400;
+
+/** Says whose turn it is. Once the turn has passed it fades out with the words it had. */
+function TurnLabel({ active, side, you, check, thinking }: Turn & { active: boolean }) {
+  const { t } = useI18n();
+  const [last, setLast] = useState<Turn | null>(null);
+  useEffect(() => {
+    if (active) {
+      setLast({ side, you, check, thinking });
+      return;
+    }
+    const timer = window.setTimeout(() => setLast(null), TURN_CHANGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, side, you, check, thinking]);
+  const turn = active ? { side, you, check, thinking } : last;
+  if (!turn) return null;
+  return (
+    <span className="board-turn" data-you={turn.you || undefined} data-check={turn.check || undefined}
+      data-leaving={!active || undefined} aria-hidden={!active || undefined}>
+      <span className="sr-only">{t('common.sideToMove', { side: turn.side })}</span>
+      {turn.check ? t('game.check') : !turn.thinking && t(turn.you ? 'game.yourTurn' : 'game.toMove')}
+      {turn.thinking && <AiThinkingActivity />}
+    </span>
+  );
+}
+
 export function BoardStage({
   fen, bottom: playerSide, names, captures, inCheck, finished, thinking, clocks, clockRunning, you, children, reviewLabel, reviewControls, exitReview, notice, result,
 }: BoardStageProps) {
@@ -131,17 +166,8 @@ export function BoardStage({
         {active && !markTurn && (
           <span className="sr-only">{t('common.sideToMove', { side })}</span>
         )}
-        {markTurn && (
-          <span className={`relative ml-auto inline-flex shrink-0 items-center gap-1 overflow-hidden rounded-full px-2 py-1 text-xs font-semibold ${check
-            ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-            : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-            <span className="sr-only">{t('common.sideToMove', { side })}</span>
-            {check ? t('game.check') : !thinking && t(color === you && !reviewLabel ? 'game.yourTurn' : 'game.toMove')}
-            {thinking && <AiThinkingActivity />}
-          </span>
-        )}
-        {clocks && <span className={markTurn ? undefined : 'ml-auto'}>{clocks[color]}</span>}
+        <TurnLabel active={markTurn} side={side} you={yourTurn} check={check} thinking={!!thinking} />
+        {clocks && <span className="board-clock">{clocks[color]}</span>}
       </div>
     );
   }

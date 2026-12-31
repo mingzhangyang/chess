@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { joinAs, pickTimeControl } from './helpers';
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
   test(`the default game can be started without scrolling at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
@@ -73,4 +74,58 @@ test('mobile practice separates focus and undo from restart in the menu', async 
   await page.getByRole('button', { name: /菜单/ }).click();
   await expect(page.getByRole('button', { name: '交换执子' })).toBeVisible();
   await expect(page.getByRole('button', { name: '重新开始' })).toBeVisible();
+});
+
+test('the row of the side to move stays clear of the board frame', async ({ page }) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'vs Computer' }).click();
+    await page.locator('form button[type=submit]').click();
+    const active = page.locator('.board-player[data-active]');
+    await expect(active).toContainText('Your turn');
+    const gap = async () => {
+      const [row, frame] = await Promise.all([active.boundingBox(), page.locator('.chess-board-frame').boundingBox()]);
+      return row!.y - (frame!.y + frame!.height);
+    };
+    // The frame draws a 2px ring outside its own box.
+    await expect.poll(gap).toBeGreaterThan(3);
+  }
+});
+
+test('selecting a piece lights up only what it can take', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('single-player-saved-game', JSON.stringify({
+    version: 2, difficulty: 'easy', playerColor: 'w', savedAt: Date.now(), moves: ['e4', 'd5'],
+  })));
+  await page.reload();
+  await page.getByRole('button', { name: 'vs Computer' }).click();
+  await page.getByRole('button', { name: /Continue saved game/ }).click();
+  const piece = (square: string) => page.locator(`[data-board-cell="${square}"] [data-piece]`);
+  await expect(piece('d5')).toHaveCSS('filter', 'none');
+  await page.locator('[data-board-cell="e4"]').click();
+  await expect(piece('d5')).toHaveCSS('filter', /drop-shadow/);
+  await expect(piece('e4')).toHaveCSS('filter', 'none');
+  await expect(piece('e7')).toHaveCSS('filter', 'none');
+  await page.locator('[data-board-cell="g1"]').click();
+  await expect(piece('d5')).toHaveCSS('filter', 'none');
+});
+
+test.describe('on a phone held sideways', () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+  test('the player rows leave room for a clock', async ({ page }) => {
+    await page.goto('/');
+    await pickTimeControl(page, '5+3');
+    await joinAs(page, 'Alice');
+    for (const color of ['w', 'b']) {
+      const row = page.locator(`.board-player[data-player="${color}"]`);
+      const clock = row.getByRole('timer');
+      await expect(clock).toBeVisible();
+      await expect(row).toBeInViewport({ ratio: 1 });
+      // The row hides whatever does not fit.
+      const [outer, inner] = [(await row.boundingBox())!, (await clock.boundingBox())!];
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+    }
+  });
 });

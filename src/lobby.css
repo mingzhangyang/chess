@@ -1,14 +1,19 @@
 /* The lobby has the layout of the game rooms: a panel on the left and a board on the right. */
-.lobby { min-height: 100dvh; background: var(--panel-strong); }
+.lobby {
+  --lobby-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--panel-strong);
+}
 .lobby-panel {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
   width: 100%;
   max-width: 36rem;
-  min-height: 100dvh;
+  min-height: var(--lobby-height);
   margin-inline: auto;
-  padding: 1.25rem max(1.25rem, env(safe-area-inset-right)) 1rem max(1.25rem, env(safe-area-inset-left));
+  padding: 1.25rem 1.25rem 1rem;
 }
 .lobby-stage { display: none; }
 .lobby-title { font-size: 1.5rem; }
@@ -33,7 +38,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 100dvh;
+    height: var(--lobby-height);
     padding: 2rem;
   }
 }
@@ -201,7 +206,7 @@
 }
 
 @media (width < 40rem) and (height < 41rem) {
-  .lobby-panel { gap: 0.75rem; padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) 1rem max(0.75rem, env(safe-area-inset-left)); }
+  .lobby-panel { gap: 0.75rem; padding: 0.75rem 0.75rem 1rem; }
   .lobby-panel .lobby-subtitle { display: none; }
   .computer-form { gap: 0.625rem; }
 }
@@ -214,7 +219,7 @@
     grid-template-rows: auto auto 1fr;
     max-width: none;
     gap: 0.75rem 1.5rem;
-    padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
+    padding: 0.75rem 1rem;
   }
   .lobby-title { font-size: clamp(1rem, 2.4vw, 1.5rem); }
   .lobby-logo { width: 2.25rem; height: 2.25rem; }

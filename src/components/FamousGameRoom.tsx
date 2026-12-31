@@ -239,8 +239,6 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
         </div>
       </div>
 
-      <MoveHistory review={review} moves={history} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
-
       <div className="landscape-scroll-board enter-fade enter-delay-1 flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-1.5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 md:pb-6">
         <BoardStage
           reviewLabel={review.label}
@@ -257,6 +255,8 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
           <AccessibleChessboard options={boardOptions} />
         </BoardStage>
       </div>
+
+      <MoveHistory review={review} moves={history} firstMoveNumber={firstMoveNumber} startsWithBlack={startsWithBlack} compact />
     </div>
   );
 }

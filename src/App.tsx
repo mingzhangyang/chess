@@ -319,7 +319,7 @@ export default function App() {
   return (
     <div className="app-shell transition-colors duration-300">
       {!isOnline && (
-        <div className="fixed left-4 top-4 z-50">
+        <div className="fixed left-[calc(1rem+env(safe-area-inset-left))] top-[calc(1rem+env(safe-area-inset-top))] z-50">
           <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-amber-700 dark:text-amber-300">
             {t('app.offline')}
           </span>
@@ -327,7 +327,7 @@ export default function App() {
       )}
 
       {showInstallBanner && (
-        <div className="fixed inset-x-4 bottom-4 z-50 mx-auto flex w-auto max-w-md items-center justify-between gap-3 rounded-2xl surface-panel-strong p-3 shadow-2xl">
+        <div className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-auto max-w-md items-center justify-between gap-3 rounded-2xl surface-panel-strong p-3 shadow-2xl">
           <p className="text-xs text-[var(--text-primary)] sm:text-sm">
             {t('app.installBanner')}
           </p>
