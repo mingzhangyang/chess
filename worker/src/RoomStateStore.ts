@@ -214,16 +214,17 @@ export class RoomStateStore {
     return { ok: true, fen: this.fen };
   }
 
-  canUndo(): boolean {
-    return this.fenHistory.length > 1 && this.result === null;
+  canUndo(moves = 1): boolean {
+    return this.fenHistory.length > moves && this.result === null;
   }
 
-  async undo(now: number): Promise<{ ok: true; fen: string } | { ok: false; code: 'cannot-undo' }> {
-    if (!this.canUndo()) {
+  /** Takes back the last `moves` moves, counting those of both sides. */
+  async undo(now: number, moves = 1): Promise<{ ok: true; fen: string } | { ok: false; code: 'cannot-undo' }> {
+    if (!this.canUndo(moves)) {
       return { ok: false, code: 'cannot-undo' };
     }
     this.clock = this.clock && stopClock(this.clock, sideToMove(this.fen), now);
-    this.fenHistory.pop();
+    this.fenHistory = this.fenHistory.slice(0, -moves);
     this.fen = this.fenHistory[this.fenHistory.length - 1];
     this.startTurn(now);
     await this.persist();

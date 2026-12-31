@@ -28,9 +28,10 @@ async function inviteAgent(room: RoomDurableObject, host: TestSession) {
 }
 
 async function humanMove(room: RoomDurableObject, player: TestSession, san: string) {
-  const fen = (findLastMessage(player.client.incoming, 'room-state')?.payload as { fen: string }).fen;
-  const latest = findLastMessage(player.client.incoming, 'chess-move')?.payload as { fen: string } | undefined;
-  const game = new Chess(latest?.fen ?? fen);
+  // Whichever came last: a move, or the whole room, as after an undo.
+  const latest = parseMessages(player.client.incoming)
+    .filter(({ type }) => type === 'room-state' || type === 'chess-move').at(-1)?.payload as { fen: string };
+  const game = new Chess(latest.fen);
   game.move(san);
   await sendTo(room, player, 'chess-move', { requestId: crypto.randomUUID(), fen: game.fen() });
 }
@@ -377,6 +378,83 @@ test('the player can take the other color before the first move', async () => {
   assert.equal((await agentCall(reloaded, { op: 'move', secret, move: 'e4' })).error, undefined);
   await sendTo(reloaded, host, 'request-swap');
   assert.equal(seatOf(host), 'player/b', 'not once the game has begun');
+});
+
+test('taking back a move needs no consent from the agent and includes its reply', async () => {
+  const { room, state, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  await humanMove(room, host, 'Qh5');
+  const beforeBlunder = (await agentCall(room, { op: 'state', secret })).state?.moves;
+  assert.equal(beforeBlunder, '1. e4 e5 2. Qh5');
+  await agentCall(room, { op: 'move', secret, move: 'Nc6' });
+
+  await sendTo(room, host, 'request-undo');
+  assert.equal(findLastMessage(host.client.incoming, 'action-requested'), undefined);
+  assert.equal(findLastMessage(host.client.incoming, 'error'), undefined);
+  assert.equal(roomStateOf(host).fen.split(' ')[1], 'w');
+
+  // The agent is told, also after the room was reloaded, until it has moved again.
+  const { room: reloaded } = await createRoom(state);
+  const told = await agentCall(reloaded, { op: 'state', secret });
+  assert.equal(told.state?.moves, '1. e4 e5');
+  assert.equal(told.state?.moves_taken_back, true);
+  assert.equal(told.state?.status, 'opponent_turn');
+  await humanMove(reloaded, host, 'Nf3');
+  assert.equal((await agentCall(reloaded, { op: 'wait', secret })).state?.moves_taken_back, true);
+  const played = await agentCall(reloaded, { op: 'move', secret, move: 'Nc6' });
+  assert.equal(played.error, undefined);
+  assert.equal(played.state?.moves, '1. e4 e5 2. Nf3 Nc6');
+  assert.equal('moves_taken_back' in played.state!, false);
+});
+
+test('a move the agent chose before a take-back is not played in the new position', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  await agentCall(room, { op: 'wait', secret });
+
+  // While the agent thinks, only the player's own move comes back.
+  await sendTo(room, host, 'request-undo');
+  assert.equal(roomStateOf(host).fen, new Chess().fen());
+  await humanMove(room, host, 'd4');
+
+  const stale = await agentCall(room, { op: 'move', secret, move: 'e5' });
+  assert.equal(stale.error, 'moves-taken-back');
+  assert.equal(stale.state?.moves, '1. d4');
+  assert.equal(stale.state?.status, 'your_turn');
+  assert.ok(stale.state?.legal_moves.includes('d5'));
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'd5' })).state?.moves, '1. d4 d5');
+});
+
+test('without a move of their own the player has nothing to take back', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await sendTo(room, host, 'request-undo');
+  assert.deepEqual(findLastMessage(host.client.incoming, 'error')?.payload, { code: 'cannot-undo' });
+
+  await sendTo(room, host, 'request-swap');
+  await agentCall(room, { op: 'move', secret, move: 'e4' });
+  const errors = () => parseMessages(host.client.incoming).filter(({ type }) => type === 'error').length;
+  const before = errors();
+  await sendTo(room, host, 'request-undo');
+  assert.equal(errors(), before + 1);
+  assert.equal((await agentCall(room, { op: 'state', secret })).state?.moves, '1. e4');
+});
+
+test('a mate can be taken back, a resignation cannot', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'f4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  await humanMove(room, host, 'g4');
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'Qh4#' })).state?.status, 'game_over');
+
+  await sendTo(room, host, 'request-undo');
+  const revived = await agentCall(room, { op: 'state', secret });
+  assert.equal(revived.state?.moves, '1. f4 e5');
+  assert.equal(revived.state?.status, 'opponent_turn');
+
+  await sendTo(room, host, 'resign');
+  await sendTo(room, host, 'request-undo');
+  assert.deepEqual(findLastMessage(host.client.incoming, 'error')?.payload, { code: 'cannot-undo' });
 });
 
 test('someone who takes over the seat of the player never sees that player\'s code', async (t) => {

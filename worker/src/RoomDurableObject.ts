@@ -752,6 +752,16 @@ export class RoomDurableObject {
       return;
     }
 
+    const opponent = this.sessions.findOpponentPlayer(session.id);
+    // Nobody to ask: an agent goes along with what its player does.
+    const agentOnly = !opponent && this.agent.color !== null;
+    if (action === 'undo' && agentOnly) {
+      return this.takeBackFromAgent(ws, session);
+    }
+    if (action === 'swap' && agentOnly && this.roomState.getMoveCount() === 0) {
+      return this.swapWithAgent(ws, session);
+    }
+
     if (action === 'undo' && !this.roomState.canUndo()) {
       this.sendError(ws, 'cannot-undo');
       return;
@@ -762,11 +772,6 @@ export class RoomDurableObject {
       return;
     }
 
-    const opponent = this.sessions.findOpponentPlayer(session.id);
-    if (action === 'swap' && !opponent && this.agent.color && this.roomState.getMoveCount() === 0) {
-      // Nobody to ask: an agent plays the color it is given.
-      return this.swapWithAgent(ws, session);
-    }
     if (!opponent) {
       this.sendError(ws, 'action-requires-opponent');
       return;
@@ -811,6 +816,19 @@ export class RoomDurableObject {
         requesterName: session.name,
       },
     });
+  }
+
+  /** Takes back the player's last move, along with the agent's reply if there is one. */
+  private async takeBackFromAgent(ws: WebSocket, session: Session): Promise<void> {
+    const moves = sideToMove(this.roomState.getFen()) === session.color ? 2 : 1;
+    const result = await this.roomState.undo(Date.now(), moves);
+    if ('code' in result) {
+      this.sendError(ws, result.code);
+      return;
+    }
+    this.agent.noteTakeback();
+    await this.persistAgent();
+    this.syncRoomStateToAll();
   }
 
   private async swapWithAgent(ws: WebSocket, session: Session): Promise<void> {
@@ -1193,11 +1211,16 @@ export class RoomDurableObject {
     return { ...(error && { error }), state: await this.answerAgent() };
   }
 
-  /** The answer to an agent's call: the game, and what the player wrote. */
+  /** The answer to an agent's call: the game, and what the player did besides moving. */
   private async answerAgent(): Promise<Record<string, unknown>> {
     const messages = this.agent.showMessages();
+    const isTakenBack = this.agent.showTakeback();
     await this.persistAgent();
-    return { ...this.agentState(), ...(messages.length > 0 && { messages_for_you: messages }) };
+    return {
+      ...this.agentState(),
+      ...(isTakenBack && { moves_taken_back: true }),
+      ...(messages.length > 0 && { messages_for_you: messages }),
+    };
   }
 
   /** Returns an error code, or undefined once the move is played. */
@@ -1206,6 +1229,10 @@ export class RoomDurableObject {
     const previousFen = this.roomState.getFen();
     if (this.roomState.isFinished()) {
       return 'game-over';
+    }
+    if (this.agent.hasUnseenTakeback()) {
+      // The move was chosen for a position that is gone, though it may be legal in this one too.
+      return 'moves-taken-back';
     }
     if (sideToMove(previousFen) !== color) {
       return 'not-your-turn';
@@ -1222,6 +1249,7 @@ export class RoomDurableObject {
     if ('code' in result) {
       return result.code;
     }
+    this.agent.settleTakeback();
     if (this.roomState.getMoveCount() === 2) {
       this.logGame({ event: 'game-started' });
     }

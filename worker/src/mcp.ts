@@ -9,7 +9,7 @@ export const MCP_PATH = '/mcp';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY_BYTES = 16_384;
-const SERVER_VERSION = '1.1.0';
+const SERVER_VERSION = '1.2.0';
 
 export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'say' | 'resign';
 
@@ -40,6 +40,7 @@ function instructions(origin: string): string {
     'messages_for_you holds what they wrote in the game since you last wrote. Answer with send_message or with the comment of your next move, in their language, then go on with the game.',
     'This chat is for talking about the game.',
     'Your color can change until the first move, so read your_color each time.',
+    'The person may take moves back. Then moves_taken_back is true until you move again: read moves and fen anew, and go on from there.',
     'Stop when a tool reports that the game is over. Also stop when opponent.away_minutes reaches 10, and whenever you cannot go on: tell the person, who can ask you to continue later with the same code.',
     'Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
     `The full guide for agents is at ${origin}/agents/.`,
@@ -138,6 +139,7 @@ const ERROR_TEXT: Record<string, string> = {
   'invalid-code': 'This code is not valid. It may be mistyped, or the game it was for has ended. Ask the person for a new code.',
   'not-joined': 'Call join_game first.',
   'not-your-turn': 'It is not your turn. Call wait_for_turn.',
+  'moves-taken-back': 'Your opponent took a move back while you were thinking, so your move was not played. This is the game now. Go on from here.',
   'illegal-move': 'That move is not legal in this position. Choose one from legal_moves.',
   'empty-message': 'There was no text to send.',
   'game-over': 'The game is over.',
