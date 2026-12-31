@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Trophy, Flag, Handshake, RotateCcw, UserSearch, X } from 'lucide-react';
+import { CircleStop, Trophy, Flag, Handshake, RotateCcw, UserSearch, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import type { GameOutcome } from '../utils/gameResult';
 
@@ -26,14 +26,17 @@ const WIN_BADGE: OutcomeBadge = {
   iconClassName: 'text-[var(--accent-contrast)]',
 };
 
+const DRAW_BADGE: OutcomeBadge = {
+  Icon: Handshake,
+  className: 'border border-[var(--panel-border)] bg-[var(--accent-soft)]',
+  iconClassName: 'text-[var(--accent)]',
+};
+
 const OUTCOME_BADGES: Record<GameOutcome, OutcomeBadge> = {
   win: WIN_BADGE,
   decisive: WIN_BADGE,
-  draw: {
-    Icon: Handshake,
-    className: 'border border-[var(--panel-border)] bg-[var(--accent-soft)]',
-    iconClassName: 'text-[var(--accent)]',
-  },
+  draw: DRAW_BADGE,
+  stopped: { ...DRAW_BADGE, Icon: CircleStop },
   loss: {
     Icon: Flag,
     className: 'border border-[var(--panel-border)] bg-[var(--danger-soft)]',

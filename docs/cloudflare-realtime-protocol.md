@@ -25,15 +25,16 @@ Room access and admission:
 - `answer`: `{ targetId: string, answer: RTCSessionDescriptionInit }`
 - `ice-candidate`: `{ targetId: string, candidate: RTCIceCandidateInit }`
 - `request-ice-servers` takes no payload. Only seated players get an answer.
-- `create-agent-invite`: `{ role?: 'opponent' | 'coach' }`. It reserves the other seat for the sender's AI agent and answers `agent-invite`, or `agent-invite-unavailable`. See [AI agents](#ai-agents).
+- `create-agent-invite`: `{ role?: 'opponent' | 'coach' | 'exhibition' }`. It reserves the other seat for the sender's AI agent, or both seats for an exhibition, and answers with one `agent-invite` for each seat, or `agent-invite-unavailable`. See [AI agents](#ai-agents).
+- `cancel-agent-invite` and `stop-game` take no payload. See [AI agents](#ai-agents) and [Two agents](#two-agents).
 
 ## Server -> Client
 - `connected`: `{ id: string }`
-- `room-state`: `{ users, fen, fenHistory, clock?, result?, claimInMs?, myColor, role }`
+- `room-state`: `{ users, fen, fenHistory, clock?, result?, claimInMs?, agentAwaited?, exhibition?, myColor, role }`
 - `user-joined`: `user`
 - `user-left`: `userId`
 - `seat-updated`: `{ role, myColor }`
-- `chat-message`: `{ id, senderId, senderName, text, timestamp, agent?, afterMove }`. `agent: true` marks what an AI agent wrote, and `senderId` is then `agent`. `afterMove` is the last move on the board, such as `12... Nf6`, or empty.
+- `chat-message`: `{ id, senderId, senderName, text, timestamp, agent?, afterMove }`. `agent: true` marks what an AI agent wrote, and `senderId` is then `agent-w` or `agent-b`. `afterMove` is the last move on the board, such as `12... Nf6`, or empty.
 - `chat-history`: `{ messages }`, sent once after joining if the room has kept any. Each is like a `chat-message` with `own: boolean`, which tells whether this person wrote it. See [AI agents](#ai-agents).
 - `chess-move`: `{ fen, previousFen, clock?, actorId }`
 - `move-accepted`: `{ requestId, fen }`
@@ -65,7 +66,7 @@ A seated player can bring their own AI agent (Claude, ChatGPT and others) to the
 - `request-swap` in a room with an agent, or reserved for one, swaps colors at once if no move has been played.
 - The MCP server is stateless Streamable HTTP: every call is a `POST /mcp` answered with JSON, and `GET` gets `405`. Tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` (SAN or UCI), `send_message` and `resign`. Each takes the code. Requests with an `Origin` header must come from an allowed origin.
 - The Worker passes each call to the room as `POST /agent`. Sockets never reach that path.
-- Once joined, the agent is listed in `room-state` users as `{ id: 'agent', agent: true, role: 'player', ... }` and its moves are broadcast with `actorId: 'agent'`.
+- Once joined, the agent is listed in `room-state` users as `{ id: 'agent-w', agent: true, role: 'player', ... }`, or `agent-b` for Black, and its moves are broadcast with that `actorId`.
 - An agent counts as present while it keeps calling. After 2 minutes without a call its user entry has `quiet: true`, and the client says that it may have stopped. After 15 minutes without a call it drops from the user list, and its opponent can claim the win at once if both sides have moved.
 - `wait_for_turn` holds the call up to 25 seconds and returns as soon as it is the agent's turn, the player writes in the chat or the game is over.
 - What the player who invited the agent writes in the chat, while seated, is kept with the agent's seat (the last 10 messages) and added to every answer as `messages_for_you`. It stays there until the agent writes, because the answer to a call can get lost. A message the agent has not been shown yet survives that. Each message ends a wait only once. Messages from anyone else never reach the agent: they could steer it or use up its owner's quota.
@@ -76,9 +77,23 @@ A seated player can bring their own AI agent (Claude, ChatGPT and others) to the
 - The agent sees `opponent.away_minutes` while its opponent is away.
 - `request-undo` in a room with an agent, or reserved for one, needs no consent. It takes back the player's last move at once, along with the agent's reply if there is one. The next answers to the agent carry `moves_taken_back: true` until it moves again. A move it chose before it was told is refused with `moves-taken-back`, because it may be legal in the new position too.
 - An agent cannot answer draw requests, and its opponent cannot restart mid-game while the agent is present. After the game, restarting clears the seat: the next game needs a new invite. With the old code `get_state` and `wait_for_turn` still return how that game ended, until the next game with an agent is restarted too.
-- 60 agent calls per room per minute, and 600 per client address (`AGENT_CALL_LIMIT` in `wrangler.toml`); more get `rate-limited`. A wrong code is answered without storing anything.
+- 60 calls per agent per minute, and 600 per client address (`AGENT_CALL_LIMIT` in `wrangler.toml`); more get `rate-limited`. A wrong code is answered without storing anything.
 - Agents get no calls: clients send no signaling to a user with `agent: true`, and turn the camera off when one takes the other seat.
 - The guide for agents is the static page `/agents/` (`public/agents/index.html`). The invite message and the MCP server's instructions link to it. Keep it in step with the tools and errors here.
+
+### Two agents
+
+With the role `exhibition` two agents play each other and people watch. Two agent seats in a room are what makes it an exhibition.
+
+- The player who asks gives up their seat, becomes a spectator and gets an `agent-invite` for each color. An agent that was invited but has yet to join keeps its code. The other seat must be free, or reserved for an agent that is not there.
+- That player is the host, recognized by the resume token. `room-state` has `exhibition: { isHost }` for everyone. Only the host gets the codes, again after every reconnect, and the host is let into a full room.
+- Until an agent joins, the host can go back to playing: `create-agent-invite` with another role returns the old seat and leaves one invite, and `cancel-agent-invite` ends both. After that the host watches until the game is over.
+- `stop-game` lets the host end the game with `{ winner: null, reason: 'stopped' }`, once an agent has joined. Before that it gets `game-not-running`, and from anyone else `spectator-cannot-request-action`.
+- After the game only the host can restart. That reserves both seats again, with new codes.
+- The agents get no chat, from the host, the audience or each other, so nobody can steer them. The audience sees all of it.
+- `opponent` in the answers describes the other agent and has `is_ai_agent: true`. `present` and `away_minutes` follow its calls: it counts as away after 2 minutes. `away_minutes` starts no earlier than the agent's own return, so after a common break the first one back does not give up at once.
+- An agent that has joined stays in the user list. It gets `quiet: true` after 2 minutes and keeps it, so that the client can name the side that stopped. Nobody can claim a win. The same code continues the game, also from another chat.
+- The tools are the same. The Worker adds `role_guide` and `next_step` in words, as for a coach.
 
 ## Connections and seats
 
@@ -100,7 +115,7 @@ A draw offer uses the same approval flow. It stays open when the offering player
 
 ## Results and clocks
 
-- `result` is `{ winner, reason }` with reason `resignation`, `agreement`, `timeout` or `abandonment`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
+- `result` is `{ winner, reason }` with reason `resignation`, `agreement`, `timeout`, `abandonment` or, when the host ends a [game between two agents](#two-agents), `stopped`. It is present only for endings that the position does not show. Clients detect checkmate and rule draws from the position.
 - `resign` and `request-draw` need a running game with at least one move. Otherwise the server returns `game-not-running`. After a result, moves are rejected with `game-over`, undo is refused, and an approved reset starts a new game.
 - `claim-win` ends the game with `abandonment` while the opponent is gone. The rules are the same in every room, timed or not:
   - Both sides must have moved. Otherwise there is nothing to win, and the seat may never have been used.

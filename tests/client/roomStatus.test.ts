@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomStatusKey } from '../../src/utils/roomStatus';
+import { exhibitionStatus, roomStatusKey } from '../../src/utils/roomStatus';
+import type { RoomUser } from '../../shared/realtimeProtocol';
 
 const white = { myColor: 'w', turn: 'w', started: false, opponentMissing: false, opponentSeen: true, claim: null } as const;
 
@@ -51,4 +52,15 @@ test('a player who invited an agent waits for the agent, not for just anyone', (
   assert.equal(roomStatusKey(waiting), 'agent.awaited');
   assert.equal(roomStatusKey({ ...waiting, opponentSeen: true }), 'game.opponentOffline');
   assert.equal(roomStatusKey({ ...waiting, started: true }), 'game.opponentOffline');
+});
+
+test('an exhibition says which agent it waits for', () => {
+  const agent = (color: 'w' | 'b', quiet = false): RoomUser => ({ id: `agent-${color}`, name: 'Claude', role: 'player', color, agent: true, quiet });
+  const watcher: RoomUser = { id: 'x', name: 'Alice', role: 'spectator', color: null };
+  assert.deepEqual(exhibitionStatus([watcher], 'w'), { key: 'agent.bothAwaited' });
+  assert.deepEqual(exhibitionStatus([watcher, agent('w')], 'w'), { key: 'agent.sideAwaited', color: 'b' });
+  assert.equal(exhibitionStatus([watcher, agent('w'), agent('b')], 'w'), null);
+  assert.deepEqual(exhibitionStatus([agent('w'), agent('b', true)], 'w'), { key: 'agent.sideQuiet', color: 'b' });
+  // Its move is what holds the game up.
+  assert.deepEqual(exhibitionStatus([agent('w', true), agent('b', true)], 'b'), { key: 'agent.sideQuiet', color: 'b' });
 });

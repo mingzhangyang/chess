@@ -150,3 +150,16 @@ test('a finished game reads as one line with who won and why', async () => {
   assert.equal(line('en', { outcome: 'decisive', reason: 'resignation', winner: 'b' }), 'Black wins · Resignation');
   assert.equal(line('en', null), '');
 });
+
+test('a game the host stopped has no winner, is no draw and stays open in the PGN', () => {
+  const result = describeGameEnd({ winner: null, reason: 'stopped' }, null);
+  assert.deepEqual(result, { outcome: 'stopped', reason: 'stopped', winner: null });
+  for (const language of SUPPORTED_LANGUAGES) {
+    const t = (key: string, params?: Record<string, string | number>) => translate(language, key, params);
+    const { title, subtitle } = formatGameResult(result, t);
+    assert.notEqual(title, t('result.draw'), language);
+    assert.ok(![title, subtitle].some((text) => text.startsWith('result.')), language);
+  }
+  const game = play(['e4']);
+  assert.match(buildPgn({ names: { w: 'A', b: 'B' }, endFen: game.fen(), moves: ['e4'], result }), /\[Result "\*"\][\s\S]*1\. e4 \*$/);
+});

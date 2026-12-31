@@ -8,7 +8,7 @@ import { useMaxBoardSize } from '../utils/useMaxBoardSize';
 import { useBoardTilt } from '../hooks/useBoardAppearance';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
-import { Flag, Handshake, Trophy } from 'lucide-react';
+import { CircleStop, Flag, Handshake, Trophy } from 'lucide-react';
 import type { GameOutcome } from '../utils/gameResult';
 
 export interface BoardResult {
@@ -48,7 +48,7 @@ interface BoardStageProps extends BoardPlayers {
 }
 
 const RESULT_ICONS: Record<GameOutcome, typeof Trophy> = {
-  win: Trophy, decisive: Trophy, draw: Handshake, loss: Flag,
+  win: Trophy, decisive: Trophy, draw: Handshake, loss: Flag, stopped: CircleStop,
 };
 
 const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -140,7 +140,7 @@ export function BoardStage({
     const check = active && inCheck;
     const markTurn = active && (!clockRunning || check);
     const won = !!shownResult && shownResult.winner === color;
-    const drawn = !!shownResult && shownResult.winner === null;
+    const drawn = shownResult?.outcome === 'draw';
     return (
       <div data-player={color} data-active={active || undefined} data-waiting={(!finished && !active) || undefined}
         data-check={check || undefined} className={`board-player ${color === bottom ? 'top-full' : 'bottom-full'}`}>

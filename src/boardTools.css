@@ -246,7 +246,7 @@
   color: var(--accent-contrast);
   box-shadow: 0 4px 14px rgb(12 22 32 / 18%);
 }
-.board-result[data-outcome="draw"] { background: var(--panel-strong); color: var(--text-primary); border: 1px solid var(--panel-border); }
+.board-result:is([data-outcome="draw"], [data-outcome="stopped"]) { background: var(--panel-strong); color: var(--text-primary); border: 1px solid var(--panel-border); }
 .board-result[data-outcome="loss"] { background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
 .board-result strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-result-actions { display: flex; flex: none; gap: 0.25rem; }
@@ -260,7 +260,7 @@
   background: rgb(255 255 255 / 22%);
   color: inherit;
 }
-.board-result:is([data-outcome="draw"], [data-outcome="loss"]) .board-result-actions button {
+.board-result:is([data-outcome="draw"], [data-outcome="stopped"], [data-outcome="loss"]) .board-result-actions button {
   background: var(--panel-strong);
   border: 1px solid var(--panel-border);
   color: var(--text-primary);

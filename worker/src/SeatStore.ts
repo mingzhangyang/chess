@@ -4,7 +4,7 @@ import type { PlayerColor } from './types';
 /** How long a dropped player's seat is kept from other people in the room. */
 export const SEAT_HOLD_MS = 60_000;
 
-const COLORS: readonly PlayerColor[] = ['w', 'b'];
+export const COLORS: readonly PlayerColor[] = ['w', 'b'];
 
 interface Seat {
   /** The owner's secret. Never send it to other clients. */

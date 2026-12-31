@@ -8,10 +8,11 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Bot, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
+import { Bot, Check, CircleStop, LogOut, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomChatMessage, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomChatMessage, type RoomStatePayload, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
+import { CopyAnnouncement, CopyButton } from './CopyButton';
 import { UnreadBadge } from './UnreadBadge';
 import { countUnread, readLastRead, rememberLastRead } from '../utils/unreadMessages';
 import { getTabStorage } from '../utils/resumeToken';
@@ -42,7 +43,8 @@ import { useGameRoomLayoutState } from './game-room/hooks/useGameRoomLayoutState
 import { useGameRoomChatScroll } from './game-room/hooks/useGameRoomChatScroll';
 import type { PendingPromotion } from './game-room/hooks/useGameRoomMoveHandlers';
 import type { PendingRoomAction } from './game-room/hooks/useGameRoomRealtime';
-import { roomStatusKey } from '../utils/roomStatus';
+import { exhibitionStatus, roomStatusKey } from '../utils/roomStatus';
+import { useCopy } from '../hooks/useCopy';
 import { useHasPassed } from '../hooks/useHasPassed';
 
 interface GameRoomProps {
@@ -65,6 +67,8 @@ interface GameRoomProps {
 
 /** Enough for a long game in which an agent comments on every move. */
 const MAX_CHAT_MESSAGES = 500;
+/** From here on there is room for the board, the menu and the chat next to each other. */
+const WIDE_LAYOUT = '(min-width: 1280px)';
 
 export default function GameRoom({
   roomId,
@@ -105,11 +109,14 @@ export default function GameRoom({
   const [clock, setClock] = useState<LiveClock | null>(null);
   const [gameEnd, setGameEnd] = useState<GameEnd | null>(null);
   const [claimableAt, setClaimableAt] = useState<number | null>(null);
-  const [agentInvite, setAgentInvite] = useState<AgentInvitePayload | null>(null);
+  const [agentInvites, setAgentInvites] = useState<AgentInvitePayload[]>([]);
+  // Two AI agents play each other, and everyone in the room watches.
+  const [exhibition, setExhibition] = useState<NonNullable<RoomStatePayload['exhibition']> | null>(null);
   const [agentAwaited, setAgentAwaited] = useState(false);
   const [resignRequested, setResignRequested] = useState(false);
   const [leaveRequested, setLeaveRequested] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [stopRequested, setStopRequested] = useState(false);
+  const [inviteCopyState, copyInviteLink] = useCopy();
   const [isOpponentBlocked, setIsOpponentBlocked] = useState(false);
 
   const {
@@ -129,7 +136,6 @@ export default function GameRoom({
   const gameRef = useRef(game);
   const socketRef = useRef<RealtimeClient | null>(null);
   const resetFeedbackTimerRef = useRef<number | null>(null);
-  const copyFeedbackTimerRef = useRef<number | null>(null);
   const controlsPanelRef = useRef<HTMLDivElement>(null);
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
   const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
@@ -158,6 +164,7 @@ export default function GameRoom({
       setPendingPromotion(null);
       setResignRequested(false);
       setLeaveRequested(false);
+      setStopRequested(false);
     }
   }, [isGameFinished]);
 
@@ -179,9 +186,6 @@ export default function GameRoom({
     return () => {
       if (resetFeedbackTimerRef.current) {
         window.clearTimeout(resetFeedbackTimerRef.current);
-      }
-      if (copyFeedbackTimerRef.current) {
-        window.clearTimeout(copyFeedbackTimerRef.current);
       }
     };
   }, []);
@@ -242,7 +246,8 @@ export default function GameRoom({
     setClock,
     setGameEnd,
     setClaimableAt,
-    setAgentInvite,
+    setAgentInvites,
+    setExhibition,
     setAgentAwaited,
     opponentIsAgent,
   });
@@ -259,6 +264,19 @@ export default function GameRoom({
       }
     }
   }, [isDesktopLayout, showControls, showMobileChat]);
+
+  // What the agents say about their moves is half of the show, so on a wide screen it is there from the first one.
+  const agents = useMemo(() => users.filter((user) => user.agent), [users]);
+  const hasOpenedChat = useRef(false);
+  const [isChatOpenedByPage, setIsChatOpenedByPage] = useState(false);
+  useEffect(() => {
+    if (!exhibition || agents.length === 0 || hasOpenedChat.current) return;
+    hasOpenedChat.current = true;
+    if (!showDesktopChat && window.matchMedia(WIDE_LAYOUT).matches) {
+      setIsChatOpenedByPage(true);
+      setShowDesktopChat(true);
+    }
+  }, [agents.length, exhibition, setShowDesktopChat, showDesktopChat]);
 
   const isChatOpen = isDesktopLayout ? showDesktopChat && !focused : showMobileChat;
   const latestMessageId = messages.at(-1)?.id ?? null;
@@ -339,7 +357,8 @@ export default function GameRoom({
     setIsResultModalOpen(false);
   }, []);
 
-  const canRequestRoomAction = !review.active && !!myColor && !!socket && socket.connectionState === 'connected';
+  const isConnected = !!socket && socket.connectionState === 'connected';
+  const canRequestRoomAction = !review.active && !!myColor && isConnected;
 
   const opponentPresent = !!myColor && users.some((user) => user.color && user.color !== myColor);
   const opponentMissing = !!clientId && !!myColor && !opponentPresent;
@@ -349,6 +368,14 @@ export default function GameRoom({
   const canInvite = opponentMissing && !isMatched;
   // Agents play friends' games without a clock. Once seated they show as the opponent.
   const canInviteAgent = canInvite && !clock && !isGameFinished;
+  const isHost = !!exhibition?.isHost;
+  const canStopGame = isHost && isConnected && !isGameFinished && agents.length > 0;
+  // Two agents can stop at any time, so their host keeps the invites at hand during the game.
+  const showAgentInvite = canInviteAgent || (isHost && !isGameFinished && agentInvites.length > 0);
+  const waitingFor = useMemo(
+    () => (exhibition && !isGameFinished ? exhibitionStatus(users, game.turn()) : null),
+    [exhibition, game, isGameFinished, users],
+  );
   // The next game's invite asks for the same role. A reload keeps the role of a seat that is still reserved.
   const agentRole = useRef<AgentRole | undefined>(undefined);
   const inviteAgent = useCallback((role = agentRole.current) => {
@@ -357,16 +384,17 @@ export default function GameRoom({
   }, [socket]);
   // On a phone the invite is in the menu, which makes way for the board once the agent is there.
   const agentInviteStep = useRef<'open' | 'close' | null>(bringsAgent ? 'open' : null);
+  const areAgentsHere = opponentIsAgent || (!!exhibition && agents.length === 2);
   useEffect(() => {
     if (agentInviteStep.current === 'open' && canInviteAgent) {
       agentInviteStep.current = 'close';
       inviteAgent();
       setShowControls(true);
-    } else if (agentInviteStep.current === 'close' && opponentIsAgent) {
+    } else if (agentInviteStep.current === 'close' && areAgentsHere) {
       agentInviteStep.current = null;
       setShowControls(isDesktopLayout);
     }
-  }, [canInviteAgent, inviteAgent, isDesktopLayout, opponentIsAgent, setShowControls]);
+  }, [areAgentsHere, canInviteAgent, inviteAgent, isDesktopLayout, setShowControls]);
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
@@ -381,8 +409,10 @@ export default function GameRoom({
     ? canRequestRoomAction && !gameEnd && fenHistory.length > (game.turn() === myColor ? 2 : 1)
     : canAskOpponent;
   const undoneHistory = useRef<string[] | null>(null);
-  const canRestart = canRequestRoomAction && !(isMatched && opponentMissing)
-    && !(opponentIsAgent && isGameStarted && !isGameFinished);
+  const canRestart = exhibition
+    ? isHost && isGameFinished && isConnected
+    : canRequestRoomAction && !(isMatched && opponentMissing)
+      && !(opponentIsAgent && isGameStarted && !isGameFinished);
 
   const handleResetGame = useCallback(() => {
     if (!canRestart || !socket) return;
@@ -435,23 +465,10 @@ export default function GameRoom({
     if (confirmed && canEndGame) socket?.emit('resign');
   }, [canEndGame, socket]);
 
-  const copyText = useCallback(async (text: string, copied: string, failed: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyFeedback(copied);
-    } catch {
-      setCopyFeedback(failed);
-    }
-    if (copyFeedbackTimerRef.current) {
-      window.clearTimeout(copyFeedbackTimerRef.current);
-    }
-    copyFeedbackTimerRef.current = window.setTimeout(() => setCopyFeedback(null), 2200);
-  }, []);
-
-  const copyRoomId = useCallback(
-    () => copyText(roomId, t('game.roomIdCopied'), t('game.roomIdCopyFailed')),
-    [copyText, roomId, t],
-  );
+  const respondToStop = useCallback((confirmed: boolean) => {
+    setStopRequested(false);
+    if (confirmed && canStopGame) socket?.emit('stop-game');
+  }, [canStopGame, socket]);
 
   const invite = useCallback(async () => {
     const url = withRoom(window.location.href, roomId);
@@ -464,8 +481,15 @@ export default function GameRoom({
         if (error instanceof DOMException && error.name === 'AbortError') return;
       }
     }
-    await copyText(url, t('game.inviteCopied'), t('game.inviteCopyFailed'));
-  }, [copyText, roomId, t]);
+    await copyInviteLink(url);
+  }, [copyInviteLink, roomId, t]);
+  /** Two buttons invite: one in the menu and, on a phone, one below the board. */
+  const inviteLabels = {
+    idle: t('game.inviteOpponent'),
+    copied: t('game.inviteCopied'),
+    failed: t('game.inviteCopyFailed'),
+  };
+  const InviteIcon = { idle: UserPlus, copied: Check, failed: X }[inviteCopyState];
 
   const handleRoomActionResponse = useCallback((accept: boolean) => {
     respondToRoomAction(accept);
@@ -478,12 +502,15 @@ export default function GameRoom({
     if (review.label) return review.label;
     // A finished game says who won and why.
     if (gameResult) return resultLine;
+    const sideName = (color: PlayerColor) => t(color === 'w' ? 'common.white' : 'common.black');
+    if (waitingFor) return t(waitingFor.key, waitingFor.color && { side: sideName(waitingFor.color) });
     if (game.isCheck()) return t('game.check');
+    if (exhibition) return t('common.sideToMove', { side: sideName(game.turn()) });
     return t(
       roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim, isAwaitingQuietAgent, agentAwaited }),
       { minutes: CLAIM_WAIT_MS / 60_000 },
     );
-  }, [agentAwaited, isAwaitingQuietAgent, claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
+  }, [agentAwaited, isAwaitingQuietAgent, claim, exhibition, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t, waitingFor]);
 
   const displayName = useCallback(
     (user: RoomUser | undefined) => user?.agent ? t('agent.label', { name: user.name }) : user?.name,
@@ -500,10 +527,10 @@ export default function GameRoom({
 
   const opponentIsCoach = users.some((user) => user.coach && user.color !== myColor);
   const emptyChatText = t(
-    opponentIsCoach ? 'agent.emptyCoachChat' : opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
+    exhibition ? 'agent.emptyExhibitionChat' : opponentIsCoach ? 'agent.emptyCoachChat' : opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
   );
   // An agent reads the chat only while it keeps calling. After the game a coach does.
-  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited)
+  const chatNotice = exhibition ? t('agent.audienceChat') : isGameFinished && !!myColor && (opponentIsAgent || agentAwaited)
     ? t(opponentIsCoach && !isAgentQuiet ? 'agent.reviewOpen' : 'agent.chatEnded')
     : isAgentQuiet ? t('agent.quiet') : undefined;
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
@@ -518,6 +545,8 @@ export default function GameRoom({
     captures: review.frame?.captures ?? capturesFromFens(fenHistory),
     inCheck: statusAlert,
     finished: isGameFinished && !review.active,
+    // Agents take their time. This tells the audience that the game goes on.
+    thinking: !!exhibition && !isGameFinished && !waitingFor && !review.active,
     clocks: clock ? {
       w: <PlayerClock clock={clock} color="w" />,
       b: <PlayerClock clock={clock} color="b" />,
@@ -537,7 +566,7 @@ export default function GameRoom({
       ),
     } : undefined,
   }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName,
-    gameResult, resultLine, canRestart, handleResetGame]);
+    gameResult, resultLine, canRestart, handleResetGame, exhibition, waitingFor]);
 
   // Only the two players can call each other. Seats are unknown until the room has answered.
   const isSpectator = users.length > 0 && !myColor;
@@ -553,13 +582,7 @@ export default function GameRoom({
           </span>
         </div>
       )}
-      {copyFeedback && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left))] top-[calc(3.5rem+env(safe-area-inset-top))] z-50">
-          <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-[var(--accent)]">
-            {copyFeedback}
-          </span>
-        </div>
-      )}
+      <CopyAnnouncement state={inviteCopyState} labels={inviteLabels} />
 
       {focused ? (
         <FocusActions
@@ -583,18 +606,18 @@ export default function GameRoom({
               ariaLabel: t('game.newOpponent'),
               onClick: onNewOpponent!,
               primary: true,
-            } : canInviteAgent && agentAwaited && !isGameStarted ? {
+            } : (canInviteAgent && agentAwaited && !isGameStarted) || (showAgentInvite && isHost && waitingFor) ? {
               key: 'invite-agent',
               icon: Bot,
               label: t('game.invite'),
-              ariaLabel: t('agent.title'),
+              ariaLabel: t(isHost ? 'agent.exhibitionTitle' : 'agent.title'),
               onClick: () => setShowControls(true),
               primary: true,
-            } : canInvite && !isGameStarted ? {
+            } : (canInvite && !isGameStarted) || exhibition ? {
               key: 'invite',
-              icon: UserPlus,
-              label: t('game.invite'),
-              ariaLabel: t('game.inviteOpponent'),
+              icon: InviteIcon,
+              label: t({ idle: 'game.invite', copied: 'common.copied', failed: 'common.notCopied' }[inviteCopyState]),
+              ariaLabel: inviteLabels[inviteCopyState],
               onClick: () => { void invite(); },
               primary: true,
             } : {
@@ -688,17 +711,12 @@ export default function GameRoom({
               <div className="flex w-full items-center justify-between gap-2 text-sm">
                 <span className="text-[var(--text-muted)]">{t('game.room')}</span>
                 <span className="ml-auto font-mono font-bold tracking-[0.08em] text-[var(--text-primary)]">{roomId}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void copyRoomId();
-                  }}
+                <CopyButton
+                  text={roomId}
+                  labels={{ idle: t('game.copyRoomId'), copied: t('game.roomIdCopied'), failed: t('game.roomIdCopyFailed') }}
+                  isIconOnly
                   className="icon-button shrink-0"
-                  title={t('game.copyRoomId')}
-                  aria-label={t('game.copyRoomId')}
-                >
-                  <Copy className="w-4 h-4" />
-                </button>
+                />
               </div>
             )}
             <button
@@ -709,18 +727,18 @@ export default function GameRoom({
             >
               {isMatched
                 ? <UserSearch aria-hidden="true" className="h-4 w-4" />
-                : <UserPlus aria-hidden="true" className="h-4 w-4" />}
-              <span>{t(isMatched ? 'game.newOpponent' : 'game.inviteOpponent')}</span>
+                : <InviteIcon aria-hidden="true" className="h-4 w-4 shrink-0" />}
+              <span>{isMatched ? t('game.newOpponent') : inviteLabels[inviteCopyState]}</span>
             </button>
-            {canInviteAgent && (
+            {showAgentInvite && (
               <AgentInvitePanel
                 roomId={roomId}
-                invite={agentInvite}
+                invites={agentInvites}
+                agents={agents}
                 isSeatReserved={agentAwaited}
                 onRequestInvite={() => inviteAgent()}
                 onChooseRole={inviteAgent}
                 onCancelInvite={() => socket?.emit('cancel-agent-invite')}
-                onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
               />
             )}
           </header>
@@ -755,7 +773,18 @@ export default function GameRoom({
               <div className="text-center text-sm text-[var(--text-muted)] md:text-left">
                 {t('game.playingAsLabel')} <strong className="text-[var(--text-primary)]">{colorLabel}</strong>
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              {isHost && !isGameFinished && (
+                <button
+                  type="button"
+                  onClick={() => setStopRequested(true)}
+                  disabled={!canStopGame}
+                  className="button-neutral flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <CircleStop aria-hidden="true" className="h-4 w-4" />
+                  {t('agent.stopGame')}
+                </button>
+              )}
+              {!exhibition && <div className="grid grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={requestUndo}
@@ -796,8 +825,8 @@ export default function GameRoom({
                   <Flag aria-hidden="true" size={16} />
                   {t('game.resign')}
                 </button>
-              </div>
-              <button
+              </div>}
+              {(!exhibition || (isHost && isGameFinished)) && <button
                 type="button"
                 onClick={handleResetGame}
                 disabled={!canRestart}
@@ -805,7 +834,7 @@ export default function GameRoom({
               >
                 <RotateCcw aria-hidden="true" className="h-4 w-4" />
                 {t(isGameFinished ? 'game.rematch' : 'single.resetGame')}
-              </button>
+              </button>}
               <div className="settings-list">
                 <BoardAppearanceSettings />
                 <PgnExport
@@ -860,7 +889,10 @@ export default function GameRoom({
       <button
         type="button"
         data-focus-hide
-        onClick={() => setShowDesktopChat((prev) => !prev)}
+        onClick={() => {
+          setIsChatOpenedByPage(false);
+          setShowDesktopChat((prev) => !prev);
+        }}
         className="surface-panel-strong button-neutral fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-[calc(1.5rem+env(safe-area-inset-right))] z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
         title={showDesktopChat ? t('game.closeChat') : openChatLabel}
         aria-label={showDesktopChat ? t('game.closeChat') : openChatLabel}
@@ -883,6 +915,7 @@ export default function GameRoom({
             onSendMessage={handleSendMessage}
             isBlocked={isOpponentBlocked}
             onToggleBlock={toggleBlock}
+            takesFocus={!isChatOpenedByPage}
             messagesContainerRef={desktopMessagesContainerRef}
             messagesEndRef={desktopMessagesEndRef}
             onClose={() => setShowDesktopChat(false)}
@@ -944,6 +977,10 @@ export default function GameRoom({
 
       {leaveRequested && !pendingRoomAction && (
         <RoomActionDialog action="localLeave" onRespond={respondToLeave} />
+      )}
+
+      {stopRequested && !pendingRoomAction && (
+        <RoomActionDialog action="localStop" onRespond={respondToStop} />
       )}
 
       {pendingRoomAction && (

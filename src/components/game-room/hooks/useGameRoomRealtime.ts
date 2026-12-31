@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { AgentInvitePayload, GameEnd, PlayerColor, RoomActionType, RoomChatMessage, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
+import type { AgentInvitePayload, GameEnd, PlayerColor, RoomActionType, RoomChatMessage, RoomStatePayload, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
+import { addAgentInvite } from '../../../utils/agentInvites';
 import { appendFenHistory } from '../../../utils/fenHistoryReplay';
 import { mergeChatHistory } from '../../../utils/chatHistory';
 import { roomStateKeepsPremove } from '../../../utils/premove';
@@ -86,8 +87,9 @@ interface UseGameRoomRealtimeParams {
   setGameEnd: React.Dispatch<React.SetStateAction<GameEnd | null>>;
   /** When the win over an absent opponent can be claimed (`performance.now()`). */
   setClaimableAt: React.Dispatch<React.SetStateAction<number | null>>;
-  /** The seat this player reserved for their AI agent. */
-  setAgentInvite: React.Dispatch<React.SetStateAction<AgentInvitePayload | null>>;
+  /** The seats this person reserved for their AI agents. */
+  setAgentInvites: React.Dispatch<React.SetStateAction<AgentInvitePayload[]>>;
+  setExhibition: React.Dispatch<React.SetStateAction<NonNullable<RoomStatePayload['exhibition']> | null>>;
   setAgentAwaited: React.Dispatch<React.SetStateAction<boolean>>;
   opponentIsAgent: boolean;
 }
@@ -156,7 +158,8 @@ export function useGameRoomRealtime({
   setClock,
   setGameEnd,
   setClaimableAt,
-  setAgentInvite,
+  setAgentInvites,
+  setExhibition,
   setAgentAwaited,
   opponentIsAgent,
 }: UseGameRoomRealtimeParams): UseGameRoomRealtimeResult {
@@ -268,14 +271,15 @@ export function useGameRoomRealtime({
           setConnectionBanner(t('game.disconnected'));
         }
       },
-      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, agentAwaited, myColor }) => {
+      onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, agentAwaited, exhibition, myColor }) => {
         setUsers(roomUsers);
         if (myColor && roomUsers.some((user) => user.color && user.color !== myColor)) setOpponentSeen(true);
         setClock(clock ? { snapshot: clock, receivedAt: performance.now() } : null);
         setGameEnd(result ?? null);
         setAgentAwaited(!!agentAwaited);
-        // The agent has come, or the invite is over.
-        if (!agentAwaited) setAgentInvite(null);
+        setExhibition(exhibition ?? null);
+        // The agent has come, or the invite is over. The host of two agents may need theirs again.
+        if (!agentAwaited && !exhibition?.isHost) setAgentInvites([]);
         setClaimableAt(claimInMs === undefined ? null : performance.now() + claimInMs);
         // Silent when joining a game that is already over.
         if (result && !gameEndedRef.current && fenHistoryRef.current.length > 0) {
@@ -467,7 +471,7 @@ export function useGameRoomRealtime({
         iceServersWaiterRef.current?.(iceServers);
       },
       onAgentInvite: (invite) => {
-        setAgentInvite(invite);
+        setAgentInvites((prev) => addAgentInvite(prev, invite));
       },
       onError: (payload) => {
         telemetry.warn('realtime-error', { code: payload.code });

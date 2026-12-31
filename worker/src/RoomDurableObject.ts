@@ -22,18 +22,19 @@ import {
   isObjectRecord,
   isResumeToken,
   isTimeControl,
+  type AgentRole,
   type ChatMessage,
   type IceServer,
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
-import { SeatStore } from './SeatStore';
+import { COLORS, SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
-import { AGENT_USER_ID, AgentSeat, normalizeAgentMessage, sameSecret, type AgentStatus } from './AgentSeat';
+import { AgentSeat, normalizeAgentMessage, sameSecret } from './AgentSeat';
 import { ChatLog } from './ChatLog';
 import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
-import { sideToMove } from './chessRules';
+import { otherColor, sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
 import type { PlayerColor, RoomUser } from './types';
 
@@ -65,8 +66,6 @@ const CHAT_STORAGE_KEY = 'chat-log';
 export const AGENT_REQUEST_PATH = '/agent';
 /** How long wait_for_turn holds a call open before the agent has to ask again. */
 export const AGENT_WAIT_MS = 25_000;
-const AGENT_RATE_WINDOW_MS = 60_000;
-const MAX_AGENT_CALLS_PER_WINDOW = 60;
 /** People in a room. Players returning to their own seat are always let in. */
 export const MAX_ROOM_SESSIONS = 32;
 /** Sockets that opened but have not joined; the oldest makes way for a new one. */
@@ -154,16 +153,13 @@ export class RoomDurableObject {
   private pendingRoomAction: PendingRoomAction | null = null;
   private commandQueue: Promise<void> = Promise.resolve();
   private readonly getIceServers: (now: number) => Promise<IceServer[]>;
-  private readonly agent = new AgentSeat();
-  private endedAgentGame: EndedAgentGame | null = null;
+  /** The seats reserved for AI agents. Two of them make an exhibition: the agents play each other. */
+  private agents: AgentSeat[] = [];
+  private endedAgentGames: EndedAgentGame[] = [];
   private readonly chatLog = new ChatLog();
   private readonly agentWaiters = new Set<() => void>();
-  private readonly agentLimiter = new SlidingWindowRateLimiter({
-    maxRequests: MAX_AGENT_CALLS_PER_WINDOW,
-    windowMs: AGENT_RATE_WINDOW_MS,
-  });
-  /** The status in the last room state. Null after a restart or hibernation: nobody knows what was sent. */
-  private agentShownStatus: AgentStatus | null = null;
+  /** `agentStatuses` in the last room state. Null after a restart or hibernation: nobody knows what was sent. */
+  private shownAgentStatuses: string | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -177,8 +173,10 @@ export class RoomDurableObject {
         await this.state.storage.get<unknown>(PENDING_ACTION_STORAGE_KEY),
       );
       this.sessions.hydrateFromWebSockets(this.state.getWebSockets());
-      this.agent.hydrate(await this.state.storage.get<unknown>(AGENT_STORAGE_KEY));
-      this.endedAgentGame = await this.state.storage.get<EndedAgentGame>(ENDED_AGENT_GAME_STORAGE_KEY) ?? null;
+      this.agents = AgentSeat.parseAll(await this.state.storage.get<unknown>(AGENT_STORAGE_KEY));
+      // Before there were exhibitions there was only one, stored by itself.
+      const ended = await this.state.storage.get<EndedAgentGame | EndedAgentGame[]>(ENDED_AGENT_GAME_STORAGE_KEY) ?? [];
+      this.endedAgentGames = Array.isArray(ended) ? ended : [ended];
       this.chatLog.hydrate(await this.state.storage.get<unknown>(CHAT_STORAGE_KEY));
       const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
       const occupancy = isObjectRecord(stored) ? stored : {};
@@ -323,7 +321,11 @@ export class RoomDurableObject {
         return;
       }
       case 'cancel-agent-invite': {
-        this.enqueueSessionCommand(ws, session, () => this.handleAgentInviteCancel(session));
+        this.enqueueSessionCommand(ws, session, () => this.handleAgentInviteCancel(ws, session));
+        return;
+      }
+      case 'stop-game': {
+        this.enqueueSessionCommand(ws, session, () => this.handleStopGame(ws, session));
         return;
       }
       case 'request-ice-servers': {
@@ -372,8 +374,8 @@ export class RoomDurableObject {
     if (this.fillOpenSeats(now)) {
       this.syncRoomStateToAll();
       await this.persistOccupancy();
-    } else if (this.agent.color && this.agentShownStatus !== this.agent.status(now)) {
-      // The agent went quiet or is gone. Then its opponent may claim the win.
+    } else if (this.agents.length > 0 && this.shownAgentStatuses !== this.agentStatuses(now)) {
+      // An agent went quiet or is gone. In a game against a person, that one may then claim the win.
       this.syncRoomStateToAll();
     }
     if (this.expiresAt <= now) {
@@ -396,9 +398,8 @@ export class RoomDurableObject {
     if (opening) {
       deadlines.push(opening);
     }
-    const agentStatusEnd = this.agent.statusEndsAt(Date.now());
-    if (agentStatusEnd !== null) {
-      deadlines.push(agentStatusEnd);
+    for (const agent of this.agents) {
+      deadlines.push(agent.statusEndsAt(Date.now()) ?? Infinity);
     }
     const flag = this.roomState.flagFallsAt();
     if (flag !== null) {
@@ -428,8 +429,8 @@ export class RoomDurableObject {
     }
     this.roomState.clear();
     this.seats.clear();
-    this.agent.clear();
-    this.endedAgentGame = null;
+    this.agents = [];
+    this.endedAgentGames = [];
     this.chatLog.clear();
     this.matched = false;
     this.pendingRoomAction = null;
@@ -460,7 +461,8 @@ export class RoomDurableObject {
     }
 
     const occupied = this.occupiedSeats();
-    if (this.sessions.joined().length >= MAX_ROOM_SESSIONS && !this.seats.owns(token, occupied)) {
+    const isExpected = this.seats.owns(token, occupied) || (token && this.isHostIdentity(token));
+    if (this.sessions.joined().length >= MAX_ROOM_SESSIONS && !isExpected) {
       this.sendError(ws, 'room-full');
       this.dropSession(ws, ROOM_CLOSE_CODES.roomFull, 'room-full');
       return;
@@ -504,6 +506,10 @@ export class RoomDurableObject {
     const messages = this.chatLog.readBy(identityOf(session));
     if (messages.length > 0) {
       this.send(ws, { type: 'chat-history', payload: { messages } });
+    }
+    if (this.isHost(session) && !this.roomState.isFinished()) {
+      // An agent that stops can go on in another chat, so the host needs the codes at any time.
+      this.sendAgentInvites(ws);
     }
     await this.persistOccupancy();
   }
@@ -560,10 +566,22 @@ export class RoomDurableObject {
       this.sendError(ws, 'game-not-running');
       return;
     }
-    await this.roomState.finish(
-      { winner: session.color === 'w' ? 'b' : 'w', reason: 'resignation' },
-      Date.now(),
-    );
+    await this.roomState.finish({ winner: otherColor(session.color), reason: 'resignation' }, Date.now());
+    await this.announceGameEnd();
+  }
+
+  /** Two agents would play on, at someone's cost, although nobody wants to see the end. */
+  private async handleStopGame(ws: WebSocket, session: Session): Promise<void> {
+    if (!this.isHost(session)) {
+      this.sendError(ws, 'spectator-cannot-request-action');
+      return;
+    }
+    // Before an agent has come, the host cancels the invites instead.
+    if (this.roomState.isFinished() || !this.agents.some((agent) => agent.hasJoined())) {
+      this.sendError(ws, 'game-not-running');
+      return;
+    }
+    await this.roomState.finish({ winner: null, reason: 'stopped' }, Date.now());
     await this.announceGameEnd();
   }
 
@@ -580,9 +598,10 @@ export class RoomDurableObject {
 
   /** Undefined if there is no win to claim, now or later. */
   private claimInMs(session: Session, now: number): number | undefined {
-    if (session.color && this.agent.hasJoined() && this.agent.color !== session.color) {
+    const agent = this.opposingAgent(session);
+    if (agent?.hasJoined()) {
       // An agent that stops calling is gone; there is no further wait.
-      return this.roomState.isUnderWay() && !this.agent.isPresent(now) ? 0 : undefined;
+      return this.roomState.isUnderWay() && !agent.isPresent(now) ? 0 : undefined;
     }
     const from = session.color && this.roomState.isUnderWay() ? this.seats.claimableFrom(session.color) : null;
     return from === null ? undefined : Math.max(0, from - now);
@@ -611,9 +630,10 @@ export class RoomDurableObject {
 
     await this.addToChat({ senderId: session.id, senderName: session.name, text: validated.text }, identityOf(session));
     // Others could tell someone else's agent what to do, or run up its owner's bill.
-    if (session.color && this.agent.isInvitedBy(identityOf(session))) {
-      this.agent.hear(validated.text, Date.now());
-      await this.persistAgent();
+    const agent = this.opposingAgent(session);
+    if (agent?.isInvitedBy(identityOf(session))) {
+      agent.hear(validated.text, Date.now());
+      await this.persistAgents();
       this.wakeAgentWaiters();
     }
   }
@@ -628,15 +648,15 @@ export class RoomDurableObject {
     };
     this.broadcast({ type: 'chat-message', payload: message });
     // The chat between people is not kept. With an agent, players leave the page to look after it and miss what it writes.
-    if (this.agent.hasJoined()) {
+    if (this.agents.some((agent) => agent.hasJoined())) {
       this.chatLog.add(message, writer);
       await this.state.storage.put(CHAT_STORAGE_KEY, this.chatLog.serialize());
     }
   }
 
-  private async agentSays(text: string): Promise<void> {
-    this.agent.answerMessages();
-    await this.addToChat({ senderId: AGENT_USER_ID, senderName: this.agent.name, text, agent: true }, AGENT_USER_ID);
+  private async agentSays(agent: AgentSeat, text: string): Promise<void> {
+    agent.answerMessages();
+    await this.addToChat({ senderId: agent.userId, senderName: agent.name, text, agent: true }, agent.userId);
   }
 
   private sendMoveRejected(ws: WebSocket, requestId: string, code: MoveRejectCode): void {
@@ -697,7 +717,8 @@ export class RoomDurableObject {
   }
 
   private async handleResetGame(ws: WebSocket, session: Session): Promise<void> {
-    if (session.role !== 'player') {
+    const isNextExhibition = this.isHost(session) && this.roomState.isFinished();
+    if (session.role !== 'player' && !isNextExhibition) {
       this.sendError(ws, 'spectator-cannot-reset');
       return;
     }
@@ -716,32 +737,40 @@ export class RoomDurableObject {
     if (this.sessions.findOpponentPlayer(session.id)) {
       return this.handleActionRequest(ws, session, 'reset');
     }
-    const agentPresent = this.agent.isPresent(Date.now());
+    const now = Date.now();
+    const agentPresent = this.agents.some((agent) => agent.isPresent(now));
     if (agentPresent && this.roomState.isRunning()) {
       // An agent cannot agree to start over; the game ends by mate, a draw or resigning.
       this.sendError(ws, 'action-requires-opponent');
       return;
     }
     // An invite is for one game. A rematch takes a new code.
-    const agentIsDone = this.agent.hasJoined() && (this.roomState.isFinished() || !agentPresent);
-    const endedGame = this.agent.secret && this.roomState.isFinished()
-      ? { secret: this.agent.secret, state: this.agentState() }
-      : null;
-    const result = await this.roomState.reset(session.role);
+    const joinedAgents = this.agents.filter((agent) => agent.hasJoined());
+    const agentsAreDone = joinedAgents.length > 0 && (this.roomState.isFinished() || !agentPresent);
+    const endedGames = this.roomState.isFinished()
+      ? joinedAgents.map((agent) => ({ secret: agent.secret, state: this.agentState(agent, now) }))
+      : [];
+    const result = await this.roomState.reset('player');
     if ('code' in result) {
       this.sendError(ws, result.code);
       return;
     }
-    if (agentIsDone) {
-      if (endedGame) {
-        this.endedAgentGame = endedGame;
-        await this.state.storage.put(ENDED_AGENT_GAME_STORAGE_KEY, endedGame);
+    if (agentsAreDone) {
+      if (endedGames.length > 0) {
+        this.endedAgentGames = endedGames;
+        await this.state.storage.put(ENDED_AGENT_GAME_STORAGE_KEY, endedGames);
       }
-      await this.clearAgentSeat();
+      this.agents = isNextExhibition
+        ? COLORS.map((color) => AgentSeat.reserve(color, 'exhibition', identityOf(session), now))
+        : [];
+      await this.persistAgents();
     }
 
     this.broadcast({ type: 'reset-game' });
     this.syncRoomStateToAll();
+    if (isNextExhibition) {
+      this.sendAgentInvites(ws);
+    }
   }
 
   private parseActionResponsePayload(payload: unknown): { requestId: string; accept: boolean } | null {
@@ -772,12 +801,12 @@ export class RoomDurableObject {
 
     const opponent = this.sessions.findOpponentPlayer(session.id);
     // Nobody to ask: an agent goes along with what its player does.
-    const agentOnly = !opponent && this.agent.color !== null;
-    if (action === 'undo' && agentOnly) {
-      return this.takeBackFromAgent(ws, session);
+    const agent = opponent ? undefined : this.opposingAgent(session);
+    if (action === 'undo' && agent) {
+      return this.takeBackFromAgent(ws, session, agent);
     }
-    if (action === 'swap' && agentOnly && this.roomState.getMoveCount() === 0) {
-      return this.swapWithAgent(ws, session);
+    if (action === 'swap' && agent && this.roomState.getMoveCount() === 0) {
+      return this.swapWithAgent(ws, session, agent);
     }
 
     if (action === 'undo' && !this.roomState.canUndo()) {
@@ -837,24 +866,24 @@ export class RoomDurableObject {
   }
 
   /** Takes back the player's last move, along with the agent's reply if there is one. */
-  private async takeBackFromAgent(ws: WebSocket, session: Session): Promise<void> {
+  private async takeBackFromAgent(ws: WebSocket, session: Session, agent: AgentSeat): Promise<void> {
     const moves = sideToMove(this.roomState.getFen()) === session.color ? 2 : 1;
     const result = await this.roomState.undo(Date.now(), moves);
     if ('code' in result) {
       this.sendError(ws, result.code);
       return;
     }
-    this.agent.noteTakeback();
-    await this.persistAgent();
+    agent.noteTakeback();
+    await this.persistAgents();
     this.syncRoomStateToAll();
   }
 
-  private async swapWithAgent(ws: WebSocket, session: Session): Promise<void> {
-    session.color = session.color === 'w' ? 'b' : 'w';
+  private async swapWithAgent(ws: WebSocket, session: Session, agent: AgentSeat): Promise<void> {
+    session.color = agent.color;
     ws.serializeAttachment(session);
     this.seats.swap();
-    this.agent.swap();
-    await this.persistAgent();
+    agent.swap();
+    await this.persistAgents();
     await this.persistOccupancy();
     this.syncRoomStateToAll();
   }
@@ -1042,26 +1071,48 @@ export class RoomDurableObject {
   /** Seats taken by people in the room or reserved for an agent. */
   private occupiedSeats(): Set<PlayerColor> {
     const occupied = this.sessions.occupiedSeats();
-    if (this.agent.color) {
-      occupied.add(this.agent.color);
+    for (const agent of this.agents) {
+      occupied.add(agent.color);
     }
     return occupied;
   }
 
   private roomUsers(now: number): RoomUser[] {
-    const users = this.sessions.users();
-    if (this.agent.isPresent(now) && this.agent.color) {
-      users.push({
-        id: AGENT_USER_ID,
-        name: this.agent.name,
+    return [
+      ...this.sessions.users(),
+      ...this.agents.filter((agent) => agent.isListed(now)).map((agent): RoomUser => ({
+        id: agent.userId,
+        name: agent.name,
         role: 'player',
-        color: this.agent.color,
+        color: agent.color,
         agent: true,
-        ...(this.agent.status(now) === 'quiet' && { quiet: true }),
-        ...(this.agent.role === 'coach' && { coach: true }),
-      });
-    }
-    return users;
+        ...(agent.status(now) !== 'active' && { quiet: true }),
+        ...(agent.role === 'coach' && { coach: true }),
+      })),
+    ];
+  }
+
+  /** The agent that plays against this person, or has been invited to. */
+  private opposingAgent(session: Session): AgentSeat | undefined {
+    return this.agents.find((agent) => session.color && agent.color !== session.color);
+  }
+
+  /** Two agents play each other, or have been invited to. */
+  private isExhibition(): boolean {
+    return this.agents.length === COLORS.length;
+  }
+
+  /** The person who invited the two agents of an exhibition. */
+  private isHostIdentity(identity: string): boolean {
+    return this.isExhibition() && this.agents[0].isInvitedBy(identity);
+  }
+
+  private isHost(session: Session): boolean {
+    return this.isHostIdentity(identityOf(session));
+  }
+
+  private agentStatuses(now: number): string {
+    return this.agents.map((agent) => agent.status(now)).join();
   }
 
   private wakeAgentWaiters(): void {
@@ -1071,63 +1122,117 @@ export class RoomDurableObject {
     this.agentWaiters.clear();
   }
 
-  private async persistAgent(): Promise<void> {
-    const seat = this.agent.serialize();
-    if (seat) {
-      await this.state.storage.put(AGENT_STORAGE_KEY, seat);
+  private async persistAgents(): Promise<void> {
+    if (this.agents.length > 0) {
+      await this.state.storage.put(AGENT_STORAGE_KEY, this.agents.map((agent) => agent.serialize()));
     } else {
       await this.state.storage.delete(AGENT_STORAGE_KEY);
     }
   }
 
-  private async clearAgentSeat(): Promise<void> {
-    this.agent.clear();
-    await this.persistAgent();
+  private sendAgentInvites(ws: WebSocket): void {
+    for (const { secret, color, role } of this.agents) {
+      this.send(ws, { type: 'agent-invite', payload: { secret, color, role } });
+    }
   }
 
   /** The player no longer waits for the agent, so someone else can have the seat. */
-  private async handleAgentInviteCancel(session: Session): Promise<void> {
+  private async handleAgentInviteCancel(ws: WebSocket, session: Session): Promise<void> {
     const now = Date.now();
-    if (!session.color || !this.agent.color || this.agent.isPresent(now)) {
+    const isHost = this.isHost(session);
+    if ((!session.color && !isHost) || this.agents.length === 0 || this.agents.some((agent) => agent.isListed(now))) {
       // If the agent arrived just now, the room state has told so.
       return;
     }
-    await this.clearAgentSeat();
+    if (isHost) {
+      this.seatHost(ws, session, now);
+    }
+    this.agents = [];
+    await this.persistAgents();
     this.fillOpenSeats(now);
     await this.persistOccupancy();
     this.syncRoomStateToAll();
   }
 
-  /** A player reserves the other seat for their AI agent, asks for its code again or gives it another role. */
+  /** The host leaves the seat to a second agent and watches. An agent that has yet to come keeps its code. */
+  private async openExhibition(ws: WebSocket, session: Session, color: PlayerColor, now: number): Promise<void> {
+    const inviter = identityOf(session);
+    this.agents = COLORS.map((seat) => {
+      const invited = this.agents.find((agent) => agent.color === seat && agent.isInvitedBy(inviter) && !agent.hasJoined());
+      return invited ?? AgentSeat.reserve(seat, 'exhibition', inviter, now);
+    });
+    this.agents.forEach((agent) => agent.setRole('exhibition'));
+    session.color = null;
+    session.role = 'spectator';
+    ws.serializeAttachment(session);
+    // The seat still knows its owner, who gets it back if the exhibition does not take place.
+    this.seats.vacate(color, now, true);
+    await this.persistAgents();
+    await this.persistOccupancy();
+    this.syncRoomStateToAll();
+  }
+
+  /** The host plays after all. The agent invited to the other seat keeps its code. */
+  private async closeExhibition(ws: WebSocket, session: Session, role: AgentRole, now: number): Promise<void> {
+    this.seatHost(ws, session, now);
+    this.agents = this.agents.filter((agent) => agent.color !== session.color);
+    this.agents.forEach((agent) => agent.setRole(role));
+    await this.persistAgents();
+    await this.persistOccupancy();
+    this.syncRoomStateToAll();
+  }
+
+  /** Gives the host the seat that was left to an agent. */
+  private seatHost(ws: WebSocket, session: Session, now: number): void {
+    session.color = this.seats.claim(session.resumeToken, new Set(), now);
+    session.role = session.color ? 'player' : 'spectator';
+    ws.serializeAttachment(session);
+  }
+
+  /**
+   * A player reserves the other seat for their AI agent, or both seats to watch two agents,
+   * asks for the codes again, or changes the role.
+   */
   private async handleAgentInvite(ws: WebSocket, session: Session, payload: unknown): Promise<void> {
     const role = isObjectRecord(payload) && isAgentRole(payload.role) ? payload.role : null;
+    const now = Date.now();
     const color = session.color;
-    const other: PlayerColor | null = color === 'w' ? 'b' : color === 'b' ? 'w' : null;
-    if (!other || this.matched || this.roomState.getTimeControl() || this.roomState.isFinished()) {
+    const isHost = this.isHost(session);
+    if ((!color && !isHost) || this.matched || this.roomState.getTimeControl() || this.roomState.isFinished()) {
       // Agents play only in friends' rooms without a clock.
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const inviter = identityOf(session);
-    if (this.agent.secret && this.agent.isInvitedBy(inviter)) {
-      if (role) {
-        this.agent.setRole(role);
-        await this.persistAgent();
+    if (!color) {
+      // Once an agent has come, the game takes place. If it came just now, the room state has told so.
+      if (role && role !== 'exhibition' && !this.agents.some((agent) => agent.hasJoined())) {
+        await this.closeExhibition(ws, session, role, now);
       }
-      this.send(ws, { type: 'agent-invite', payload: { secret: this.agent.secret, color: other, role: this.agent.role } });
+      this.sendAgentInvites(ws);
       return;
     }
-    const now = Date.now();
+    const inviter = identityOf(session);
+    const agent = this.opposingAgent(session);
     // The agent of a player who left may finish its game. Once gone, it makes way for another.
-    const isOpen = this.agent.color ? !this.agent.isPresent(now) : this.seats.isFree(other, this.occupiedSeats(), now);
-    if (!isOpen) {
+    const isOpen = agent
+      ? !agent.isPresent(now)
+      : this.seats.isFree(otherColor(color), this.occupiedSeats(), now);
+    if (role === 'exhibition' && isOpen) {
+      await this.openExhibition(ws, session, color, now);
+    } else if (role !== 'exhibition' && agent?.isInvitedBy(inviter)) {
+      if (role) {
+        agent.setRole(role);
+        await this.persistAgents();
+      }
+    } else if (isOpen) {
+      this.agents = [AgentSeat.reserve(otherColor(color), role ?? 'opponent', inviter, now)];
+      await this.persistAgents();
+      this.syncRoomStateToAll();
+    } else {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const secret = this.agent.reserve(other, role ?? 'opponent', inviter, now);
-    await this.persistAgent();
-    this.syncRoomStateToAll();
-    this.send(ws, { type: 'agent-invite', payload: { secret, color: other, role: this.agent.role } });
+    this.sendAgentInvites(ws);
   }
 
   /** Runs after every command queued before it, and gives back its result. */
@@ -1158,8 +1263,9 @@ export class RoomDurableObject {
     const deadline = Date.now() + AGENT_WAIT_MS;
     for (let isNewCall = true; ; isNewCall = false) {
       const { response, isNews } = await this.runCommand(async () => {
-        const hasNewMessages = this.agent.hasNewMessages();
-        const knewEnding = this.agent.isReviewing();
+        const agent = this.agentWith(request.secret);
+        const hasNewMessages = agent?.hasNewMessages();
+        const knewEnding = agent?.isReviewing();
         const response = await this.handleAgentCommand({ ...request, op: 'state' }, isNewCall);
         const state = response.state;
         const isIdle = state?.status === 'opponent_turn' || (state?.review === 'open' && knewEnding);
@@ -1182,70 +1288,79 @@ export class RoomDurableObject {
     }
   }
 
+  private agentWith(secret: string): AgentSeat | undefined {
+    return this.agents.find((agent) => agent.matches(secret));
+  }
+
+  private endedAgentGameOf(secret: string): EndedAgentGame | undefined {
+    return this.endedAgentGames.find((ended) => sameSecret(ended.secret, secret));
+  }
+
   private knowsAgentSecret(secret: string): boolean {
-    return this.agent.matches(secret) || (!!this.endedAgentGame && sameSecret(this.endedAgentGame.secret, secret));
+    return !!this.agentWith(secret) || !!this.endedAgentGameOf(secret);
   }
 
   /** `isNewCall` is false when a waiting call looks again. Only new calls count towards the limit. */
   private async handleAgentCommand(request: AgentRoomRequest, isNewCall = true): Promise<AgentRoomResponse> {
     const now = Date.now();
-    if (!this.agent.matches(request.secret)) {
-      const ended = this.endedAgentGame;
-      if (!ended || !sameSecret(ended.secret, request.secret) || request.op === 'join') {
+    const agent = this.agentWith(request.secret);
+    if (!agent) {
+      const ended = this.endedAgentGameOf(request.secret);
+      if (!ended || request.op === 'join') {
         return { error: 'invalid-code' };
       }
       return { ...(request.op !== 'state' && { error: 'game-over' }), state: ended.state };
     }
-    if (isNewCall && !this.agentLimiter.allow(now)) {
+    if (isNewCall && !agent.allowCall(now)) {
       return { error: 'rate-limited' };
     }
     if (request.op === 'join') {
-      this.agent.join(request.name, now);
-      const state = await this.answerAgent();
+      agent.join(request.name, now);
+      const state = await this.answerAgent(agent, now);
       await this.persistOccupancy();
       this.syncRoomStateToAll();
       return { state };
     }
-    if (!this.agent.hasJoined()) {
+    if (!agent.hasJoined()) {
       return { error: 'not-joined' };
     }
 
-    this.agent.touch(now);
+    agent.touch(now);
     let error: string | undefined;
     const text = normalizeAgentMessage(request.text);
     if (request.op === 'move') {
-      error = await this.applyAgentMove(request.move, now);
+      error = await this.applyAgentMove(agent, request.move, now);
       if (!error && text) {
-        await this.agentSays(text);
+        await this.agentSays(agent, text);
       }
     } else if (request.op === 'say') {
       if (text) {
-        await this.agentSays(text);
+        await this.agentSays(agent, text);
       } else {
         error = 'empty-message';
       }
     } else if (request.op === 'resign') {
       if (this.roomState.isRunning()) {
-        await this.roomState.finish({ winner: this.agent.color === 'w' ? 'b' : 'w', reason: 'resignation' }, now);
+        await this.roomState.finish({ winner: otherColor(agent.color), reason: 'resignation' }, now);
         await this.announceGameEnd();
       } else {
         error = this.roomState.isFinished() ? 'game-over' : 'game-not-running';
       }
     }
-    if (this.agentShownStatus !== this.agent.status(now)) {
+    if (this.shownAgentStatuses !== this.agentStatuses(now)) {
       // Back after going quiet. If it had been gone, the opponent can no longer claim the win.
       this.syncRoomStateToAll();
     }
-    return { ...(error && { error }), state: await this.answerAgent() };
+    return { ...(error && { error }), state: await this.answerAgent(agent, now) };
   }
 
   /** The answer to an agent's call: the game, and what the player did besides moving. */
-  private async answerAgent(): Promise<Record<string, unknown>> {
-    const messages = this.agent.showMessages();
-    const isTakenBack = this.agent.showTakeback();
-    const state = this.agentState();
-    const review = this.agent.review(state.status === 'game_over', Date.now());
-    await this.persistAgent();
+  private async answerAgent(agent: AgentSeat, now: number): Promise<Record<string, unknown>> {
+    const messages = agent.showMessages();
+    const isTakenBack = agent.showTakeback();
+    const state = this.agentState(agent, now);
+    const review = agent.review(state.status === 'game_over', now);
+    await this.persistAgents();
     return {
       ...state,
       ...(review && { review }),
@@ -1255,13 +1370,13 @@ export class RoomDurableObject {
   }
 
   /** Returns an error code, or undefined once the move is played. */
-  private async applyAgentMove(text: string | undefined, now: number): Promise<string | undefined> {
-    const color = this.agent.color;
+  private async applyAgentMove(agent: AgentSeat, text: string | undefined, now: number): Promise<string | undefined> {
+    const color = agent.color;
     const previousFen = this.roomState.getFen();
     if (this.roomState.isFinished()) {
       return 'game-over';
     }
-    if (this.agent.hasUnseenTakeback()) {
+    if (agent.hasUnseenTakeback()) {
       // The move was chosen for a position that is gone, though it may be legal in this one too.
       return 'moves-taken-back';
     }
@@ -1280,7 +1395,7 @@ export class RoomDurableObject {
     if ('code' in result) {
       return result.code;
     }
-    this.agent.settleTakeback();
+    agent.settleTakeback();
     if (this.roomState.getMoveCount() === 2) {
       this.logGame({ event: 'game-started' });
     }
@@ -1289,43 +1404,52 @@ export class RoomDurableObject {
     }
     this.broadcast({
       type: 'chess-move',
-      payload: { fen: result.fen, previousFen, clock: this.roomState.getClock(now), actorId: AGENT_USER_ID },
+      payload: { fen: result.fen, previousFen, clock: this.roomState.getClock(now), actorId: agent.userId },
     });
     return undefined;
   }
 
   /** The game as the agent sees it. */
-  private agentState(): Record<string, unknown> {
+  private agentState(agent: AgentSeat, now: number): Record<string, unknown> {
     const colorName = (color: PlayerColor | null) => (color === 'w' ? 'white' : color === 'b' ? 'black' : null);
-    const color = this.agent.color;
+    const color = agent.color;
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();
     const ending = describeEnding(fen, fenHistory, this.roomState.getResult());
     const status = ending ? 'game_over' : sideToMove(fen) === color ? 'your_turn' : 'opponent_turn';
-    const opponent = this.sessions.joined().find(([, session]) => session.color && session.color !== color)?.[1];
-    const awayMs = opponent ? null : this.seats.awayMs(color === 'w' ? 'b' : 'w', Date.now());
     return {
       your_color: colorName(color),
-      your_role: this.agent.role,
+      your_role: agent.role,
       status,
       fen,
       moves: movesText(fenHistory),
       last_move: lastMoveSan(fenHistory),
       ...(status === 'your_turn' && { legal_moves: legalSanMoves(fen) }),
       // So that its hints are moves the player can make.
-      ...(status === 'opponent_turn' && this.agent.role === 'coach' && { their_legal_moves: legalSanMoves(fen) }),
-      opponent: {
-        name: opponent?.name ?? null,
-        present: !!opponent,
-        ...(awayMs !== null && { away_minutes: Math.floor(awayMs / 60_000) }),
-      },
+      ...(status === 'opponent_turn' && agent.role === 'coach' && { their_legal_moves: legalSanMoves(fen) }),
+      opponent: this.describeOpponent(agent, now),
       ...(ending && {
         result: {
           winner: colorName(ending.winner),
           reason: ending.reason,
-          you: ending.winner === null ? 'draw' : ending.winner === color ? 'won' : 'lost',
+          you: ending.reason === 'stopped' ? null : ending.winner === null ? 'draw' : ending.winner === color ? 'won' : 'lost',
         },
       }),
+    };
+  }
+
+  /** Who the agent plays against, and whether that one is there. */
+  private describeOpponent(agent: AgentSeat, now: number): Record<string, unknown> {
+    const other = this.agents.find((candidate) => candidate !== agent);
+    const person = this.sessions.joined().find(([, session]) => session.color && session.color !== agent.color)?.[1];
+    const awayMs = other
+      ? agent.waitedFor(other, now)
+      : person ? null : this.seats.awayMs(otherColor(agent.color), now);
+    return {
+      name: (other ? other.hasJoined() && other.name : person?.name) || null,
+      ...(other && { is_ai_agent: true }),
+      present: other ? awayMs === null : !!person,
+      ...(awayMs !== null && { away_minutes: Math.floor(awayMs / 60_000) }),
     };
   }
 
@@ -1338,8 +1462,8 @@ export class RoomDurableObject {
   private syncRoomStateToAll(): void {
     const now = Date.now();
     const users = this.roomUsers(now);
-    const agentAwaited = this.agent.color !== null && !this.agent.isPresent(now);
-    this.agentShownStatus = this.agent.status(now);
+    const agentAwaited = this.agents.some((agent) => !agent.isListed(now));
+    this.shownAgentStatuses = this.agentStatuses(now);
     this.wakeAgentWaiters();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();
@@ -1357,6 +1481,7 @@ export class RoomDurableObject {
           result: session.supportsAbandonment ? result : resultForOldClients,
           claimInMs: this.claimInMs(session, now),
           ...(agentAwaited && { agentAwaited }),
+          ...(this.isExhibition() && { exhibition: { isHost: this.isHost(session) } }),
           myColor: session.color,
           role: session.role,
         },
