@@ -20,9 +20,11 @@ test('chat input is not shrunk below 16px on phones', () => {
   assert.match(input[1], /(^|\s)text-base(\s|$)/);
 });
 
-test('viewport keeps pinch-zoom available for accessibility', () => {
+test('viewport keeps pinch-zoom available and reports the safe areas', () => {
   for (const file of ['index.html', 'zh/index.html', 'fr/index.html', 'es/index.html', 'ja/index.html']) {
     const html = read(file);
     assert.doesNotMatch(html, /maximum-scale|user-scalable=no/);
+    // Without it the browser reports safe areas of zero, and buttons end up on the home indicator.
+    assert.match(html, /<meta name="viewport" content="[^"]*viewport-fit=cover/);
   }
 });

@@ -44,6 +44,10 @@
 
 [data-board-cell] [data-piece] { filter: var(--piece-glow, none); }
 
+/* The selected square is nearly opaque, so its coordinates go on top. */
+[data-square]:has(> [style*="--board-selected-bg"]) > span { color: var(--board-coordinate-dark) !important; }
+[data-square]:has(> [style*="--board-selected-bg"]) > span > span { z-index: 1; }
+
 .board-appearance button {
   display: flex;
   flex-direction: column;

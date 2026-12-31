@@ -31,7 +31,7 @@
   --board-frame-start: #e0c6a2;
   --board-frame-end: #8f6b4d;
   --board-frame-border: rgba(95, 65, 43, 0.48);
-  --board-selected-bg: rgba(29, 156, 132, 0.30);
+  --board-selected-bg: rgba(28, 178, 156, 0.88);
   --board-legal-bg: rgba(9, 100, 88, 0.48);
   --board-last-move-bg: rgba(250, 210, 62, 0.5);
   --board-check-bg: rgba(233, 67, 71, 0.46);
@@ -61,7 +61,7 @@
   --board-frame-start: #576d66;
   --board-frame-end: #263d39;
   --board-frame-border: rgba(171, 204, 189, 0.45);
-  --board-selected-bg: rgba(37, 195, 164, 0.34);
+  --board-selected-bg: rgba(24, 156, 137, 0.88);
   --board-legal-bg: rgba(13, 118, 105, 0.54);
   --board-last-move-bg: rgba(244, 202, 66, 0.5);
   --board-check-bg: rgba(248, 86, 94, 0.54);
@@ -362,6 +362,21 @@ body {
   .ai-thinking-track { display: none; }
 }
 
+/* The page reaches the edges of the screen. Rooms keep clear of the status bar and
+   the notch here; whatever sits at the bottom clears the home indicator itself. */
+.portrait-app-content > .h-dvh {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+@media (width >= 48rem) and (min-height: 501px) {
+  .portrait-app-content > .h-dvh { padding-bottom: env(safe-area-inset-bottom); }
+}
+/* On phones the moves sit between the board and the buttons fixed below, within
+   reach of the thumb. They take over the space that the board leaves for the buttons. */
+@media (width < 48rem) {
+  .move-strip { margin-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  .landscape-scroll-board:has(+ .move-strip) { padding-bottom: 0.25rem; }
+}
+
 /* Keep player rows aligned to the measured square even on wide screens. */
 .board-stage {
   --player-height: clamp(2rem, 5.5dvh, 3rem);
@@ -390,7 +405,6 @@ body {
   .portrait-app-content > .h-dvh {
     --landscape-actions: calc(5.5rem + env(safe-area-inset-right));
     --landscape-info: min(30vw, 13rem);
-    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .portrait-app-content .landscape-scroll-board {
     padding: env(safe-area-inset-top) 0.25rem env(safe-area-inset-bottom);
@@ -445,6 +459,7 @@ body {
     gap: 0.25rem;
   }
   .portrait-app-content > .h-dvh > section [role="log"] { flex: none; }
+  .move-strip { margin-bottom: 0; }
   .portrait-app-content > .h-dvh > p { max-height: 50dvh; overflow-y: auto; }
 }
 

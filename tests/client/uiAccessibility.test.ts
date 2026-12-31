@@ -156,7 +156,7 @@ test('game-room mobile chat uses a shared quick action and a separate drawer', (
 
 test('game-room desktop chat uses a non-occluding sidebar panel', () => {
   const source = readFileSync(gameRoomPath, 'utf8');
-  assert.match(source, /fixed bottom-6 right-6 z-40 hidden md:inline-flex/);
+  assert.match(source, /fixed bottom-\[calc\(1\.5rem\+env\(safe-area-inset-bottom\)\)\] right-\[calc\(1\.5rem\+env\(safe-area-inset-right\)\)\] z-40 hidden md:inline-flex/);
   assert.match(source, /<div className="surface-panel-strong hidden h-full w-\[min\(23rem,30vw\)\] shrink-0 flex-col overflow-hidden border-l/);
   assert.match(source, /<ChatPanel[\s\S]*?onClose=\{\(\) => setShowDesktopChat\(false\)\}[\s\S]*?\/>/);
 });

@@ -483,14 +483,14 @@ export default function GameRoom({
     <PremoveContext.Provider value={premove.indicator}>
     <div data-board-focus={focused || undefined} className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:h-dvh md:flex-row">
       {connectionBanner && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed left-4 top-4 z-50">
+        <div role="status" aria-live="polite" className="pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left))] top-[calc(1rem+env(safe-area-inset-top))] z-50">
           <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-amber-700 dark:text-amber-300">
             {connectionBanner}
           </span>
         </div>
       )}
       {copyFeedback && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed left-4 top-14 z-50">
+        <div role="status" aria-live="polite" className="pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left))] top-[calc(3.5rem+env(safe-area-inset-top))] z-50">
           <span className="surface-panel-strong rounded-full px-3 py-1.5 text-xs font-semibold tracking-[0.02em] text-[var(--accent)]">
             {copyFeedback}
           </span>
@@ -784,7 +784,7 @@ export default function GameRoom({
         type="button"
         data-focus-hide
         onClick={() => setShowDesktopChat((prev) => !prev)}
-        className="surface-panel-strong button-neutral fixed bottom-6 right-6 z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
+        className="surface-panel-strong button-neutral fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-[calc(1.5rem+env(safe-area-inset-right))] z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
         title={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
         aria-label={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
         aria-pressed={showDesktopChat}
@@ -818,16 +818,6 @@ export default function GameRoom({
         gameOver={isGameFinished}
       />
 
-      {!focused && (
-        <MoveHistory
-          review={review}
-          moves={replayedHistory.moves}
-          firstMoveNumber={replayedHistory.firstMoveNumber}
-          startsWithBlack={replayedHistory.startsWithBlack}
-          compact
-        />
-      )}
-
       <BoardPanel
         players={players}
         fen={displayedFen}
@@ -837,6 +827,16 @@ export default function GameRoom({
         onDrop={premove.onDrop}
         onSquareClick={premove.onSquareClick}
       />
+
+      {!focused && (
+        <MoveHistory
+          review={review}
+          moves={replayedHistory.moves}
+          firstMoveNumber={replayedHistory.firstMoveNumber}
+          startsWithBlack={replayedHistory.startsWithBlack}
+          compact
+        />
+      )}
 
       <GameResultModal
         // It gives way to a request for a rematch, and closes on both sides when one starts.

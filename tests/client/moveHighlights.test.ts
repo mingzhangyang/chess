@@ -185,6 +185,22 @@ test('the capture glow is lighter or darker than every square it falls on', () =
   for (const square of lightSquares) assert.ok(contrast(red, parseCssColor(square)) >= 2, `red on ${square}`);
 });
 
+test('the selected square stands out on light and dark squares of every board', () => {
+  const read = (file: string) => readFileSync(path.resolve(process.cwd(), file), 'utf8');
+  const selected = readThemeTokens(read('src/index.css'), '--board-selected-bg').map(parseCssColor);
+  assert.equal(selected.length, 2);
+  const boards = read('src/boardAppearance.css');
+  for (const token of ['--board-square-light', '--board-square-dark']) {
+    // The three boards in the light theme come first, then the same three in the dark one.
+    readThemeTokens(boards, token).map(parseCssColor).forEach((square, index) => {
+      const [r, g, b, alpha] = selected[index < 3 ? 0 : 1];
+      const tint = [r, g, b].map((channel, i) => square[i] * (1 - alpha) + channel * alpha);
+      const ratio = contrast([tint[0], tint[1], tint[2], 1], square);
+      assert.ok(ratio >= 1.75, `${token} ${index}: ${ratio.toFixed(2)}`);
+    });
+  }
+});
+
 test('move animation respects reduced motion while the drag ghost stays visible', () => {
   const normal = boardMotionOptions(false);
   assert.equal(normal.showAnimations, true);
