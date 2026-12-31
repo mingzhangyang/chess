@@ -97,6 +97,7 @@ export default function GameRoom({
   const [gameEnd, setGameEnd] = useState<GameEnd | null>(null);
   const [claimableAt, setClaimableAt] = useState<number | null>(null);
   const [agentInvite, setAgentInvite] = useState<AgentInvitePayload | null>(null);
+  const [agentAwaited, setAgentAwaited] = useState(false);
   const [resignRequested, setResignRequested] = useState(false);
   const [leaveRequested, setLeaveRequested] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -182,9 +183,13 @@ export default function GameRoom({
     lastMove: lastMove ?? undefined,
   });
 
+  // An AI agent cannot answer undo, draw or restart requests, nor a call.
+  const opponentIsAgent = !!myColor && users.some((user) => user.agent && user.color !== myColor);
+
   const {
     socket,
     premoveEpoch,
+    opponentSeen,
     remoteStream,
     isMediaEnabled,
     localVideoRef,
@@ -229,6 +234,8 @@ export default function GameRoom({
     setGameEnd,
     setClaimableAt,
     setAgentInvite,
+    setAgentAwaited,
+    opponentIsAgent,
   });
 
   useEffect(() => {
@@ -312,8 +319,6 @@ export default function GameRoom({
 
   const opponentPresent = !!myColor && users.some((user) => user.color && user.color !== myColor);
   const opponentMissing = !!clientId && !!myColor && !opponentPresent;
-  const [opponentSeen, setOpponentSeen] = useState(false);
-  if (opponentPresent && !opponentSeen) setOpponentSeen(true);
   const isMatched = !!onNewOpponent;
   const isGameStarted = positions.length > 1;
   // The room's link is for friends, not for a game between strangers.
@@ -323,9 +328,11 @@ export default function GameRoom({
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
-  // An AI agent cannot answer undo, swap, draw or restart requests.
-  const opponentIsAgent = !!myColor && users.some((user) => user.agent && user.color !== myColor);
+  const isAwaitingQuietAgent = !isGameFinished && game.turn() !== myColor
+    && opponentIsAgent && users.some((user) => user.agent && user.quiet);
   const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
+  // Swapping with an agent needs no consent, but the game must not have begun.
+  const canSwap = opponentIsAgent || agentAwaited ? canRequestRoomAction && !isGameStarted : canAskOpponent;
   const canRestart = canRequestRoomAction && !(isMatched && opponentMissing)
     && !(opponentIsAgent && isGameStarted && !isGameFinished);
 
@@ -346,12 +353,12 @@ export default function GameRoom({
   }, [canAskOpponent, socket, premove.cancel]);
 
   const requestSwap = useCallback(() => {
-    if (!canAskOpponent || !socket) {
+    if (!canSwap || !socket) {
       return;
     }
     premove.cancel();
     socket.emit('request-swap');
-  }, [canAskOpponent, socket, premove.cancel]);
+  }, [canSwap, socket, premove.cancel]);
 
   const canEndGame = canRequestRoomAction && !isGameFinished && isGameStarted;
 
@@ -423,10 +430,10 @@ export default function GameRoom({
     if (gameResult) return resultLine;
     if (game.isCheck()) return t('game.check');
     return t(
-      roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim }),
+      roomStatusKey({ myColor, turn: game.turn(), started: isGameStarted, opponentMissing, opponentSeen, claim, isAwaitingQuietAgent, agentAwaited }),
       { minutes: CLAIM_WAIT_MS / 60_000 },
     );
-  }, [claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
+  }, [agentAwaited, isAwaitingQuietAgent, claim, game, gameResult, isGameStarted, resultLine, myColor, opponentMissing, opponentSeen, review.label, t]);
 
   const displayName = useCallback(
     (user: RoomUser | undefined) => user?.agent ? t('agent.label', { name: user.name }) : user?.name,
@@ -573,7 +580,7 @@ export default function GameRoom({
 
       <div data-focus-hide className="surface-panel-strong flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--panel-border)] md:h-full md:overflow-y-auto md:w-[19rem] md:border-r md:border-b-0 lg:w-[21rem] xl:w-[22rem]">
         <div className="md:order-2 md:shrink-0">
-          {!isSpectator && <MediaPanel
+          {!isSpectator && !opponentIsAgent && <MediaPanel
             remoteStream={remoteStream}
             remoteVideoRef={remoteVideoRef}
             localVideoRef={localVideoRef}
@@ -644,7 +651,9 @@ export default function GameRoom({
               <AgentInvitePanel
                 roomId={roomId}
                 invite={agentInvite}
+                isSeatReserved={agentAwaited}
                 onRequestInvite={() => socket?.emit('create-agent-invite')}
+                onCancelInvite={() => socket?.emit('cancel-agent-invite')}
                 onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
               />
             )}
@@ -662,7 +671,7 @@ export default function GameRoom({
           <div className="md:order-4 md:shrink-0">
             <div className="flex flex-col gap-3 border-t border-[var(--panel-border)] px-4 py-4 md:px-5">
               <div role="status" aria-live="polite" className={`flex w-full items-center justify-center gap-3 rounded-lg py-1 md:justify-start ${statusAlert ? 'status-alert bg-[var(--danger-soft)] px-2' : ''}`}>
-                <div className={`h-3 w-3 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-500 bg-white' : 'border border-slate-500 bg-black'}`} />
+                <div className={`h-3 w-3 shrink-0 rounded-full ${displayedFen.split(' ')[1] === 'w' ? 'border border-slate-500 bg-white' : 'border border-slate-500 bg-black'}`} />
                 <span className="font-semibold">
                   {gameStatus}
                 </span>
@@ -695,7 +704,7 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={requestSwap}
-                  disabled={!canAskOpponent}
+                  disabled={!canSwap}
                   className="button-neutral action-tile"
                   title={t('single.swapColors')}
                   aria-label={t('single.swapColors')}
@@ -810,8 +819,8 @@ export default function GameRoom({
       )}
 
       <MobileTurnStatus
-        // The board shows the result, so the bar stays for spectators and a missing opponent.
-        announceOnly={(!!myColor || isGameFinished) && !opponentMissing}
+        // The board shows the turn and the result, so the bar stays for spectators and an opponent who is missing or silent.
+        announceOnly={(!!myColor || isGameFinished) && !opponentMissing && !isAwaitingQuietAgent}
         status={gameStatus}
         color={displayedFen.split(' ')[1] === 'b' ? 'b' : 'w'}
         alert={statusAlert}

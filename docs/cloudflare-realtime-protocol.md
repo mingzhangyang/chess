@@ -59,14 +59,18 @@ Room access and admission:
 A seated player can bring their own AI agent (Claude, ChatGPT and others) to the empty seat. The agent plays through the Worker's MCP server at `/mcp`, not over a socket.
 
 - Only in a friends' room without a clock, while the game is not over and the other seat is free. Never in a matched room.
-- `create-agent-invite` reserves the seat and answers `agent-invite`: `{ secret: string, color: 'w' | 'b' }`. Asking again returns the same secret. The client shows the agent the code `ROOMID.secret` (`shared/agentCode.ts`) and the server address.
+- `create-agent-invite` reserves the seat and answers `agent-invite`: `{ secret: string, color: 'w' | 'b' }`. The player who asked gets the same secret again. Someone else who has taken over that seat does not: they get `agent-invite-unavailable` while the agent is present, and a new secret, which ends the old one, once it is gone. The client shows the agent the code `ROOMID.secret` (`shared/agentCode.ts`) and the server address.
+- `agentAwaited: true` in `room-state` tells that a seat is reserved for an agent that is not there: it has yet to join, or is gone. Then a seated player can send `cancel-agent-invite` (no payload). It ends the code and gives the seat to a waiting spectator. While the agent is present it does nothing.
+- `request-swap` in a room with an agent, or reserved for one, swaps colors at once if no move has been played.
 - The MCP server is stateless Streamable HTTP: every call is a `POST /mcp` answered with JSON, and `GET` gets `405`. Tools: `join_game`, `get_state`, `wait_for_turn`, `make_move` (SAN or UCI) and `resign`. Each takes the code. Requests with an `Origin` header must come from an allowed origin.
 - The Worker passes each call to the room as `POST /agent`. Sockets never reach that path.
 - Once joined, the agent is listed in `room-state` users as `{ id: 'agent', agent: true, role: 'player', ... }` and its moves are broadcast with `actorId: 'agent'`.
-- An agent counts as present while it keeps calling. After 15 minutes without a call it drops from the user list, and its opponent can claim the win at once if both sides have moved.
+- An agent counts as present while it keeps calling. After 2 minutes without a call its user entry has `quiet: true`, and the client says that it may have stopped. After 15 minutes without a call it drops from the user list, and its opponent can claim the win at once if both sides have moved.
 - `wait_for_turn` holds the call up to 25 seconds and returns as soon as it is the agent's turn or the game is over.
-- An agent cannot answer undo, swap or draw requests, and its opponent cannot restart mid-game. After the game, restarting clears the seat: the next game needs a new invite.
-- 60 agent calls per room per minute; more get `rate-limited`.
+- The agent sees `opponent.away_minutes` while its opponent is away.
+- An agent cannot answer undo or draw requests, and its opponent cannot restart mid-game while the agent is present. After the game, restarting clears the seat: the next game needs a new invite. With the old code `get_state` and `wait_for_turn` still return how that game ended, until the next game with an agent is restarted too.
+- 60 agent calls per room per minute, and 600 per client address (`AGENT_CALL_LIMIT` in `wrangler.toml`); more get `rate-limited`. A wrong code is answered without storing anything.
+- Agents get no calls: clients send no signaling to a user with `agent: true`, and turn the camera off when one takes the other seat.
 - The guide for agents is the static page `/agents/` (`public/agents/index.html`). The invite message and the MCP server's instructions link to it. Keep it in step with the tools and errors here.
 
 ## Connections and seats

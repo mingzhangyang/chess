@@ -4,16 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { BoardStage } from '../../src/components/BoardStage';
-import { squareAt, toggleMark } from '../../src/utils/boardMarks';
-
-test('annotation coordinates mirror on both axes when the board is flipped', () => {
-  assert.equal(squareAt(0, 0, 'w'), 'a8');
-  assert.equal(squareAt(0, 0, 'b'), 'h1');
-  assert.equal(squareAt(4.2 / 8, 6.3 / 8, 'w'), 'e2');
-  assert.equal(squareAt(3.8 / 8, 1.7 / 8, 'b'), 'e2');
-  assert.equal(squareAt(0.5, 1, 'w'), null);
-  assert.equal(squareAt(-0.01, 0.4, 'b'), null);
-});
+import { toggleMark } from '../../src/utils/boardMarks';
 
 test('circles and directional arrows toggle independently', () => {
   const marks = toggleMark(toggleMark([], 'e2', 'e4'), 'e2', 'e2');

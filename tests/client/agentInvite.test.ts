@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { agentGuideUrl, agentInviteMessage, agentServerUrl } from '../../src/components/AgentInvitePanel';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AgentInvitePanel, agentGuideUrl, agentInviteMessage, agentServerUrl } from '../../src/components/AgentInvitePanel';
+import { I18nProvider } from '../../src/i18n/I18nContext';
 import { TRANSLATIONS, translate } from '../../src/i18n/translations';
 import { formatAgentCode, parseAgentCode } from '../../shared/agentCode';
 
@@ -40,10 +43,50 @@ test('the guide for agents names the server, every tool and every room error', (
   for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'resign']) {
     assert.ok(page.includes(`<code>${name}</code>`), name);
   }
-  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'game-over', 'rate-limited']) {
+  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
     assert.ok(page.includes(`<code>${code}</code>`), code);
   }
   assert.doesNotMatch(page, /<script/, 'the security policy blocks inline scripts');
   const sitemap = readFileSync(path.resolve('public/sitemap.xml'), 'utf8');
   assert.ok(sitemap.includes('<loc>https://chess.orangely.xyz/agents/</loc>'));
+});
+
+function renderPanel(props: Partial<React.ComponentProps<typeof AgentInvitePanel>>): string {
+  const scope = globalThis as { window?: unknown };
+  scope.window = {
+    location: { origin: 'https://chess.example', pathname: '/', search: '' },
+    navigator: { language: 'en-US' },
+    localStorage: { getItem: () => null },
+  };
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(AgentInvitePanel, {
+    roomId: 'ROOM123456', invite: null, isSeatReserved: false,
+    onRequestInvite: () => undefined, onCancelInvite: () => undefined, onCopy: () => undefined, ...props,
+  })));
+  delete scope.window;
+  return html;
+}
+
+test('the panel gives the server address on its own, for the connector settings', () => {
+  const html = renderPanel({ invite: { secret: SECRET, color: 'b' }, isSeatReserved: true });
+  assert.match(html, /<code[^>]*>https:\/\/chess\.example\/mcp<\/code>/);
+  assert.match(html, /Copy address/);
+  assert.match(html, /Copy message/);
+  assert.match(html, /Cancel invite/);
+});
+
+test('a reserved seat can be given back even when the code is not at hand', () => {
+  assert.doesNotMatch(renderPanel({}), /Cancel invite/);
+  const html = renderPanel({ isSeatReserved: true });
+  assert.match(html, /Let my AI agent play/);
+  assert.match(html, /Cancel invite/);
+});
+
+test('the lobby mentions agents, and the privacy policy says what they receive, in every language', () => {
+  for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
+    assert.match(translate(language, 'lobby.startHelp'), /AI|IA/, language);
+    // Agents play only without a clock, so the text names the option to choose.
+    assert.ok(translate(language, 'lobby.startHelp').includes(translate(language, 'lobby.noTimeLimit')), language);
+    const page = readFileSync(path.resolve('public', language === 'en' ? '' : language, 'privacy/index.html'), 'utf8');
+    assert.match(page, /<li>[^<]*(agent|エージェント)[^<]*<\/li>/i, language);
+  }
 });

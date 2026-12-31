@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { Color } from 'chess.js';
 import { FAMOUS_GAMES } from '../data/famousGames';
 import { getFamousPosition, type FamousPosition } from '../data/famousPositions';
 import { SHOWCASE_GAME_ID, SHOWCASE_MOVES, showcasePieces } from '../data/showcaseGame';
-import { useBoardAppearance } from '../hooks/useBoardAppearance';
+import { useBoardAppearance, useBoardTilt } from '../hooks/useBoardAppearance';
 import { useI18n } from '../i18n/I18nContext';
 import { piecesFromFen, squarePosition } from '../utils/boardPieces';
 import { BoardPiece } from './BoardPiece';
+import { sculptedPieces } from './SculptedPieces';
 
 const MOVE_MS = 1_300;
 const MATE_MS = 6_000;
@@ -27,7 +28,8 @@ const place = (square: string, bottom: Color) => {
  */
 export default function LobbyShowcase({ position }: { position?: FamousPosition }) {
   const { t, language } = useI18n();
-  const { palette } = useBoardAppearance();
+  const { palette, view, material } = useBoardAppearance();
+  const tilt = useBoardTilt();
   const [calm] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [ply, setPly] = useState(calm ? KEY_PLY : 0);
   const [playing, setPlaying] = useState(!calm);
@@ -50,16 +52,29 @@ export default function LobbyShowcase({ position }: { position?: FamousPosition 
   const Icon = playing ? Pause : Play;
 
   return (
-    <figure className="showcase">
+    <figure className="showcase" style={{ '--board-aspect': tilt?.aspect ?? 1 } as CSSProperties}>
       <div className="chess-board-frame showcase-board" aria-hidden="true">
-        <div className="showcase-squares" data-board-theme={palette}>
-          {lastMove.map((square) => <span key={square} className="showcase-last-move" style={place(square, bottom)} />)}
-          {!position && finished && <span className="showcase-mate" style={place('e8', bottom)} />}
-          {pieces.map(({ id, square, color, type, captured }) => (
-            <span key={id} className="showcase-piece" data-captured={captured || undefined} style={place(square, bottom)}>
-              <BoardPiece color={color} type={type} />
-            </span>
-          ))}
+        <div className="relative h-full [container-type:inline-size]" data-board-theme={palette} data-board-view={view}>
+          {/* boardTilt.css gives a rim to what is named a board. */}
+          <div id="showcase-board" className="showcase-plane" style={tilt?.style}>
+            <div className="showcase-squares">
+              {lastMove.map((square) => <span key={square} className="showcase-last-move" style={place(square, bottom)} />)}
+              {!position && finished && <span className="showcase-mate" style={place('e8', bottom)} />}
+              {pieces.map(({ id, square, color, type, captured }) => {
+                const Piece = sculptedPieces[material][color + type.toUpperCase()];
+                return (
+                  <span key={id} className="showcase-piece" data-captured={captured || undefined}
+                    style={{
+                      ...place(square, bottom),
+                      '--row': squarePosition(square, bottom).row,
+                      '--upright': tilt?.squareTilt(square, bottom).upright,
+                    } as CSSProperties}>
+                    {tilt ? <Piece /> : <BoardPiece color={color} type={type} />}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
       <figcaption>

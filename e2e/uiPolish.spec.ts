@@ -129,3 +129,35 @@ test.describe('on a phone held sideways', () => {
     }
   });
 });
+
+for (const pieces of ['classic', 'modern']) {
+  test(`black pieces to choose from stand out in the dark theme (${pieces})`, async ({ page, context }) => {
+    await page.addInitScript((saved) => {
+      localStorage.setItem('app-theme', 'dark');
+      localStorage.setItem('chess.boardAppearance', saved);
+    }, JSON.stringify({ pieces }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'vs Computer' }).click();
+    await page.getByRole('button', { name: 'Set up a position' }).click();
+    // A pawn is one plain shape, without the light lines of the other pieces.
+    const picture = await page.getByRole('button', { name: 'Black pawn', exact: true }).screenshot();
+    const contrast = await (await context.newPage()).evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      canvas.drawImage(image, 0, 0);
+      const { data } = canvas.getImageData(0, 0, image.width, image.height);
+      const luminances = Array.from({ length: data.length / 4 }, (_, pixel) =>
+        [0.2126, 0.7152, 0.0722].reduce((sum, weight, channel) => {
+          const value = data[pixel * 4 + channel] / 255;
+          return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        }, 0));
+      const lightest = luminances.reduce((one, other) => Math.max(one, other));
+      const darkest = luminances.reduce((one, other) => Math.min(one, other));
+      return (lightest + 0.05) / (darkest + 0.05);
+    }, picture.toString('base64'));
+    // What WCAG asks of graphics.
+    expect(contrast).toBeGreaterThan(3);
+  });
+}

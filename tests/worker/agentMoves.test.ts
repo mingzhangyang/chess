@@ -69,3 +69,39 @@ test('endings are named for the agent', () => {
   );
   assert.deepEqual(describeEnding('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', [], undefined), { winner: null, reason: 'stalemate' });
 });
+
+test('every kind of move reads back as it was played', () => {
+  let seed = 7;
+  const random = (count: number) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return seed % count;
+  };
+  const seen = { castled: 0, enPassant: 0, promoted: 0, underpromoted: 0 };
+  // Pawns about to meet and to promote, and both kings free to castle.
+  const starts = [START, 'r3k2r/pPpp1ppp/8/3Pp3/4P1pP/8/P1P2Pp1/R3K2R b KQkq h3 0 1'];
+  for (let round = 0; round < 40; round += 1) {
+    const game = new Chess(starts[round % starts.length]);
+    const history = [game.fen()];
+    const sans: string[] = [];
+    while (sans.length < 30 && !game.isGameOver()) {
+      const moves = game.moves({ verbose: true });
+      const special = moves.filter((move) => move.isEnPassant() || move.promotion || move.san.startsWith('O-O'));
+      const pool = special.length > 0 && random(3) === 0 ? special : moves;
+      const move = pool[random(pool.length)];
+      seen.castled += Number(move.san.startsWith('O-O'));
+      seen.enPassant += Number(move.isEnPassant());
+      seen.promoted += Number(move.promotion === 'q');
+      seen.underpromoted += Number(!!move.promotion && move.promotion !== 'q');
+      sans.push(game.move(move).san);
+      history.push(game.fen());
+    }
+    const readBack = movesText(history).split(' ').filter((part) => !/^\d+\.+$/.test(part));
+    assert.deepEqual(readBack, sans);
+  }
+  for (const [kind, count] of Object.entries(seen)) assert.ok(count > 0, kind);
+});
+
+test('positions no move connects are marked, not guessed', () => {
+  assert.equal(movesText([START, historyOf('e4', 'e5').at(-1)!]), '1. ?');
+  assert.equal(movesText([START, START]), '1. ?');
+});

@@ -1,12 +1,14 @@
 import { RefObject, useEffect, useState } from 'react';
 
-const DEFAULT_MAX_SIZE = 820;
+const DEFAULT_MAX_HEIGHT = 820;
 
-export function useMaxSquareSize(
+/** The largest board that fits: its width and its height, which is `aspect` times the width. */
+export function useMaxBoardSize(
   containerRef: RefObject<HTMLElement | null>,
-  maxSize: number = DEFAULT_MAX_SIZE,
-): number {
-  const [size, setSize] = useState(0);
+  aspect: number,
+  maxHeight: number = DEFAULT_MAX_HEIGHT,
+): { width: number; height: number } {
+  const [width, setWidth] = useState(0);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -16,8 +18,8 @@ export function useMaxSquareSize(
 
     const updateSize = () => {
       const rect = container.getBoundingClientRect();
-      const next = Math.floor(Math.min(rect.width, rect.height, maxSize));
-      setSize((prev) => (prev === next ? prev : Math.max(0, next)));
+      const next = Math.floor(Math.min(rect.width, Math.min(rect.height, maxHeight) / aspect));
+      setWidth((prev) => (prev === next ? prev : Math.max(0, next)));
     };
 
     updateSize();
@@ -33,7 +35,7 @@ export function useMaxSquareSize(
       window.removeEventListener('resize', updateSize);
       window.removeEventListener('orientationchange', updateSize);
     };
-  }, [containerRef, maxSize]);
+  }, [containerRef, aspect, maxHeight]);
 
-  return size;
+  return { width, height: Math.round(width * aspect) };
 }

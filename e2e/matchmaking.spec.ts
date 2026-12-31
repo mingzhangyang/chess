@@ -136,13 +136,51 @@ test('an opponent who leaves can be replaced', async ({ page: alice, browser }) 
   const bob = await openPlayer(browser);
   await lookForOpponent(alice, 'Alice', '3+2');
   await lookForOpponent(bob, 'Bob', '3+2');
-  await expect(board(alice)).toBeVisible();
-  await expect(board(bob)).toBeVisible();
+  // The board is there before the players are in the room. This text needs both of them.
+  await expect(alice.getByText(/You play (White|Black)\./).first()).toBeVisible();
   await bob.context().close();
   await expect(alice.getByText('Opponent disconnected. Waiting for them to return…').first()).toBeVisible();
   await expect(alice.getByRole('button', { name: 'Reset Game' })).toBeDisabled();
   await alice.getByRole('button', { name: 'Find a new opponent' }).click();
   await expect(alice.getByText('Looking for an opponent…')).toBeVisible();
+});
+
+test('an opponent who came and went while the page was busy is not awaited as a newcomer', async ({ page: alice, browser }) => {
+  // Holds messages back and then delivers them in one go, as after a pause of the page.
+  await alice.addInitScript(() => {
+    const page = window as unknown as { held: { data: string; deliver: () => void }[] | null };
+    page.held = null;
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        this.addEventListener('message', (event) => {
+          if (!page.held) return;
+          event.stopImmediatePropagation();
+          const { data } = event;
+          page.held.push({ data, deliver: () => this.dispatchEvent(new MessageEvent('message', { data })) });
+        });
+      }
+    };
+  });
+  await alice.goto('/');
+  await joinAs(alice, 'Alice');
+  await expect(alice.getByText('Waiting for an opponent…').first()).toBeVisible();
+  await alice.evaluate(() => { (window as any).held = []; });
+
+  const bob = await openPlayer(browser);
+  await bob.goto(alice.url());
+  await joinAs(bob, 'Bob');
+  await expect(bob.getByText(/Playing as (White|Black)/)).toBeVisible();
+  await bob.context().close();
+  await alice.waitForFunction(() => (window as any).held.some(({ data }: { data: string }) => data.includes('"user-left"')));
+  // The room state that follows it.
+  await alice.waitForFunction(() => (window as any).held.at(-1).data.includes('"room-state"'));
+  await alice.evaluate(() => {
+    const { held } = window as any;
+    (window as any).held = null;
+    held.forEach(({ deliver }: { deliver: () => void }) => deliver());
+  });
+  await expect(alice.getByText('Opponent disconnected. Waiting for them to return…').first()).toBeVisible();
 });
 
 test('a player whose opponent leaves in mid-game can claim the win', async ({ page: alice, browser }) => {

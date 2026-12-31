@@ -6,10 +6,19 @@ import React, { useCallback, useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { ChessboardOptions, SquareHandlerArgs } from 'react-chessboard';
 import { useI18n } from '../i18n/I18nContext';
-import { useBoardAppearance } from '../hooks/useBoardAppearance';
+import { useBoardAppearance, useBoardTilt } from '../hooks/useBoardAppearance';
+import { RIM_IN_SQUARES } from '../utils/boardTilt';
 import { modernPieces } from './ModernPieces';
+import { sculptedPieces } from './SculptedPieces';
 
 const notation = { fontSize: 'clamp(9px, 1.6cqw, 15px)', fontWeight: 700, lineHeight: 1, pointerEvents: 'none' } as const;
+
+// On the rim, where no piece stands in front of it.
+const onRim = { ...notation, position: 'absolute', display: 'grid', placeItems: 'center', fontSize: 'max(10px, 1.9cqw)' } as const;
+const tiltedNotation: ChessboardOptions = {
+  alphaNotationStyle: { ...onRim, top: '100%', bottom: 'auto', left: 0, right: 0, height: RIM_IN_SQUARES },
+  numericNotationStyle: { ...onRim, top: 0, bottom: 0, left: 'auto', right: '100%', width: RIM_IN_SQUARES },
+};
 
 interface AccessibleChessboardProps {
   options: ChessboardOptions;
@@ -26,7 +35,8 @@ const PIECE_NAMES = {
 
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
-  const { palette, pieces } = useBoardAppearance();
+  const { palette, pieces, view: boardView, material } = useBoardAppearance();
+  const tilt = useBoardTilt();
 
   const view = React.useContext(BoardViewContext);
   const bottom = view?.bottom ?? (options.boardOrientation === 'black' ? 'b' : 'w');
@@ -81,6 +91,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
+    const look = tilt?.squareTilt(square, bottom);
     return (
       <div
         role="button"
@@ -91,13 +102,16 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         aria-roledescription={t('game.boardSquareRole')}
         onKeyDown={handleKeyDown}
         className="relative flex h-full w-full items-center justify-center"
-        style={options.squareStyles?.[square]}
+        style={{
+          ...options.squareStyles?.[square],
+          ...(look && { '--box-width': look.boxWidth, '--upright': look.upright }),
+        } as React.CSSProperties}
       >
         {children}
         {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
       </div>
     );
-  }, [activeSquare, orientation, drawing, locked, exitReview, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
+  }, [activeSquare, orientation, bottom, tilt, drawing, locked, exitReview, selectMark, circles, options.onSquareClick, options.squareStyles, t]);
 
   const accessibleOptions = useMemo((): ChessboardOptions => ({
     ...options,
@@ -124,13 +138,15 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       pointerEvents: 'none',
     } as React.CSSProperties,
     dropSquareStyle: { boxShadow: 'inset 0 0 0 3px var(--accent), inset 0 0 0 4px var(--accent-contrast)' },
-    pieces: pieces === 'modern' ? modernPieces : options.pieces,
+    pieces: tilt ? sculptedPieces[material] : pieces === 'modern' ? modernPieces : options.pieces,
+    boardStyle: tilt ? tilt.style : options.boardStyle,
     darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
     lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
     alphaNotationStyle: { ...notation, bottom: 2, right: 2 },
     numericNotationStyle: { ...notation, top: 2, left: 2 },
+    ...(tilt && tiltedNotation),
     squareRenderer,
-  }), [options, pieces, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
+  }), [options, pieces, tilt, material, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
 
   return (
     <div
@@ -149,10 +165,11 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         if (event.isPrimary && event.button === 0) exitReview?.();
       }}
       data-board-theme={palette}
+      data-board-view={boardView}
       role="region"
       aria-label={t('game.boardLabel')}
       aria-describedby="chessboard-instructions"
-      className="h-full w-full [container-type:inline-size]"
+      className="relative h-full w-full [container-type:inline-size]"
     >
       <p id="chessboard-instructions" className="sr-only">
         {t('game.boardInstructions')}

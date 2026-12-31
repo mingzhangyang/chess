@@ -77,6 +77,11 @@ const app: ExportedHandler<Env> = {
         });
       }
       const response = await handleMcpRequest(request, async (roomId, agentRequest) => {
+        // Room IDs in calls can be made up, and each one starts a room object.
+        const { success } = await env.AGENT_CALL_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+        if (!success) {
+          return { error: 'rate-limited' };
+        }
         const room = env.ROOMS.get(env.ROOMS.idFromName(roomId));
         const answer = await room.fetch(new Request(`https://room${AGENT_REQUEST_PATH}`, {
           method: 'POST',

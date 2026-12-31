@@ -79,3 +79,4 @@
   background: repeating-conic-gradient(var(--board-square-dark) 0 25%, var(--board-square-light) 25% 50%) 0 0 / 1.25rem 1.25rem;
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 9%);
 }
+.board-swatch[data-view="tilted"] { transform: perspective(2.5rem) rotateX(48deg) scale(1.15); }
