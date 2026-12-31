@@ -5,14 +5,18 @@ export const PALETTES = ['green', 'walnut', 'slate'] as const;
 export const PIECE_SETS = ['classic', 'modern'] as const;
 /** 'tilted' is the 2.5D view: the board seen at an angle, with sculpted pieces. */
 export const VIEWS = ['flat', 'tilted'] as const;
+/** What the sculpted pieces are made of. Their pictures come from scripts/renderPieces.ts. */
+export const MATERIALS = ['ivory', 'wood', 'jade', 'brass', 'marble'] as const;
+export type Material = typeof MATERIALS[number];
 interface BoardAppearance {
   palette: typeof PALETTES[number];
   pieces: typeof PIECE_SETS[number];
   view: typeof VIEWS[number];
+  material: Material;
 }
 
 const STORAGE_KEY = 'chess.boardAppearance';
-const defaults: BoardAppearance = { palette: 'green', pieces: 'classic', view: 'flat' };
+const defaults: BoardAppearance = { palette: 'green', pieces: 'classic', view: 'flat', material: 'ivory' };
 
 export function readBoardAppearance(storage?: Pick<Storage, 'getItem'>): BoardAppearance {
   try {
@@ -21,6 +25,7 @@ export function readBoardAppearance(storage?: Pick<Storage, 'getItem'>): BoardAp
       palette: PALETTES.includes(saved?.palette) ? saved.palette : defaults.palette,
       pieces: PIECE_SETS.includes(saved?.pieces) ? saved.pieces : defaults.pieces,
       view: VIEWS.includes(saved?.view) ? saved.view : defaults.view,
+      material: MATERIALS.includes(saved?.material) ? saved.material : defaults.material,
     };
   } catch {
     return defaults;

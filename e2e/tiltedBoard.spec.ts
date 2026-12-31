@@ -6,14 +6,14 @@ test.use({ serviceWorkers: 'block' });
 
 const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
 
-async function startTiltedGame(page: Page, reply: string) {
+async function startTiltedGame(page: Page, reply: string, material = 'ivory') {
   await page.route('**/chessAiWorker*', route => route.fulfill({
     contentType: 'text/javascript',
     headers: { 'Cross-Origin-Embedder-Policy': 'require-corp' },
     body: `self.onmessage = ({ data }) => data.type === 'compute-best-move' && setTimeout(() => self.postMessage({
       type: 'best-move-result', requestId: data.requestId, fen: data.fen, bestMove: '${reply}' }), 100);`,
   }));
-  await page.addInitScript(() => localStorage.setItem('chess.boardAppearance', '{"view":"tilted"}'));
+  await page.addInitScript(saved => localStorage.setItem('chess.boardAppearance', saved), JSON.stringify({ view: 'tilted', material }));
   await page.goto('/');
   await page.getByRole('button', { name: 'vs Computer' }).click();
   await page.locator('form button[type=submit]').click();
@@ -34,13 +34,24 @@ test('the 2.5D view is chosen in the settings and kept', async ({ page }) => {
   await page.getByRole('button', { name: '2.5D' }).click();
   await expect(board).toHaveAttribute('data-board-view', 'tilted');
   await expect.poll(async () => { const { width, height } = await box(board); return height / width; }).toBeLessThan(0.9);
-  // The pieces have one design in this view, so there is nothing to choose.
+  // The pieces of this view differ in what they are made of, not in their shapes.
   await expect(page.getByRole('button', { name: 'Modern' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ivory' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Jade' }).click();
+  await expect(page.locator('[data-board-cell] image[href*="jade-"]')).toHaveCount(32);
 
   await page.reload();
   await page.getByRole('button', { name: 'vs Computer' }).click();
   await page.locator('form button[type=submit]').click();
   await expect(board).toHaveAttribute('data-board-view', 'tilted');
+  await expect(page.locator('[data-board-cell] image[href*="jade-"]')).toHaveCount(32);
+});
+
+test('pieces whose picture cannot be loaded are shown in the default material', async ({ page }) => {
+  await page.route('**/brass-bN*', route => route.abort());
+  await startTiltedGame(page, 'Nf6', 'brass');
+  await expect(page.locator('[data-piece="bN"] image[href*="ivory-bN"]')).toHaveCount(2);
+  await expect(page.locator('[data-board-cell] image[href*="brass-"]')).toHaveCount(30);
 });
 
 test('pieces move by click and by dragging, and a reply slides onto its square', async ({ page }) => {

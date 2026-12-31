@@ -183,10 +183,75 @@ const UP: Rgb = [0, Math.sin(ELEVATION), Math.cos(ELEVATION)];
 const SUN = unit(0.4, -0.42, 1.1);
 const FILL = unit(-0.8, -0.35, 0.35);
 
-interface Material { base: Rgb; shade: Rgb; gloss: number; rim: Rgb }
-const MATERIALS: Record<string, Material> = {
-  w: { base: [0.96, 0.89, 0.76], shade: [0.52, 0.39, 0.27], gloss: 0.3, rim: [0.36, 0.25, 0.15] },
-  b: { base: [0.22, 0.2, 0.2], shade: [0.06, 0.055, 0.06], gloss: 0.6, rim: [0.66, 0.67, 0.72] },
+/** Smooth random values from 0 to 1, one lump per unit. */
+function noise(x: number, y: number, z: number): number {
+  const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const [u, v, w] = [ease(x - ix), ease(y - iy), ease(z - iz)];
+  let sum = 0;
+  for (let corner = 0; corner < 8; corner++) {
+    const [cx, cy, cz] = [corner & 1, corner >> 1 & 1, corner >> 2];
+    let hash = Math.imul(ix + cx, 374761393) ^ Math.imul(iy + cy, 668265263) ^ Math.imul(iz + cz, 1274126177);
+    hash = Math.imul(hash ^ hash >>> 13, 1103515245);
+    sum += ((hash ^ hash >>> 16) >>> 0) / 2 ** 32 * (cx ? u : 1 - u) * (cy ? v : 1 - v) * (cz ? w : 1 - w);
+  }
+  return sum;
+}
+const clouds = (x: number, y: number, z: number) =>
+  0.55 * noise(x, y, z) + 0.3 * noise(x * 2.1, y * 2.1, z * 2.1) + 0.15 * noise(x * 4.3, y * 4.3, z * 4.3);
+
+type Pattern = (x: number, y: number, z: number) => number;
+/** The rings of a trunk that grew beside the piece, with fibres running up. */
+const grain: Pattern = (x, y, z) => {
+  const ring = Math.hypot(x - 0.42, y + 0.5) + 0.07 * noise(x * 3, y * 3, z * 1.6) + 0.035 * z;
+  const wave = (ring * 15) % 1;
+  return 0.75 * wave ** 2.2 * Math.min(1, (1 - wave) * 6) + 0.35 * noise(x * 60, y * 60, z * 5);
+};
+const mist: Pattern = (x, y, z) => Math.min(1, Math.max(0, (clouds(x * 4 + 7, y * 4, z * 4) - 0.34) * 3.2));
+/** Thin lines where the clouds are at half their height. */
+const veins = (width: number): Pattern => (x, y, z) => {
+  const bend = 0.5 * clouds(x * 3, y * 3 + 5, z * 3);
+  const line = Math.abs(clouds(x * 2.2 + bend, y * 2.2 + bend, z * 2.2 - x * 1.6) - 0.5);
+  return Math.max(0, 1 - line / width) ** 1.5;
+};
+
+interface Material {
+  /** Color in full light, in the shade and where the surface turns away. */
+  base: Rgb;
+  shade: Rgb;
+  rim: Rgb;
+  /** How strongly it mirrors the room. */
+  gloss: number;
+  /** A second color for the parts that the pattern picks out. */
+  pattern?: Pattern;
+  veined?: Rgb;
+  /** How far light travels inside, which softens the shading and makes thin parts glow. */
+  clear?: number;
+  /** Shows nothing but the room, in the base color. */
+  metal?: boolean;
+}
+/** The material of each side, light and dark. The names are those of src/hooks/useBoardAppearance.ts. */
+const MATERIALS: Record<string, { w: Material; b: Material }> = {
+  ivory: {
+    w: { base: [0.96, 0.89, 0.76], shade: [0.52, 0.39, 0.27], gloss: 0.3, rim: [0.36, 0.25, 0.15] },
+    b: { base: [0.22, 0.2, 0.2], shade: [0.06, 0.055, 0.06], gloss: 0.6, rim: [0.66, 0.67, 0.72] },
+  },
+  wood: {
+    w: { base: [0.93, 0.72, 0.43], shade: [0.42, 0.25, 0.11], gloss: 0.16, rim: [0.4, 0.23, 0.1], pattern: grain, veined: [0.66, 0.41, 0.18] },
+    b: { base: [0.44, 0.2, 0.11], shade: [0.12, 0.05, 0.03], gloss: 0.26, rim: [0.55, 0.33, 0.22], pattern: grain, veined: [0.17, 0.07, 0.045] },
+  },
+  jade: {
+    w: { base: [0.92, 0.94, 0.84], shade: [0.5, 0.6, 0.46], gloss: 0.42, rim: [0.8, 0.88, 0.74], pattern: mist, veined: [0.74, 0.85, 0.69], clear: 0.7 },
+    b: { base: [0.08, 0.32, 0.22], shade: [0.01, 0.1, 0.07], gloss: 0.55, rim: [0.24, 0.54, 0.39], pattern: mist, veined: [0.025, 0.15, 0.11], clear: 0.6 },
+  },
+  brass: {
+    w: { base: [1, 0.77, 0.36], shade: [0.2, 0.1, 0.02], gloss: 1.25, rim: [1, 0.88, 0.6], metal: true },
+    b: { base: [0.34, 0.31, 0.32], shade: [0.04, 0.035, 0.04], gloss: 1.25, rim: [0.66, 0.63, 0.62], metal: true },
+  },
+  marble: {
+    w: { base: [0.96, 0.96, 0.95], shade: [0.5, 0.52, 0.56], gloss: 0.34, rim: [0.42, 0.44, 0.48], pattern: veins(0.05), veined: [0.52, 0.55, 0.6], clear: 0.25 },
+    b: { base: [0.13, 0.14, 0.15], shade: [0.03, 0.035, 0.04], gloss: 0.6, rim: [0.55, 0.58, 0.62], pattern: veins(0.022), veined: [0.86, 0.84, 0.8] },
+  },
 };
 
 function march(solid: Solid, ox: number, oy: number, oz: number, [dx, dy, dz]: Rgb, limit: number): number {
@@ -231,7 +296,7 @@ function room(x: number, y: number, z: number): number {
   return 1.5 * window ** 26 + 0.55 * Math.min(1, Math.max(0, (window - 0.82) * 9)) + 0.3 * strip ** 9 + 0.1 * Math.max(0, z);
 }
 
-interface Sample { normal: Rgb; sun: number; open: number }
+interface Sample { place: Rgb; normal: Rgb; sun: number; open: number; thin: number }
 
 /** The piece as seen at a point of the picture, or null where it leaves the board visible. */
 function look(solid: Solid, u: number, v: number): Sample | null {
@@ -245,9 +310,10 @@ function look(solid: Solid, u: number, v: number): Sample | null {
   );
   const lift = 0.008;
   return {
-    normal,
+    place: [x, y, z], normal,
     sun: sunlight(solid, x + normal[0] * lift, y + normal[1] * lift, z + normal[2] * lift),
     open: openness(solid, x, y, z, normal, 0.16),
+    thin: Math.min(1, Math.max(0, 1 + solid(x - normal[0] * 0.11, y - normal[1] * 0.11, z - normal[2] * 0.11) / 0.1)),
   };
 }
 
@@ -273,22 +339,45 @@ function boardShadow(solid: Solid, width: number, height: number): Float32Array 
   return shadow;
 }
 
-function shade({ normal: [nx, ny, nz], sun, open }: Sample, { base, shade: dark, gloss, rim }: Material): Rgb {
-  const direct = Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) * sun;
-  const fill = Math.max(0, nx * FILL[0] + ny * FILL[1] + nz * FILL[2]);
-  const light = Math.min(1.15, 0.92 * direct + open * (0.22 * fill + 0.2 + 0.14 * nz));
+/** What metal mirrors: sharper than the shine on other materials, with a dark horizon over the lit board. */
+function metalRoom(x: number, y: number, z: number): number {
+  const ground = 0.55 * Math.min(1, Math.max(0, -z - 0.06) * 2.2);
+  const sky = 0.38 * Math.min(1, Math.max(0, z - 0.04) * 1.6);
+  const lamp = 0.7 * Math.min(1, Math.max(0, x * -0.85 - y * 0.35 + z * 0.4 - 0.72) * 7);
+  return 0.08 + ground + sky + lamp + room(x, y, z);
+}
+
+function shade({ place, normal: [nx, ny, nz], sun, open, thin }: Sample, material: Material): Rgb {
+  const { shade: dark, gloss, rim, clear = 0 } = material;
+  const picked = material.pattern?.(...place) ?? 0;
+  const base = material.base.map((value, channel) => value + ((material.veined?.[channel] ?? value) - value) * picked);
   const facing = -(nx * RAY[0] + ny * RAY[1] + nz * RAY[2]);
-  const mirror = room(RAY[0] + 2 * facing * nx, RAY[1] + 2 * facing * ny, RAY[2] + 2 * facing * nz);
+  const mirrored: Rgb = [RAY[0] + 2 * facing * nx, RAY[1] + 2 * facing * ny, RAY[2] + 2 * facing * nz];
   const edge = (1 - Math.max(0, facing)) ** 3;
-  return [0, 1, 2].map(channel => {
-    const body = dark[channel] + (base[channel] - dark[channel]) * light;
+  const sunny = nx * SUN[0] + ny * SUN[1] + nz * SUN[2];
+  if (material.metal) {
+    const light = gloss * metalRoom(...mirrored) * (0.5 + 0.5 * sun) * (0.3 + 0.7 * open) + 0.16 * Math.max(0, sunny) * sun;
+    return base.map((value, channel) => {
+      const tint = value + (rim[channel] - value) * edge;
+      // Bright reflections lose the color of the metal.
+      return dark[channel] * 0.35 + tint * Math.min(1, light) + Math.max(0, light - 0.9) * 0.55;
+    }) as Rgb;
+  }
+  const direct = Math.max(0, (sunny + clear * 0.5) / (1 + clear * 0.5)) * (sun + (1 - sun) * clear * 0.45);
+  const fill = Math.max(0, nx * FILL[0] + ny * FILL[1] + nz * FILL[2]);
+  const light = Math.min(1.15, 0.92 * direct + open * (0.22 * fill + 0.2 + 0.14 * nz) + clear * thin * 0.3);
+  const mirror = room(...mirrored);
+  return base.map((value, channel) => {
+    const body = dark[channel] + (value - dark[channel]) * light;
     return (body + (rim[channel] - body) * edge * 0.6) * (0.55 + 0.45 * open) + gloss * mirror * (0.35 + 0.65 * sun) * open;
   }) as Rgb;
 }
 
-function render(solid: Solid): Record<string, Uint8ClampedArray> {
+function render(solid: Solid): { name: string; pixels: Uint8ClampedArray }[] {
   const [width, height] = SPRITE_PIXELS;
-  const images = Object.fromEntries(Object.keys(MATERIALS).map(side => [side, new Uint8ClampedArray(width * height * 4)]));
+  const looks = Object.entries(MATERIALS).flatMap(([name, sides]) => Object.entries(sides).map(([side, material]) => ({
+    name: `${name}-${side}`, material, pixels: new Uint8ClampedArray(width * height * 4),
+  })));
   const shadow = boardShadow(solid, width, height);
   for (let row = 0; row < height; row++) {
     for (let column = 0; column < width; column++) {
@@ -298,7 +387,7 @@ function render(solid: Solid): Record<string, Uint8ClampedArray> {
         const sy = (row + (Math.floor(i / SAMPLES) + 0.5) / SAMPLES) / PIXELS_PER_SQUARE;
         samples.push(look(solid, SPRITE.left + sx, SPRITE.top - sy));
       }
-      for (const [side, material] of Object.entries(MATERIALS)) {
+      for (const { material, pixels } of looks) {
         const sum = [0, 0, 0];
         let alpha = 0;
         for (const sample of samples) {
@@ -310,12 +399,12 @@ function render(solid: Solid): Record<string, Uint8ClampedArray> {
           shade(sample, material).forEach((value, channel) => { sum[channel] += Math.min(1, value); });
         }
         const at = (row * width + column) * 4;
-        for (let channel = 0; channel < 3; channel++) images[side][at + channel] = alpha ? 255 * sum[channel] / alpha : 0;
-        images[side][at + 3] = 255 * alpha / samples.length;
+        for (let channel = 0; channel < 3; channel++) pixels[at + channel] = alpha ? 255 * sum[channel] / alpha : 0;
+        pixels[at + 3] = 255 * alpha / samples.length;
       }
     }
   }
-  return images;
+  return looks;
 }
 
 const SPRITE_PIXELS = [
@@ -327,7 +416,7 @@ mkdirSync(folder, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage();
 for (const type of process.argv[2] ?? 'PNBRQK') {
-  for (const [side, pixels] of Object.entries(render(PIECES[type]))) {
+  for (const { name, pixels } of render(PIECES[type])) {
     // The browser is only here for its WebP encoder.
     const encoded = await page.evaluate(([data, width, height]) => {
       const canvas = document.createElement('canvas');
@@ -336,7 +425,7 @@ for (const type of process.argv[2] ?? 'PNBRQK') {
       canvas.getContext('2d')!.putImageData(new ImageData(bytes, width, height), 0, 0);
       return canvas.toDataURL('image/webp', 0.86).split(',')[1];
     }, [Buffer.from(pixels.buffer).toString('base64'), ...SPRITE_PIXELS] as [string, number, number]);
-    const file = path.join(folder, `${side}${type}.webp`);
+    const file = path.join(folder, `${name}${type}.webp`);
     writeFileSync(file, Buffer.from(encoded, 'base64'));
     console.log(path.relative(process.cwd(), file), `${Math.round(encoded.length * 0.75 / 102.4) / 10} KB`);
   }

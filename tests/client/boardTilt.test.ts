@@ -6,6 +6,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { modernPieces } from '../../src/components/ModernPieces';
 import { sculptedPieces } from '../../src/components/SculptedPieces';
+import { MATERIALS } from '../../src/hooks/useBoardAppearance';
 import { SPRITE, TILTED_ASPECT, squareTilt, tiltedBoardStyle } from '../../src/utils/boardTilt';
 
 const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} ≈ ${expected}`);
@@ -44,14 +45,16 @@ test('the tilted board fits the width of its area and is lower than a flat one',
   assert.match(String(tiltedBoardStyle.transform), /^perspective\(.+\) rotateX\(.+\)$/);
 });
 
-test('every piece has a sculpted image that reaches above its square', () => {
-  assert.deepEqual(Object.keys(sculptedPieces).sort(), Object.keys(modernPieces).sort());
-  const images = Object.values(sculptedPieces).map(Piece => {
-    const html = renderToStaticMarkup(React.createElement(Piece));
-    assert.match(html, /^<svg/);
-    return html.match(/href="([^"]+)"/)![1];
+test('every material has an image of every piece, which reaches above its square', () => {
+  const images = MATERIALS.flatMap(material => {
+    assert.deepEqual(Object.keys(sculptedPieces[material]).sort(), Object.keys(modernPieces).sort());
+    return Object.values(sculptedPieces[material]).map(Piece => {
+      const html = renderToStaticMarkup(React.createElement(Piece));
+      assert.match(html, /^<svg/);
+      return html.match(/href="([^"]+)"/)![1];
+    });
   });
-  assert.equal(new Set(images).size, 12);
+  assert.equal(new Set(images).size, MATERIALS.length * 12);
   for (const image of images) assert.ok(existsSync(fileURLToPath(image)), image);
   assert.ok(SPRITE.top > 1);
 });

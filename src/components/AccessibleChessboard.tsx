@@ -35,7 +35,7 @@ const PIECE_NAMES = {
 
 export const AccessibleChessboard = React.memo(function AccessibleChessboard({ options }: AccessibleChessboardProps) {
   const { t } = useI18n();
-  const { palette, pieces, view: boardView } = useBoardAppearance();
+  const { palette, pieces, view: boardView, material } = useBoardAppearance();
   const tilted = boardView === 'tilted';
 
   const view = React.useContext(BoardViewContext);
@@ -138,7 +138,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       pointerEvents: 'none',
     } as React.CSSProperties,
     dropSquareStyle: { boxShadow: 'inset 0 0 0 3px var(--accent), inset 0 0 0 4px var(--accent-contrast)' },
-    pieces: tilted ? sculptedPieces : pieces === 'modern' ? modernPieces : options.pieces,
+    pieces: tilted ? sculptedPieces[material] : pieces === 'modern' ? modernPieces : options.pieces,
     boardStyle: tilted ? tiltedBoardStyle : options.boardStyle,
     darkSquareNotationStyle: { color: 'var(--board-coordinate-light)' },
     lightSquareNotationStyle: { color: 'var(--board-coordinate-dark)' },
@@ -146,7 +146,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
     numericNotationStyle: { ...notation, top: 2, left: 2 },
     ...(tilted && tiltedNotation),
     squareRenderer,
-  }), [options, pieces, tilted, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
+  }), [options, pieces, tilted, material, squareRenderer, orientation, locked, arrows, dragStarted, dragEnded]);
 
   return (
     <div

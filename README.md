@@ -14,7 +14,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
-- Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces
+- Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces of ivory, wood, jade, brass or marble
 - Touch controls support tap or drag, off-board cancellation, optional vibration on supported devices, landscape side controls and focus mode.
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)
@@ -39,7 +39,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - **Share position** in **Board tools** shares a link to the position on the board, including one you are reviewing. Phones open the system share sheet; elsewhere the link is copied.
 - A position link (`?fen=` with the FEN, spaces written as `_`) opens the position page. From there you can play the computer from that position, share it again or edit it. Nothing is stored on the server.
 - In the **vs Computer** tab, **Set up a position** opens an editor: pick a piece and tap squares to place it, drag to move it or off the board to remove it, then choose the side to move and the castling rights. Impossible positions (a missing king, pawns on the first or last rank, the side not to move in check) can be neither played nor shared.
-- **Board appearance** in the game menu switches between the flat and the **2.5D** view. In 2.5D tap the square a piece stands on: its head can reach over the square behind. The browser remembers the choice. `npx tsx scripts/renderPieces.ts` draws the pieces of this view again after a change to their shapes.
+- **Board appearance** in the game menu switches between the flat and the **2.5D** view. In 2.5D tap the square a piece stands on: its head can reach over the square behind. **Piece material** changes what the pieces are made of. The browser remembers the choices. `npx tsx scripts/renderPieces.ts` draws the pieces of this view again after a change to their shapes or materials. Ivory is stored for offline play from the start, the other materials once they have been shown.
 - Open **Board tools** to flip the view, enter full screen or annotate. Flipping leaves the players’ colors unchanged. In annotation mode, tap a square to circle it or drag to draw an arrow. You can also use the right mouse button. Marks are local and clear when the position changes.
 - Open **Export PGN** in the game menu to preview, download or copy the game. System sharing appears on supported devices. The export includes the live move list even during review. For long online games the server keeps a rolling window of 512 positions. Review and export start at the earliest available position and use its FEN when needed.
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { injectPrecacheAssets } from '../../scripts/serviceWorkerPrecache';
+import { injectPrecacheAssets, isPrecached } from '../../scripts/serviceWorkerPrecache';
 
 const ORIGIN = 'https://chess.example';
 const source = readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
@@ -146,6 +146,13 @@ test('errors, partial audio, APIs and writes are never cached', async () => {
   await worker.fetch({ url: '/api/health' });
   await worker.fetch({ url: '/assets/a.js', destination: 'script', method: 'POST' });
   assert.deepEqual(worker.cachedPaths(), []);
+});
+
+test('only the pieces of the default material are downloaded ahead of use', () => {
+  assert.ok(isPrecached('main-97_BdM8x.js'));
+  assert.ok(isPrecached('stockfish-DjC3feD2.wasm'));
+  assert.ok(isPrecached('ivory-wK-Dq2x91ab.webp'));
+  assert.ok(!isPrecached('jade-wK-Dq2x91ab.webp'));
 });
 
 test('the precache list can only be injected into the expected placeholder', () => {

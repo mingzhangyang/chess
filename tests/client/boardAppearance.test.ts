@@ -10,11 +10,11 @@ import { readBoardAppearance } from '../../src/hooks/useBoardAppearance';
 
 test('board preferences validate each field independently and tolerate blocked storage', () => {
   const read = (value: string) => readBoardAppearance({ getItem: () => value });
-  // Saved before there was a choice of view.
-  assert.deepEqual(read('{"palette":"walnut","pieces":"modern"}'), { palette: 'walnut', pieces: 'modern', view: 'flat' });
-  assert.deepEqual(read('{"palette":"slate","pieces":"constructor","view":"tilted"}'), { palette: 'slate', pieces: 'classic', view: 'tilted' });
-  assert.deepEqual(read('{"palette":"old","pieces":"modern","view":"3d"}'), { palette: 'green', pieces: 'modern', view: 'flat' });
-  const defaults = { palette: 'green', pieces: 'classic', view: 'flat' };
+  // Saved before there was a choice of view and material.
+  assert.deepEqual(read('{"palette":"walnut","pieces":"modern"}'), { palette: 'walnut', pieces: 'modern', view: 'flat', material: 'ivory' });
+  assert.deepEqual(read('{"palette":"slate","pieces":"constructor","view":"tilted","material":"jade"}'), { palette: 'slate', pieces: 'classic', view: 'tilted', material: 'jade' });
+  assert.deepEqual(read('{"palette":"old","pieces":"modern","view":"3d","material":"plastic"}'), { palette: 'green', pieces: 'modern', view: 'flat', material: 'ivory' });
+  const defaults = { palette: 'green', pieces: 'classic', view: 'flat', material: 'ivory' };
   assert.deepEqual(read('null'), defaults);
   assert.deepEqual(read('{'), defaults);
   assert.deepEqual(readBoardAppearance({ getItem() { throw new Error('blocked'); } }), defaults);
