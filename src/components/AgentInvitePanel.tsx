@@ -1,6 +1,6 @@
 import { Bot, Copy, X } from 'lucide-react';
 import { formatAgentCode } from '../../shared/agentCode';
-import type { AgentInvitePayload } from '../../shared/realtimeProtocol';
+import { AGENT_ROLES, type AgentInvitePayload, type AgentRole } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
 
 /** The address an agent's MCP client connects to. */
@@ -20,7 +20,7 @@ export function agentInviteMessage(
   roomId: string,
   invite: AgentInvitePayload,
 ): string {
-  return t('agent.message', {
+  return t(invite.role === 'coach' ? 'agent.coachMessage' : 'agent.message', {
     url: agentServerUrl(origin),
     code: formatAgentCode(roomId, invite.secret),
     guide: agentGuideUrl(origin),
@@ -33,6 +33,7 @@ interface AgentInvitePanelProps {
   /** The seat waits for an agent, also when the code is not at hand, as after a reload. */
   isSeatReserved: boolean;
   onRequestInvite: () => void;
+  onChooseRole: (role: AgentRole) => void;
   onCancelInvite: () => void;
   onCopy: (text: string, copied: string, failed: string) => void;
 }
@@ -41,7 +42,7 @@ const BUTTON = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-x
 const TO_COPY = 'select-all break-all rounded-lg border border-[var(--panel-border)] p-2 font-mono text-xs text-[var(--text-primary)]';
 
 /** Lets a player bring their own AI agent to the empty seat. */
-export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvite, onCancelInvite, onCopy }: AgentInvitePanelProps) {
+export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite, onCopy }: AgentInvitePanelProps) {
   const { t } = useI18n();
   const cancel = isSeatReserved && (
     <button type="button" onClick={onCancelInvite} className={`button-neutral ${BUTTON}`}>
@@ -69,6 +70,14 @@ export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvi
         <Bot aria-hidden="true" className="h-4 w-4" />
         {t('agent.title')}
       </h2>
+      <div role="group" aria-label={t('agent.roleLabel')} className="segmented">
+        {AGENT_ROLES.map((role) => (
+          <button key={role} type="button" onClick={() => onChooseRole(role)} aria-pressed={invite.role === role}>
+            {t(`agent.${role}`)}
+          </button>
+        ))}
+      </div>
+      <p className="text-[var(--text-muted)]">{t(`agent.${invite.role}Help`)}</p>
       <p className="text-[var(--text-muted)]">1. {t('agent.connectStep')}</p>
       <div className="flex items-center gap-2">
         <code className={`min-w-0 flex-1 ${TO_COPY}`}>{address}</code>

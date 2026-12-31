@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { AGENT_AWAY_MS, AGENT_QUIET_MS, MAX_AGENT_MESSAGE_LENGTH } from '../../worker/src/AgentSeat';
+import { AGENT_AWAY_MS, AGENT_QUIET_MS, MAX_AGENT_MESSAGE_LENGTH, REVIEW_IDLE_MS } from '../../worker/src/AgentSeat';
 import type { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 import type { AgentRoomRequest } from '../../worker/src/mcp';
 import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
@@ -20,9 +20,9 @@ async function agentCall(room: RoomDurableObject, request: AgentRoomRequest) {
   return await room.handleAgentRequest(request) as { error?: string; state?: State };
 }
 
-async function inviteAgent(room: RoomDurableObject, host: TestSession) {
-  await sendTo(room, host, 'create-agent-invite');
-  const invite = findLastMessage(host.client.incoming, 'agent-invite')?.payload as { secret: string; color: string } | undefined;
+async function inviteAgent(room: RoomDurableObject, host: TestSession, role?: string) {
+  await sendTo(room, host, 'create-agent-invite', role && { role });
+  const invite = findLastMessage(host.client.incoming, 'agent-invite')?.payload as { secret: string; color: string; role: string } | undefined;
   assert.ok(invite, 'no invite');
   return invite;
 }
@@ -36,10 +36,10 @@ async function humanMove(room: RoomDurableObject, player: TestSession, san: stri
   await sendTo(room, player, 'chess-move', { requestId: crypto.randomUUID(), fen: game.fen() });
 }
 
-async function seatedAgent() {
+async function seatedAgent(role?: string) {
   const { room, state } = await createRoom();
   const host = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A, supportsAbandonment: true });
-  const { secret, color } = await inviteAgent(room, host);
+  const { secret, color } = await inviteAgent(room, host, role);
   const joined = await agentCall(room, { op: 'join', secret, name: 'My Claude' });
   return { room, state, host, secret, color, joined };
 }
@@ -629,6 +629,123 @@ test('the agent can say goodbye after the game, but not once a new one began', a
   assert.equal(late.error, 'game-over');
   assert.equal('messages_for_you' in late.state!, false);
   assert.deepEqual(chatOf(host).map((message) => message.text), ['I have to go', 'Good game', 'Secret plans']);
+});
+
+test('the player chooses whether the agent is an opponent or a coach, with one code for both', async () => {
+  const { room, state } = await createRoom();
+  const host = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  const first = await inviteAgent(room, host);
+  assert.equal(first.role, 'opponent');
+  assert.deepEqual(await inviteAgent(room, host, 'coach'), { ...first, role: 'coach' });
+  // Asking for the code again, as after a reload, changes nothing. Nor does a role that does not exist.
+  assert.equal((await inviteAgent(room, host)).role, 'coach');
+  assert.equal((await inviteAgent(room, host, 'judge')).role, 'coach');
+
+  const { room: reloaded } = await createRoom(state);
+  assert.equal((await agentCall(reloaded, { op: 'join', secret: first.secret })).state?.your_role, 'coach');
+  assert.deepEqual(usersOf(host).map((user) => 'coach' in user), [false, true]);
+});
+
+test('only a coach is told what the player can play', async () => {
+  const coach = await seatedAgent('coach');
+  assert.ok(coach.joined.state?.their_legal_moves.includes('Nf3'));
+  await humanMove(coach.room, coach.host, 'e4');
+  const turn = await agentCall(coach.room, { op: 'state', secret: coach.secret });
+  assert.ok(turn.state?.legal_moves.includes('e5'));
+  assert.equal('their_legal_moves' in turn.state!, false);
+
+  const opponent = await seatedAgent();
+  assert.equal(opponent.joined.state?.your_role, 'opponent');
+  assert.equal('their_legal_moves' in opponent.joined.state!, false);
+  assert.deepEqual(usersOf(opponent.host).map((user) => 'coach' in user), [false, false]);
+});
+
+/** Ends the game on the agent's turn, so that the agent learns of it from its next call. */
+async function resignAsPlayer({ room, host, secret }: Awaited<ReturnType<typeof seatedAgent>>) {
+  await humanMove(room, host, 'e4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  await sendTo(room, host, 'resign');
+}
+
+test('a coach stays after the game to go over it with the player', async (t) => {
+  const { room, host, secret } = await seatedAgent('coach');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await humanMove(room, host, 'e4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  const playing = agentCall(room, { op: 'wait', secret });
+  await flushAsyncWork();
+  await sendTo(room, host, 'resign');
+  // The end of the game is news, so it ends the wait.
+  const ended = await playing;
+  assert.equal(ended.state?.status, 'game_over');
+  assert.equal(ended.state?.review, 'open');
+
+  let answered = false;
+  const waiting = agentCall(room, { op: 'wait', secret }).then((answer) => { answered = true; return answer; });
+  await flushAsyncWork();
+  assert.equal(answered, false, 'the coach waits for the player to write');
+  await sendTo(room, host, 'chat-message', 'Where did I go wrong?');
+  assert.deepEqual((await waiting).state?.messages_for_you, ['Where did I go wrong?']);
+  assert.equal((await agentCall(room, { op: 'say', secret, text: 'You gave up too early.' })).error, undefined);
+});
+
+test('the review ends once the player has been silent for a while, and starts again when they write', async (t) => {
+  const tick = freezeTime(t);
+  const game = await seatedAgent('coach');
+  const { room, state, host, secret } = game;
+  await resignAsPlayer(game);
+  await agentCall(room, { op: 'state', secret });
+  tick(REVIEW_IDLE_MS - 1);
+  await sendTo(room, host, 'chat-message', 'One more question');
+  tick(REVIEW_IDLE_MS - 1);
+  assert.equal((await agentCall(room, { op: 'say', secret, text: 'Yes?' })).state?.review, 'open');
+
+  tick(1);
+  const { room: reloaded } = await createRoom(state);
+  assert.equal((await agentCall(reloaded, { op: 'wait', secret })).state?.review, 'closed');
+  await sendTo(reloaded, host, 'chat-message', 'I am back');
+  assert.equal((await agentCall(reloaded, { op: 'wait', secret })).state?.review, 'open');
+});
+
+test('an opponent does not wait after the game', async () => {
+  const game = await seatedAgent();
+  await resignAsPlayer(game);
+  for (let i = 0; i < 2; i += 1) {
+    const ended = await agentCall(game.room, { op: 'wait', secret: game.secret });
+    assert.equal(ended.state?.status, 'game_over');
+    assert.equal('review' in ended.state!, false);
+  }
+});
+
+test('a rematch ends the review, also for a coach that is waiting', async () => {
+  const game = await seatedAgent('coach');
+  const { room, host, secret } = game;
+  await resignAsPlayer(game);
+  await agentCall(room, { op: 'state', secret });
+  const waiting = agentCall(room, { op: 'wait', secret });
+  await flushAsyncWork();
+  await sendTo(room, host, 'request-reset');
+  const answer = await waiting;
+  assert.equal(answer.state?.status, 'game_over');
+  assert.equal('review' in answer.state!, false);
+  assert.notEqual((await inviteAgent(room, host, 'coach')).secret, secret);
+});
+
+test('a coach goes on playing when the player takes back the move that lost', async () => {
+  const { room, host, secret } = await seatedAgent('coach');
+  await humanMove(room, host, 'f4');
+  await agentCall(room, { op: 'move', secret, move: 'e5' });
+  await humanMove(room, host, 'g4');
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'Qh4#' })).state?.review, 'open');
+  const waiting = agentCall(room, { op: 'wait', secret });
+  await flushAsyncWork();
+  await sendTo(room, host, 'request-undo');
+  await humanMove(room, host, 'fxe5');
+  const answer = await waiting;
+  assert.equal(answer.state?.status, 'your_turn');
+  assert.equal(answer.state?.moves, '1. f4 e5 2. fxe5');
+  assert.equal(answer.state?.moves_taken_back, true);
+  assert.equal('review' in answer.state!, false);
 });
 
 test('a wrong code leaves no trace in a room nobody uses', async () => {

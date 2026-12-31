@@ -133,6 +133,42 @@ test('the chat can be exported with the moves it is about', async ({ page, reque
   expect((await download).suggestedFilename()).toBe('chess-chat.txt');
 });
 
+test('an agent invited as a coach stays after the game to go over it', async ({ page, request }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+  const message = page.getByTestId('agent-invite-message');
+  await expect(message).not.toContainText('coach');
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
+  await expect(message).toContainText('coach');
+  await expect(message).toContainText(code);
+
+  const joined = await callTool(request, 'join_game', { code, name: 'Claude' });
+  expect(joined.structuredContent).toMatchObject({ your_role: 'coach', role_guide: expect.stringContaining('hint') });
+  await move(page, 'e2', 'e4');
+  await callTool(request, 'make_move', { code, move: 'e5' });
+  await expectPiece(page, 'e5');
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  expect((await callTool(request, 'wait_for_turn', { code })).structuredContent).toMatchObject({ status: 'game_over', review: 'open' });
+
+  const waiting = callTool(request, 'wait_for_turn', { code });
+  await page.getByRole('dialog').getByRole('button', { name: /close/i }).first().click();
+  await page.getByRole('button', { name: 'Open chat' }).click();
+  await expect(page.getByText('your coach is still here')).toBeVisible();
+  await page.getByLabel('Type a message...').fill('Where did I go wrong?');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  expect((await waiting).structuredContent).toMatchObject({ review: 'open', messages_for_you: ['Where did I go wrong?'] });
+  await callTool(request, 'send_message', { code, text: 'You gave up too early.' });
+  await expect(page.getByText('You gave up too early.')).toBeVisible();
+
+  // The next invite asks for a coach again.
+  await page.getByRole('button', { name: 'Rematch' }).first().click();
+  await page.getByRole('button', { name: 'Let my AI agent play' }).click();
+  await expect(message).toContainText('coach');
+  await expect(message).not.toContainText(code);
+});
+
 test('a phone shows that the agent wrote something', async ({ browser, request }) => {
   const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
   const page = await (await browser.newContext({ ...phone, locale: 'en-US' })).newPage();

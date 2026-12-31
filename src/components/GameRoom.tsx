@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js';
 import { Bot, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import { CLAIM_WAIT_MS, type AgentInvitePayload, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
 import { UnreadBadge } from './UnreadBadge';
 import { countUnread } from '../utils/unreadMessages';
@@ -346,18 +346,24 @@ export default function GameRoom({
   const canInvite = opponentMissing && !isMatched;
   // Agents play friends' games without a clock. Once seated they show as the opponent.
   const canInviteAgent = canInvite && !clock && !isGameFinished;
+  // The next game's invite asks for the same role. A reload keeps the role of a seat that is still reserved.
+  const agentRole = useRef<AgentRole | undefined>(undefined);
+  const inviteAgent = useCallback((role = agentRole.current) => {
+    agentRole.current = role;
+    socket?.emit('create-agent-invite', { role });
+  }, [socket]);
   // On a phone the invite is in the menu, which makes way for the board once the agent is there.
   const agentInviteStep = useRef<'open' | 'close' | null>(bringsAgent ? 'open' : null);
   useEffect(() => {
     if (agentInviteStep.current === 'open' && canInviteAgent) {
       agentInviteStep.current = 'close';
-      socket?.emit('create-agent-invite');
+      inviteAgent();
       setShowControls(true);
     } else if (agentInviteStep.current === 'close' && opponentIsAgent) {
       agentInviteStep.current = null;
       setShowControls(isDesktopLayout);
     }
-  }, [canInviteAgent, isDesktopLayout, opponentIsAgent, setShowControls, socket]);
+  }, [canInviteAgent, inviteAgent, isDesktopLayout, opponentIsAgent, setShowControls]);
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
@@ -489,11 +495,13 @@ export default function GameRoom({
     return displayName(opponent) || t('game.opponentFallback');
   }, [clientId, users, t, displayName]);
 
+  const opponentIsCoach = users.some((user) => user.coach && user.color !== myColor);
   const emptyChatText = t(
-    opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
+    opponentIsCoach ? 'agent.emptyCoachChat' : opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
   );
-  // An agent reads the chat only while it keeps calling.
-  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited) ? t('agent.chatEnded')
+  // An agent reads the chat only while it keeps calling. After the game a coach does.
+  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited)
+    ? t(opponentIsCoach && !isAgentQuiet ? 'agent.reviewOpen' : 'agent.chatEnded')
     : isAgentQuiet ? t('agent.quiet') : undefined;
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
   const players = useMemo(() => ({
@@ -706,7 +714,8 @@ export default function GameRoom({
                 roomId={roomId}
                 invite={agentInvite}
                 isSeatReserved={agentAwaited}
-                onRequestInvite={() => socket?.emit('create-agent-invite')}
+                onRequestInvite={() => inviteAgent()}
+                onChooseRole={inviteAgent}
                 onCancelInvite={() => socket?.emit('cancel-agent-invite')}
                 onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
               />

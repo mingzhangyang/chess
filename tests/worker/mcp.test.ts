@@ -124,6 +124,43 @@ test('the agent is told that the person may take moves back', async () => {
   assert.equal(refused.body.result.structuredContent.status, 'your_turn');
 });
 
+/** What a tool returns when the room answers with `state`. */
+async function answerTo(name: string, state: Record<string, unknown>, error?: string) {
+  const { body } = await rpc({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { code: CODE } },
+  }, recordingRoom({ state, ...(error && { error }) }).callRoom);
+  return body.result.structuredContent as Record<string, string | undefined>;
+}
+
+test('a coach is told how to teach when it joins or looks, but not with every move', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.match(body.result.instructions, /your_role/);
+  assert.match(body.result.instructions, /review is "open"/);
+
+  const playing = { status: 'opponent_turn', your_role: 'coach' };
+  for (const name of ['join_game', 'get_state']) {
+    const { role_guide: guide } = await answerTo(name, playing);
+    assert.match(guide!, /hint/, name);
+    assert.match(guide!, /Undo/, name);
+  }
+  assert.equal((await answerTo('wait_for_turn', playing)).role_guide, undefined);
+  assert.equal((await answerTo('join_game', { ...playing, your_role: 'opponent' })).role_guide, undefined);
+});
+
+test('after the game a coach is told whether to go on talking or to stop', async () => {
+  const over = { status: 'game_over', your_role: 'coach' };
+  for (const name of ['wait_for_turn', 'make_move', 'send_message']) {
+    assert.match((await answerTo(name, { ...over, review: 'open' })).next_step!, /wait_for_turn/, name);
+  }
+  // The player resigned while the coach was thinking.
+  assert.match((await answerTo('make_move', { ...over, review: 'open' }, 'game-over')).next_step!, /wait_for_turn/);
+  assert.match((await answerTo('wait_for_turn', { ...over, review: 'closed' })).next_step!, /Stop calling/);
+  // The player has begun a new game.
+  assert.match((await answerTo('wait_for_turn', over)).next_step!, /Stop calling/);
+  assert.equal((await answerTo('wait_for_turn', { ...over, your_role: 'opponent' })).next_step, undefined);
+  assert.equal((await answerTo('wait_for_turn', { ...over, status: 'your_turn' })).next_step, undefined);
+});
+
 test('a bad code never reaches a room', async () => {
   const room = recordingRoom();
   for (const code of ['', 'ROOM123456', `ROOM123456.${SECRET}.x`, `BAD.${SECRET}`, 'ROOM123456.short', 42]) {
