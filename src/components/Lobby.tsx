@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, Cpu, History, LayoutGrid, Moon, Play, Sun, UserSearch, Users } from 'lucide-react';
+import { BookOpen, Bot, ChevronDown, Cpu, History, LayoutGrid, Moon, Play, Sun, UserSearch, Users } from 'lucide-react';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/I18nContext';
 import { PRIVACY_PATHS } from '../i18n/language';
 import { TIME_CONTROLS, type MatchFoundPayload, type TimeControl } from '../../shared/realtimeProtocol';
 import { parseTimeControl } from '../utils/clock';
+import { AgentGameIntro } from './AgentGameIntro';
 import { DifficultyLadder } from './DifficultyLadder';
 import { FamousGameList } from './FamousGameList';
 import { MiniBoard } from './MiniBoard';
@@ -47,6 +48,8 @@ const startButton = 'flex min-h-14 flex-col items-center justify-center gap-1 ro
 
 interface LobbyProps {
   onJoinMultiplayer: (roomId: string, userName: string, timeControl?: TimeControl) => void;
+  /** Open a room and invite the player's own AI agent to it. */
+  onPlayAgent?: (userName: string) => void;
   /** Set while looking for a random opponent. */
   search?: OpponentSearchRequest | null;
   onSearch: (search: OpponentSearchRequest | null) => void;
@@ -58,6 +61,8 @@ interface LobbyProps {
   onPlayFamousGame: (game: FamousGame) => void;
   /** Watch a famous game move by move. */
   onWatchFamousGame: (game: FamousGame) => void;
+  /** Open on the AI agent tab, for example after leaving a game with one. */
+  openAgent?: boolean;
   /** Open on the famous games tab, for example after leaving one. */
   openFamousGames?: boolean;
   /** Open on famous game practice in the vs-computer tab, for example after leaving one. */
@@ -82,6 +87,7 @@ interface LobbyProps {
 
 export default function Lobby({
   onJoinMultiplayer,
+  onPlayAgent,
   search = null,
   onSearch,
   onMatch,
@@ -89,6 +95,7 @@ export default function Lobby({
   onJoinSinglePlayer,
   onPlayFamousGame,
   onWatchFamousGame,
+  openAgent = false,
   openFamousGames = false,
   openFamousPractice = false,
   ratingTestPanel,
@@ -105,7 +112,8 @@ export default function Lobby({
 }: LobbyProps) {
   const { t, language } = useI18n();
   // Open on the vs-computer tab when there is a game to continue.
-  const [mode, setMode] = useState<'multi' | 'single' | 'famous'>(() => {
+  const [mode, setMode] = useState<'multi' | 'agent' | 'single' | 'famous'>(() => {
+    if (openAgent && !invitedRoomId && !search) return 'agent';
     if (openFamousGames) return 'famous';
     if (openFamousPractice || openRatingTest || openCustomPosition) return 'single';
     return savedGame && !invitedRoomId && !search ? 'single' : 'multi';
@@ -149,6 +157,13 @@ export default function Lobby({
     }
   };
 
+  const handlePlayAgent = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalizedName = userName.trim();
+    storePlayerName(normalizedName);
+    onPlayAgent?.(normalizedName);
+  };
+
   const toggleJoining = () => {
     setIsJoining(!isJoining);
     setRoomId('');
@@ -182,7 +197,7 @@ export default function Lobby({
   };
 
   const listsFamousGames = mode === 'famous' || (mode === 'single' && singleMode === 'practice');
-  const showcased = search || mode === 'multi' ? undefined
+  const showcased = search || mode === 'multi' || mode === 'agent' ? undefined
     : listsFamousGames ? previewed
       : singleMode === 'game' && selectedPosition ? { ...selectedPosition, playerColor } : undefined;
 
@@ -197,6 +212,26 @@ export default function Lobby({
           {label}
         </button>
       ))}
+    </div>
+  );
+
+  const nameField = (
+    <div>
+      <label htmlFor="userName" className="field-label">
+        {t('lobby.yourName')}
+      </label>
+      <input
+        id="userName"
+        type="text"
+        required
+        pattern=".*\S.*"
+        maxLength={32}
+        autoComplete="nickname"
+        value={userName}
+        onChange={(e) => setUserName(e.target.value)}
+        className="input-control w-full rounded-xl px-4 py-3 transition-colors"
+        placeholder={t('lobby.enterYourName')}
+      />
     </div>
   );
 
@@ -223,6 +258,7 @@ export default function Lobby({
           <div className="enter-fade enter-delay-1 lobby-tabs">
             {([
               { value: 'multi', Icon: Users, label: t('lobby.playOnline') },
+              { value: 'agent', Icon: Bot, label: t('agent.tab') },
               { value: 'single', Icon: Cpu, label: t('lobby.vsComputer') },
               { value: 'famous', Icon: BookOpen, label: t('famous.gamesTab') },
             ] as const).map(({ value, Icon, label }) => (
@@ -253,23 +289,7 @@ export default function Lobby({
                 {t('lobby.invited', { roomId: invitedRoomId })}
               </p>
             )}
-            <div>
-              <label htmlFor="userName" className="field-label">
-                {t('lobby.yourName')}
-              </label>
-              <input
-                id="userName"
-                type="text"
-                required
-                pattern=".*\S.*"
-                maxLength={32}
-                autoComplete="nickname"
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                className="input-control w-full rounded-xl px-4 py-3 transition-colors"
-                placeholder={t('lobby.enterYourName')}
-              />
-            </div>
+            {nameField}
 
             {isJoining ? (
               <>
@@ -359,6 +379,22 @@ export default function Lobby({
             >
               {t(isJoining ? 'lobby.startNew' : 'lobby.haveRoomId')}
             </button>
+          </form>
+        ) : mode === 'agent' ? (
+          <form onSubmit={handlePlayAgent} className="online-form enter-fade enter-delay-2">
+            <AgentGameIntro />
+            {nameField}
+            <div>
+              <button
+                type="submit"
+                aria-describedby="agent-help"
+                className="button-accent flex w-full min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold transition-all duration-200"
+              >
+                <Bot aria-hidden="true" className="h-5 w-5 shrink-0" />
+                {t('agent.start')}
+              </button>
+              <p id="agent-help" className="field-help">{t('agent.startHelp')}</p>
+            </div>
           </form>
         ) : mode === 'famous' ? (
           <div className="enter-fade enter-delay-2 space-y-4">

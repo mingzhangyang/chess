@@ -21,6 +21,7 @@ interface RoomStatus {
 export function roomStatusKey({ myColor, turn, started, opponentMissing, opponentSeen, claim, isAwaitingQuietAgent, agentAwaited }: RoomStatus): string {
   if (!myColor) return agentAwaited ? 'agent.seatReserved' : 'game.spectating';
   if (opponentMissing && claim) return claim === 'now' ? 'game.claimNow' : 'game.claimLater';
+  if (opponentMissing && agentAwaited && !started && !opponentSeen) return 'agent.awaited';
   if (opponentMissing) return started || opponentSeen ? 'game.opponentOffline' : 'game.waitingForOpponent';
   if (isAwaitingQuietAgent) return 'agent.quiet';
   if (!started) return myColor === 'w' ? 'game.startAsWhite' : 'game.startAsBlack';

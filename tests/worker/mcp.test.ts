@@ -49,10 +49,10 @@ test('notifications are accepted without a body', async () => {
   assert.equal(body, null);
 });
 
-test('the five tools are listed with schemas that ask for the code', async () => {
+test('the six tools are listed with schemas that ask for the code', async () => {
   const { body } = await rpc({ jsonrpc: '2.0', id: 'a', method: 'tools/list' });
   const tools = body.result.tools as { name: string; inputSchema: { required: string[] } }[];
-  assert.deepEqual(tools.map((tool) => tool.name), ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'resign']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign']);
   for (const tool of tools) {
     assert.ok(tool.inputSchema.required.includes('code'), tool.name);
   }
@@ -82,6 +82,34 @@ test('join_game passes the name; other tools map to their room operations', asyn
     { op: 'wait', secret: SECRET },
     { op: 'resign', secret: SECRET },
   ]);
+});
+
+test('what the agent writes goes along with a move or on its own', async () => {
+  const room = recordingRoom();
+  const call = (name: string, args: object) => rpc({
+    jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: { code: CODE, ...args } },
+  }, room.callRoom);
+  await call('make_move', { move: 'e5', comment: 'For the center.' });
+  await call('make_move', { move: 'e5', comment: 7 });
+  await call('send_message', { text: 'Hello' });
+  await call('send_message', {});
+  assert.deepEqual(room.calls.map((entry) => entry.request), [
+    { op: 'move', secret: SECRET, move: 'e5', text: 'For the center.' },
+    { op: 'move', secret: SECRET, move: 'e5' },
+    { op: 'say', secret: SECRET, text: 'Hello' },
+    { op: 'say', secret: SECRET },
+  ]);
+});
+
+test('the agent is told how to talk with the person', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.match(body.result.instructions, /messages_for_you/);
+  assert.match(body.result.instructions, /send_message/);
+  const refused = await rpc({
+    jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message', arguments: { code: CODE } },
+  }, recordingRoom({ error: 'empty-message', state: {} }).callRoom);
+  assert.equal(refused.body.result.isError, true);
+  assert.match(refused.body.result.content[0].text, /text/);
 });
 
 test('a bad code never reaches a room', async () => {

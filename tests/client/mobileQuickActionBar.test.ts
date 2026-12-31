@@ -107,3 +107,20 @@ test('a quick action can be marked as the main one', () => {
   assert.equal(html.match(/button-accent/g)?.length, 1);
   assert.match(html, /aria-label="Undo move"[^>]*button-accent/);
 });
+
+test('a quick action can show how many messages wait behind it', () => {
+  const bar = (badge?: number) => renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(MobileQuickActionBar, { actions: [actions[0], { ...actions[1], ariaLabel: 'Open chat, 3 new', badge }, actions[2]] }),
+  ));
+  assert.match(bar(3), /<span[^>]*aria-hidden="true"[^>]*>3<\/span>/);
+  assert.match(bar(12), />9\+<\/span>/);
+  assert.doesNotMatch(bar(0), /data-unread/);
+  assert.doesNotMatch(bar(), /data-unread/);
+  for (const locale of ['en', 'zh', 'fr', 'es', 'ja'] as const) {
+    assert.match(translate(locale, 'game.openChatUnread', { count: 3 }), /3/);
+    // Speech-control users say the visible label.
+    assert.ok(translate(locale, 'game.openChatUnread', { count: 3 }).toLowerCase().includes(translate(locale, 'common.chat').toLowerCase()), locale);
+  }
+});

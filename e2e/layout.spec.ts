@@ -60,8 +60,10 @@ test('nothing is wider than a small phone, in any language', async ({ page }) =>
   await page.setViewportSize({ width: 320, height: 640 });
   for (const path of ['/', '/zh/', '/fr/', '/es/', '/ja/']) {
     await page.goto(path);
-    for (const tab of [0, 1, 2]) {
-      await page.locator('.lobby-tabs button').nth(tab).click();
+    for (const tab of [0, 1, 2, 3]) {
+      const button = page.locator('.lobby-tabs button').nth(tab);
+      await button.click();
+      expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth), `${path} label ${tab}`).toBeLessThanOrEqual(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} tab ${tab}`).toBeLessThanOrEqual(320);
     }
   }

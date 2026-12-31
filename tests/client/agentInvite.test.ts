@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ChatPanel } from '../../src/components/game-room/ChatPanel';
 import { AgentInvitePanel, agentGuideUrl, agentInviteMessage, agentServerUrl } from '../../src/components/AgentInvitePanel';
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { TRANSLATIONS, translate } from '../../src/i18n/translations';
@@ -26,6 +27,7 @@ test('the message for the agent has the server address and code in every languag
     assert.ok(message.includes(`ROOM123456.${SECRET}`), language);
     assert.ok(message.includes('join_game') && message.includes('wait_for_turn'), language);
     assert.ok(message.includes(agentGuideUrl('https://chess.example')), language);
+    assert.ok(message.length < 700, `${language}: short enough to read before sending`);
   }
 });
 
@@ -40,10 +42,10 @@ test('the guide for agents names the server, every tool and every room error', (
   const page = readFileSync(path.resolve('public/agents/index.html'), 'utf8');
   assert.match(page, /<link rel="canonical" href="https:\/\/chess\.orangely\.xyz\/agents\/" \/>/);
   assert.ok(page.includes('https://chess.orangely.xyz/mcp'));
-  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'resign']) {
+  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign', 'comment', 'messages_for_you']) {
     assert.ok(page.includes(`<code>${name}</code>`), name);
   }
-  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
+  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'empty-message', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
     assert.ok(page.includes(`<code>${code}</code>`), code);
   }
   assert.doesNotMatch(page, /<script/, 'the security policy blocks inline scripts');
@@ -81,12 +83,40 @@ test('a reserved seat can be given back even when the code is not at hand', () =
   assert.match(html, /Cancel invite/);
 });
 
-test('the lobby mentions agents, and the privacy policy says what they receive, in every language', () => {
+test('the site says that you can bring an agent, and the privacy policy what it receives, in every language', () => {
   for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
-    assert.match(translate(language, 'lobby.startHelp'), /AI|IA/, language);
-    // Agents play only without a clock, so the text names the option to choose.
-    assert.ok(translate(language, 'lobby.startHelp').includes(translate(language, 'lobby.noTimeLimit')), language);
+    const names = /agent|エージェント/i;
+    for (const key of ['lobby.subtitle', 'app.baseDescription', 'agent.tab', 'agent.intro', 'agent.start']) {
+      assert.match(translate(language, key), names, `${language}: ${key}`);
+    }
+    // Agents have a place of their own in the lobby, so nobody has to know about time limits first.
+    assert.doesNotMatch(translate(language, 'lobby.startHelp'), names, language);
+    const home = readFileSync(path.resolve(language === 'en' ? '' : language, 'index.html'), 'utf8');
+    assert.match(home, new RegExp(`name="description"\\s+content="[^"]*(${names.source})`, 'i'), language);
     const page = readFileSync(path.resolve('public', language === 'en' ? '' : language, 'privacy/index.html'), 'utf8');
-    assert.match(page, /<li>[^<]*(agent|エージェント)[^<]*<\/li>/i, language);
+    assert.match(page, /<li>[^<]*(agent|エージェント)[^<]*(chat|聊天|チャット)[^<]*<\/li>/i, language);
   }
+});
+
+function renderChat(props: Partial<React.ComponentProps<typeof ChatPanel>>): string {
+  return renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(ChatPanel, {
+    messages: [], emptyText: '', chatInput: '', onChatInputChange: () => undefined, onSendMessage: () => undefined,
+    isBlocked: false, onToggleBlock: () => undefined,
+    messagesContainerRef: React.createRef<HTMLDivElement>(), messagesEndRef: React.createRef<HTMLDivElement>(), ...props,
+  })));
+}
+
+test('the chat says which messages an agent wrote, whatever it calls itself', () => {
+  const html = renderChat({
+    messages: [
+      { id: '1', senderId: 'agent', senderName: 'Alice', text: 'I aim at f7.', timestamp: 0, own: false, agent: true },
+      { id: '2', senderId: 'me', senderName: 'Alice', text: 'I see.', timestamp: 0, own: true },
+    ],
+  });
+  assert.equal(html.match(/Alice \(AI agent\)/g)?.length, 1);
+});
+
+test('the chat can say that nobody may be reading it', () => {
+  assert.doesNotMatch(renderChat({}), /gone quiet/);
+  assert.match(renderChat({ notice: 'Your agent has gone quiet.' }), /role="status"[^>]*>Your agent has gone quiet\./);
 });

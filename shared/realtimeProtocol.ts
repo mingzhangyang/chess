@@ -18,6 +18,8 @@ export interface ChatMessage {
   senderName: string;
   text: string;
   timestamp: number;
+  /** Written by an AI agent, whatever name it goes by. */
+  agent?: boolean;
 }
 
 /** WebSocket close codes with a meaning beyond "the connection was lost". */

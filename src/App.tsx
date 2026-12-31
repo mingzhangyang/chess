@@ -5,6 +5,7 @@ import { getBrowserStorage, readSavedSinglePlayerGame, type SavedSinglePlayerGam
 import { useI18n } from './i18n/I18nContext';
 import type { MatchFoundPayload, PlayerColor, TimeControl } from '../shared/realtimeProtocol';
 import { parseTimeControl } from './utils/clock';
+import { createRoomId } from '../shared/roomId';
 import { getTabStorage } from './utils/resumeToken';
 import {
   forgetActiveRoom, readActiveRoom, rememberActiveRoom, roomIdFromUrl, withRoom, type ActiveRoom,
@@ -34,6 +35,8 @@ interface OpenRoom extends ActiveRoom {
   timeControl?: TimeControl;
   /** The color given by the matchmaker. */
   color?: PlayerColor;
+  /** The room was opened to play against the player's own AI agent. */
+  bringsAgent?: boolean;
 }
 
 function isStandaloneMode(): boolean {
@@ -109,10 +112,12 @@ export default function App() {
   // Remember which list to return to after watching or practicing.
   const [famousMode, setFamousMode] = useState<'watch' | 'practice'>('watch');
   // The lobby reopens where the player came from.
+  const [openAgent, setOpenAgent] = useState(false);
   const [openFamousGames, setOpenFamousGames] = useState(false);
   const [openFamousPractice, setOpenFamousPractice] = useState(false);
   const [openRatingTest, setOpenRatingTest] = useState(false);
   const openFamousGame = useCallback((game: FamousGame, mode: 'watch' | 'practice') => {
+    setOpenAgent(false);
     setFamousGame(game);
     setFamousMode(mode);
     setOpenFamousGames(mode === 'watch');
@@ -120,6 +125,7 @@ export default function App() {
     setOpenRatingTest(false);
   }, []);
   const leaveLobbyTabs = useCallback(() => {
+    setOpenAgent(false);
     setOpenCustomPosition(false);
     setOpenFamousGames(false);
     setOpenFamousPractice(false);
@@ -376,7 +382,16 @@ export default function App() {
           </Suspense>
         ) : !roomData && !singlePlayerMode && !famousGame ? (
           <Lobby
-            onJoinMultiplayer={(roomId, userName, timeControl) => enterRoom({ roomId, userName, timeControl })}
+            onJoinMultiplayer={(roomId, userName, timeControl) => {
+              setOpenAgent(false);
+              enterRoom({ roomId, userName, timeControl });
+            }}
+            onPlayAgent={(userName) => {
+              leaveLobbyTabs();
+              setOpenAgent(true);
+              enterRoom({ roomId: createRoomId(), userName, bringsAgent: true });
+            }}
+            openAgent={openAgent}
             search={search}
             onSearch={setSearch}
             onMatch={enterMatch}
@@ -422,6 +437,7 @@ export default function App() {
               userName={roomData.userName}
               timeControl={roomData.timeControl}
               matchedColor={roomData.color}
+              bringsAgent={roomData.bringsAgent}
               onNewOpponent={roomData.matchedTimeControl === undefined ? undefined : () => findNewOpponent(roomData)}
               onLeave={leaveRoom}
               isDark={isDark}

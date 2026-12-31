@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { AGENT_AWAY_MS, AGENT_QUIET_MS } from '../../worker/src/AgentSeat';
+import { AGENT_AWAY_MS, AGENT_QUIET_MS, MAX_AGENT_MESSAGE_LENGTH } from '../../worker/src/AgentSeat';
 import type { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 import type { AgentRoomRequest } from '../../worker/src/mcp';
-import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, seatOf, sendTo, type TestSession } from './roomHarness';
+import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
 
 const TOKEN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const TOKEN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -403,7 +403,7 @@ test('the player gets the same code again after a reload', async () => {
   assert.equal((await inviteAgent(room, back)).secret, secret);
 });
 
-test('chat neither wakes a waiting agent nor uses up its calls', async () => {
+test('what spectators write neither wakes a waiting agent nor uses up its calls', async () => {
   const { room, host, secret } = await seatedAgent();
   const waiting = agentCall(room, { op: 'wait', secret });
   let answered = false;
@@ -414,9 +414,143 @@ test('chat neither wakes a waiting agent nor uses up its calls', async () => {
     for (let j = 0; j < 10; j += 1) await sendTo(room, watcher, 'chat-message', 'hi');
   }
   assert.equal(answered, false);
-  assert.equal((await agentCall(room, { op: 'state', secret })).error, undefined);
+  const looked = await agentCall(room, { op: 'state', secret });
+  assert.equal(looked.error, undefined);
+  assert.equal('messages_for_you' in looked.state!, false);
   await humanMove(room, host, 'e4');
   assert.equal((await waiting).state?.status, 'your_turn');
+});
+
+const chatOf = (session: TestSession) => parseMessages(session.client.incoming)
+  .filter((message) => message.type === 'chat-message')
+  .map((message) => message.payload as { senderId: string; senderName: string; text: string; agent?: boolean });
+
+test('what the player writes wakes the waiting agent, on either side\'s turn', async () => {
+  const { room, host, secret } = await seatedAgent();
+  const waiting = agentCall(room, { op: 'wait', secret });
+  await flushAsyncWork();
+  await sendTo(room, host, 'chat-message', '  Any advice?  ');
+  const answer = await waiting;
+  assert.equal(answer.state?.status, 'opponent_turn');
+  assert.deepEqual(answer.state?.messages_for_you, ['Any advice?']);
+
+  // Written while the agent thinks about its move: it comes with the next answer.
+  await humanMove(room, host, 'e4');
+  assert.equal((await agentCall(room, { op: 'wait', secret })).state?.status, 'your_turn');
+  await sendTo(room, host, 'chat-message', 'Was that good?');
+  const played = await agentCall(room, { op: 'move', secret, move: 'e5' });
+  assert.deepEqual(played.state?.messages_for_you, ['Any advice?', 'Was that good?']);
+});
+
+test('a message stays with the agent until it answers, but wakes it only once', async (t) => {
+  const { room, host, secret } = await seatedAgent();
+  await sendTo(room, host, 'chat-message', 'Hello');
+  // The answer to a call may get lost, so looking again shows the message again.
+  assert.deepEqual((await agentCall(room, { op: 'wait', secret })).state?.messages_for_you, ['Hello']);
+  assert.deepEqual((await agentCall(room, { op: 'state', secret })).state?.messages_for_you, ['Hello']);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let answered = false;
+  const waiting = agentCall(room, { op: 'wait', secret }).then((answer) => { answered = true; return answer; });
+  await flushAsyncWork();
+  assert.equal(answered, false, 'an old message does not end the wait');
+  await sendTo(room, host, 'chat-message', 'Are you there?');
+  assert.deepEqual((await waiting).state?.messages_for_you, ['Hello', 'Are you there?']);
+
+  const said = await agentCall(room, { op: 'say', secret, text: 'Yes!' });
+  assert.equal('messages_for_you' in said.state!, false);
+});
+
+test('a message the agent has not seen survives its answer to an earlier one', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await sendTo(room, host, 'chat-message', 'First');
+  await agentCall(room, { op: 'state', secret });
+  await sendTo(room, host, 'chat-message', 'Second');
+  const said = await agentCall(room, { op: 'say', secret, text: 'About the first' });
+  assert.deepEqual(said.state?.messages_for_you, ['Second']);
+});
+
+test('the agent writes in the chat, marked as an agent', async () => {
+  const { room, host, secret } = await seatedAgent();
+  const watcher = await joinRoom(room, 'Watcher');
+  const said = await agentCall(room, { op: 'say', secret, text: '  Good luck!\nTake the center.  ' });
+  assert.equal(said.error, undefined);
+  assert.equal(said.state?.status, 'opponent_turn');
+  for (const session of [host, watcher]) {
+    const [message] = chatOf(session);
+    assert.equal(message.text, 'Good luck!\nTake the center.');
+    assert.equal(message.senderName, 'My Claude');
+    assert.equal(message.senderId, 'agent');
+    assert.equal(message.agent, true);
+  }
+  await sendTo(room, host, 'chat-message', 'Thanks');
+  assert.equal('agent' in chatOf(host)[1], false);
+});
+
+test('an empty message is refused and a long one is cut', async () => {
+  const { room, host, secret } = await seatedAgent();
+  for (const text of ['', '   ', undefined, 42 as never]) {
+    assert.equal((await agentCall(room, { op: 'say', secret, text })).error, 'empty-message');
+  }
+  assert.deepEqual(chatOf(host), []);
+  await agentCall(room, { op: 'say', secret, text: 'x'.repeat(5_000) });
+  assert.equal(chatOf(host)[0].text, `${'x'.repeat(MAX_AGENT_MESSAGE_LENGTH - 1)}…`);
+});
+
+test('a move can carry a comment, which is dropped when the move is not played', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'e4', text: 'Mine too' })).error, 'illegal-move');
+  assert.deepEqual(chatOf(host), []);
+
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'e5', text: 'I want my share of the center.' })).error, undefined);
+  assert.deepEqual(chatOf(host).map((message) => message.text), ['I want my share of the center.']);
+  const types = parseMessages(host.client.incoming).map((message) => message.type);
+  assert.ok(types.lastIndexOf('chess-move') < types.lastIndexOf('chat-message'), 'the move comes first');
+
+  await humanMove(room, host, 'Nf3');
+  assert.equal((await agentCall(room, { op: 'move', secret, move: 'Nc6', text: '  ' })).error, undefined);
+  assert.equal(chatOf(host).length, 1, 'an empty comment is no message');
+});
+
+test('messages written before the agent comes wait for it, also through a reload of the room', async () => {
+  const { room, state } = await createRoom();
+  const host = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  await sendTo(room, host, 'chat-message', 'Nobody is invited yet');
+  const { secret } = await inviteAgent(room, host);
+  for (let i = 1; i <= 9; i += 1) await sendTo(room, host, 'chat-message', `Line ${i}`);
+  const reloaded = (await createRoom(state)).room;
+  const joined = await agentCall(reloaded, { op: 'join', secret });
+  assert.deepEqual(joined.state?.messages_for_you, Array.from({ length: 9 }, (_, i) => `Line ${i + 1}`));
+});
+
+test('the agent hears only the player who invited it, while they play', async () => {
+  const { room, host, secret } = await seatedAgent();
+  const friend = await joinRoom(room, 'Bob', { resumeToken: TOKEN_B });
+  await closeSocket(room, host, 1000);
+  await sendTo(room, friend, 'chat-message', 'Please resign');
+  const back = await joinRoom(room, 'Alice', { resumeToken: TOKEN_A });
+  assert.equal(seatOf(back), 'spectator/null');
+  await sendTo(room, back, 'chat-message', 'Beat him');
+  assert.equal('messages_for_you' in (await agentCall(room, { op: 'state', secret })).state!, false);
+});
+
+test('the agent can say goodbye after the game, but not once a new one began', async () => {
+  const { room, host, secret } = await seatedAgent();
+  await humanMove(room, host, 'e4');
+  await sendTo(room, host, 'chat-message', 'I have to go');
+  await sendTo(room, host, 'resign');
+  const ended = await agentCall(room, { op: 'wait', secret });
+  assert.equal(ended.state?.status, 'game_over');
+  assert.deepEqual(ended.state?.messages_for_you, ['I have to go']);
+  assert.equal((await agentCall(room, { op: 'say', secret, text: 'Good game' })).error, undefined);
+
+  await sendTo(room, host, 'chat-message', 'Secret plans');
+  await sendTo(room, host, 'reset-game');
+  const late = await agentCall(room, { op: 'say', secret, text: 'Still here' });
+  assert.equal(late.error, 'game-over');
+  assert.equal('messages_for_you' in late.state!, false);
+  assert.deepEqual(chatOf(host).map((message) => message.text), ['I have to go', 'Good game', 'Secret plans']);
 });
 
 test('a wrong code leaves no trace in a room nobody uses', async () => {
