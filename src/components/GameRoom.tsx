@@ -185,6 +185,7 @@ export default function GameRoom({
   const {
     socket,
     premoveEpoch,
+    opponentSeen,
     remoteStream,
     isMediaEnabled,
     localVideoRef,
@@ -312,8 +313,6 @@ export default function GameRoom({
 
   const opponentPresent = !!myColor && users.some((user) => user.color && user.color !== myColor);
   const opponentMissing = !!clientId && !!myColor && !opponentPresent;
-  const [opponentSeen, setOpponentSeen] = useState(false);
-  if (opponentPresent && !opponentSeen) setOpponentSeen(true);
   const isMatched = !!onNewOpponent;
   const isGameStarted = positions.length > 1;
   // The room's link is for friends, not for a game between strangers.
