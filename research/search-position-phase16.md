@@ -1,0 +1,146 @@
+# Independent TypeScript search: phase 16, search strength
+
+This phase makes the kernel's search more selective and gives it a better
+memory. The evaluation, the worker and the level budgets are unchanged.
+
+**Result:** at 300 ms per move the new default beats the kernel before this
+phase by **+560 =32 −8**, or **+552 Elo [+503, +619]**. All 300 openings were
+played with both colors. The new default completes 13.6 plies on average, the
+old one 9.4.
+
+**Do not read +552 as a gain against other opponents.** Self-play between two
+versions of one engine exaggerates: both share the same evaluation, so the
+deeper search sees everything the other sees, and more. See
+[Against Stockfish](#against-stockfish) for the outside measure.
+
+Medium and Hard use this kernel, so both get stronger. Easy
+(`chessAIEasy.ts`) and the level test, which plays Easy and Stockfish, are
+unchanged.
+
+## What changed
+
+Every change is a flag in `KernelFeatures`. The previous default is kept as
+`PHASE_11_FEATURES`: the comparisons with the legacy search and the Texel
+scripts stay on it.
+
+| Flag | What it does |
+| --- | --- |
+| `positionKey` | Keys the transposition table by the board alone |
+| `quiescenceTable` | Quiescence reads and writes the table |
+| `symmetricPruning` | Null-move and delta pruning for both sides |
+| `adaptiveNullMove` | Null-move reduction grows with depth and margin |
+| `reverseFutility` | Returns early at shallow nodes far beyond the bound |
+| `latePruning` | Skips late quiet moves up to depth 6 |
+| `seePruning` | Skips moves that lose material at shallow nodes |
+| `gravityHistory` | Larger history bonuses that decay by use |
+| `colorHistory` | One history table per color |
+| `continuationHistory` | History after the opponent's last move and our own |
+| `widerLmr` | Reductions at principal-variation nodes and for losing captures |
+| `singularExtension` | Searches a clearly best table move a ply deeper |
+| `persistentHistory` | Keeps the quiet-move history between moves |
+| `keepTableMove` | A node that fails low keeps its table move |
+
+**Why the key mattered.** The old key mixed in both clocks and the set of
+positions that could still repeat. Two quiet move orders that reach the same
+position therefore rarely shared an entry, and null-move subtrees never used
+the table. The new key leaves this out until 70 plies on the fifty-move
+clock. A position that has already occurred gives only its move, not its
+score, so repetitions are still seen.
+
+This is also why symmetric pruning was tried again after measuring neutral in
+phase 10.
+
+**Speed.** The static-exchange test no longer allocates a closure, and stops
+early when the captured piece is worth at least the capturing one. In the
+development runner the new search went from about 356,000 to 495,000 nodes
+per second. Part of that is overhead that only the `tsx` runner has.
+
+## Method
+
+- **One change at a time.** After the first package, each flag was matched
+  against the best set so far, at 100 ms per move.
+- **Openings.** Each opening is played with both colors, in a seeded shuffled
+  order. The package used the 300 SPRT openings and the single flags the
+  4,000 Texel openings.
+- **Gate.** A sequential test (SPRT) of 0 against +20 Elo, 5% error each way,
+  100 to 1,000 games. The package's gate was 0 against +25, up to 600 games.
+- **Adoption.** Only a flag that the test accepted joined the set.
+- **Final match.** A fixed 600 games against `be26f2c`, the commit before
+  this phase, without early stopping. The interval treats the two games of an
+  opening as one sample.
+
+## Results
+
+At 100 ms per move:
+
+| Change | Games | W / D / L | Elo | LLR | Verdict |
+| --- | ---: | --- | ---: | ---: | --- |
+| First ten flags together | 105 | 64 / 14 / 27 | +128 | 3.22 | **Adopted** |
+| `widerLmr` | 230 | 121 / 38 / 71 | +77 | 3.17 | **Adopted** |
+| `historyLmr` | 962 | 393 / 159 / 410 | −6 | −3.08 | Rejected |
+| `correctionHistory` | 1,000 | 453 / 146 / 401 | +18 | 1.57 | Undecided, off |
+| `singularExtension` | 757 | 352 / 118 / 287 | +30 | 2.97 | **Adopted** |
+| `repetitionDraw` | 1,000 | 444 / 166 / 390 | +19 | 1.75 | Undecided, off |
+| `persistentHistory` | 183 | 97 / 34 / 52 | +87 | 3.03 | **Adopted** |
+| `keepTableMove` | 489 | 226 / 92 / 171 | +39 | 2.95 | **Adopted** |
+
+At 300 ms per move, all 300 openings with both colors:
+
+| Match | Games | W / D / L | Score | Elo (paired 95%) |
+| --- | ---: | --- | ---: | --- |
+| New default against `be26f2c` | 600 | 560 / 32 / 8 | 96.0% | **+552 [+503, +619]** |
+
+How to read them:
+- **The 100 ms figures are too high** where the test stopped early on a gain,
+  and they cannot be added up. They have no reliable interval.
+- **The package was tested as a whole.** The ten flags were not separated, so
+  one of them may contribute nothing.
+- **`repetitionDraw` crossed the acceptance line once**, at 645 games with an
+  LLR of 3.01. Games still in progress then pulled it back to 1.92. All
+  recorded games count, so it was played on to 1,000 and stayed undecided.
+- **`positionKey` alone** was stopped after 51 games (+26 =8 −17) to test the
+  package instead. That run supports no conclusion.
+- `correctionHistory` and `repetitionDraw` lean positive. They are the first
+  candidates for a longer test.
+
+## Against Stockfish
+
+The gain is checked against an engine that shares no code with the kernel,
+because phase 11's self-play gain did not show up there.
+
+**Setup:** Stockfish on one thread at a fixed `UCI_Elo` and 200,000 nodes per
+move, as in the level test. The kernel gets 300 ms per move, always plays its
+best move and uses no opening book. Both kernels play the same openings and
+colors.
+
+This match is still running; the results follow here.
+
+**Two setups that did not work:**
+- **The browser match** (`--opponent stockfish --skill`) gives Stockfish up to
+  four threads. On this four-core container they starved its timer: it took
+  3.2 s per move with a 300 ms limit. The run was stopped after one game.
+- **`rated-opponents.ts`** plays the kernel as Hard and sends only the moves
+  since the last irreversible one. Hard counts fewer than eight moves of
+  history as the opening and then picks at random among near-best moves, so
+  it did that for most of the game. The app sends up to 512 plies of history
+  and is not affected this way. With that handicap, 60 games per kernel at
+  1950 gave the new kernel 50% and the old one 33%. The `ts:` yardsticks in
+  `rated-opponents.md` were measured under the same handicap.
+
+## Checks
+
+- Lint, build and all 990 tests pass with the new default.
+- The golden search trees were regenerated, since the default tree changed on
+  purpose. With the flags off they had matched node for node.
+- In one endgame the old default sees a mate at depth 11 after 197,000 nodes.
+  The new one needs depth 16, but only 162,000 nodes.
+- `tests/client/kernelSearchUpgrades.test.ts` covers how each flag works.
+
+## Limits
+
+- **Medium and Hard were not measured.** The matches always play the best
+  move at a fixed time. Medium and Hard pick among near-best moves and have
+  longer budgets.
+- **No phone was measured.** Phase 15's limits still apply.
+
+Raw records: `results/kernel-sprt/p16-*`.
