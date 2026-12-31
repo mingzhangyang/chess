@@ -3,7 +3,7 @@ import { useI18n } from '../i18n/I18nContext';
 import type { RoomActionType } from '../../shared/realtimeProtocol';
 
 /** Confirmations of the player's own action, as opposed to requests from the opponent. */
-type LocalAction = 'localReset' | 'localResign' | 'localLeave' | 'localRatingClear';
+type LocalAction = 'localReset' | 'localResign' | 'localLeave' | 'localStop' | 'localRatingClear';
 
 /** `rematch` is a reset asked for once the game is over. */
 type RequestedAction = RoomActionType | 'rematch';
@@ -12,6 +12,7 @@ const LOCAL_ACTIONS: Record<LocalAction, { title: string; prompt: string }> = {
   localReset: { title: 'single.resetGame', prompt: 'single.confirmReset' },
   localResign: { title: 'game.resign', prompt: 'game.confirmResign' },
   localLeave: { title: 'game.leaveRoom', prompt: 'game.confirmLeave' },
+  localStop: { title: 'agent.stopGame', prompt: 'agent.confirmStop' },
   localRatingClear: { title: 'rating.startOver', prompt: 'rating.confirmStartOver' },
 };
 
@@ -96,7 +97,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             type="button"
             data-dialog-focusable="true"
             onClick={() => onRespond(false)}
-            className="button-neutral rounded-xl py-3 text-sm font-semibold"
+            className="button-neutral rounded-xl px-2 py-3 text-sm font-semibold"
           >
             {t(local ? 'common.cancel' : 'game.decline')}
           </button>
@@ -104,7 +105,7 @@ export function RoomActionDialog({ action, requesterName, onRespond }: RoomActio
             type="button"
             data-dialog-focusable="true"
             onClick={() => onRespond(true)}
-            className="button-accent rounded-xl py-3 text-sm font-semibold"
+            className="button-accent rounded-xl px-2 py-3 text-sm font-semibold"
           >
             {t(local?.title ?? 'game.approve')}
           </button>

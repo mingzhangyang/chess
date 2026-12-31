@@ -125,7 +125,7 @@ test('the agent and the person play moves in turn', async () => {
   assert.equal(played.state?.status, 'opponent_turn');
   assert.equal(played.state?.moves, '1. e4 e5');
   const broadcast = findLastMessage(host.client.incoming, 'chess-move')?.payload as { actorId: string; fen: string };
-  assert.equal(broadcast.actorId, 'agent');
+  assert.equal(broadcast.actorId, 'agent-b');
   assert.equal(broadcast.fen, played.state?.fen);
 });
 
@@ -558,7 +558,7 @@ test('the agent writes in the chat, marked as an agent', async () => {
     const [message] = chatOf(session);
     assert.equal(message.text, 'Good luck!\nTake the center.');
     assert.equal(message.senderName, 'My Claude');
-    assert.equal(message.senderId, 'agent');
+    assert.equal(message.senderId, 'agent-b');
     assert.equal(message.agent, true);
   }
   await sendTo(room, host, 'chat-message', 'Thanks');

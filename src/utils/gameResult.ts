@@ -5,8 +5,8 @@ import { hasThreefoldRepetition } from '../../shared/gameRules';
 import type { GameEnd } from '../../shared/realtimeProtocol';
 
 export type PlayerColor = 'w' | 'b';
-/** `decisive` is a won game seen by a spectator, who neither won nor lost. */
-export type GameOutcome = 'win' | 'loss' | 'draw' | 'decisive';
+/** `decisive` is a won game seen by a spectator, who neither won nor lost. `stopped` is a game without a result. */
+export type GameOutcome = 'win' | 'loss' | 'draw' | 'decisive' | 'stopped';
 export type GameEndReason =
   'checkmate' | 'stalemate' | 'threefold' | 'insufficient' | 'fiftyMove' | 'draw' | GameEnd['reason'];
 
@@ -102,7 +102,7 @@ function outcomeFor(winner: PlayerColor | null, perspective: PlayerColor | null)
 
 /** Describes an ending announced by the room, such as a resignation. */
 export function describeGameEnd({ winner, reason }: GameEnd, perspective: PlayerColor | null): GameResult {
-  return { outcome: outcomeFor(winner, perspective), reason, winner };
+  return { outcome: reason === 'stopped' ? 'stopped' : outcomeFor(winner, perspective), reason, winner };
 }
 
 /**
@@ -137,6 +137,8 @@ export function formatGameResult(result: GameResult | null, t: Translate): { tit
       return { title: t('result.youLost'), subtitle };
     case 'draw':
       return { title: t('result.draw'), subtitle };
+    case 'stopped':
+      return { title: t('result.noResult'), subtitle };
     case 'decisive':
       return {
         title: t('result.sideWins', { winner: result.winner === 'w' ? t('common.white') : t('common.black') }),

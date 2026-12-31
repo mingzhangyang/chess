@@ -9,7 +9,8 @@ import { AgentInvitePanel, agentGuideUrl, agentInviteMessage, agentServerUrl } f
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { TRANSLATIONS, translate } from '../../src/i18n/translations';
 import { formatAgentCode, parseAgentCode } from '../../shared/agentCode';
-import { AGENT_ROLES } from '../../shared/realtimeProtocol';
+import { AGENT_ROLES, type AgentInvitePayload, type RoomUser } from '../../shared/realtimeProtocol';
+import { addAgentInvite } from '../../src/utils/agentInvites';
 
 const SECRET = 'Ab3'.repeat(10) + 'xy';
 
@@ -20,7 +21,7 @@ test('the agent code round-trips and names the room', () => {
   assert.equal(parseAgentCode(`ROOM123456.${SECRET}x`), null);
 });
 
-test('the message for the agent has the server address and code in every language, for both roles', () => {
+test('the message for the agent has the server address and code in every language, for every role', () => {
   for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) for (const role of AGENT_ROLES) {
     const t = (key: string, params?: Record<string, string | number>) => translate(language, key, params);
     const message = agentInviteMessage(t, 'https://chess.example', 'ROOM123456', { secret: SECRET, color: 'b', role });
@@ -64,7 +65,7 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentInvitePanel
     localStorage: { getItem: () => null },
   };
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(AgentInvitePanel, {
-    roomId: 'ROOM123456', invite: null, isSeatReserved: false,
+    roomId: 'ROOM123456', invites: [], agents: [], isSeatReserved: false,
     onRequestInvite: () => undefined, onChooseRole: () => undefined, onCancelInvite: () => undefined, onCopy: () => undefined, ...props,
   })));
   delete scope.window;
@@ -72,21 +73,65 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentInvitePanel
 }
 
 test('the panel gives the server address on its own, for the connector settings', () => {
-  const html = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'opponent' }, isSeatReserved: true });
+  const html = renderPanel({ invites: [{ secret: SECRET, color: 'b', role: 'opponent' }], isSeatReserved: true });
   assert.match(html, /<code[^>]*>https:\/\/chess\.example\/mcp<\/code>/);
   assert.match(html, /Copy address/);
   assert.match(html, /Copy message/);
   assert.match(html, /Cancel invite/);
 });
 
-test('the panel offers both roles, and its message asks for the chosen one', () => {
+test('the panel offers every role, and its message asks for the chosen one', () => {
   const pressed = (html: string) => /<button[^>]*aria-pressed="true"[^>]*>([^<]*)</.exec(html)?.[1];
-  const opponent = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'opponent' } });
-  const coach = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'coach' } });
+  const opponent = renderPanel({ invites: [{ secret: SECRET, color: 'b', role: 'opponent' }] });
+  const coach = renderPanel({ invites: [{ secret: SECRET, color: 'b', role: 'coach' }] });
   assert.equal(pressed(opponent), 'Opponent');
   assert.equal(pressed(coach), 'Coach');
   assert.match(coach, /data-testid="agent-invite-message"[^>]*>[^<]*coach/);
   assert.doesNotMatch(renderPanel({}), /Coach/, 'first the invite, then the choice');
+});
+
+const EXHIBITION: AgentInvitePayload[] = [
+  { secret: 'W'.repeat(32), color: 'w', role: 'exhibition' }, { secret: 'B'.repeat(32), color: 'b', role: 'exhibition' },
+];
+const agent = (color: 'w' | 'b', name: string, quiet = false): RoomUser => ({ id: `agent-${color}`, name, role: 'player', color, agent: true, quiet });
+
+test('to watch two agents there is a message for each side', () => {
+  const html = renderPanel({ invites: EXHIBITION, isSeatReserved: true });
+  assert.match(html, /aria-pressed="true"[^>]*>Watch</);
+  assert.match(html, /data-testid="agent-invite-message-w"[^>]*>[^<]*as White[^<]*ROOM123456\.W{32}/);
+  assert.match(html, /data-testid="agent-invite-message-b"[^>]*>[^<]*as Black[^<]*ROOM123456\.B{32}/);
+  assert.match(html, /Copy message for White/);
+  assert.match(html, /Copy message for Black/);
+  assert.match(html, /Cancel invite/);
+});
+
+test('once an agent has come there is no way back, and its message can still be copied', () => {
+  const html = renderPanel({ invites: EXHIBITION, isSeatReserved: true, agents: [agent('w', 'Claude')] });
+  assert.doesNotMatch(html, /Cancel invite|aria-pressed/);
+  assert.doesNotMatch(html, /agent-invite-message-w/);
+  assert.match(html, /agent-invite-message-b/);
+  assert.match(html, /Claude/);
+  assert.match(html, /Copy message for White/);
+});
+
+test('during the game the panel says which agent has gone quiet and how to go on', () => {
+  const html = renderPanel({ invites: EXHIBITION, agents: [agent('w', 'Claude'), agent('b', 'Gemini', true)] });
+  assert.match(html, /Claude[\s\S]*Playing[\s\S]*Gemini[\s\S]*Gone quiet/);
+  assert.match(html, /new chat/);
+  assert.doesNotMatch(html, /agent-invite-message/);
+  // The next step stands out: waking up the one that stopped.
+  assert.match(html, /<button[^>]*button-neutral[^>]*>(?:(?!<\/button>).)*Copy message for White/);
+  assert.match(html, /<button[^>]*button-accent[^>]*>(?:(?!<\/button>).)*Copy message for Black/);
+});
+
+test('the invites of an exhibition come one by one and replace older ones', () => {
+  const [white, black] = EXHIBITION;
+  const opponent: AgentInvitePayload = { secret: SECRET, color: 'b', role: 'opponent' };
+  const both = addAgentInvite(addAgentInvite([opponent], white), black);
+  assert.deepEqual(both, EXHIBITION);
+  const newWhite = { ...white, secret: 'X'.repeat(32) };
+  assert.deepEqual(addAgentInvite(both, newWhite), [black, newWhite]);
+  assert.deepEqual(addAgentInvite(both, opponent), [opponent]);
 });
 
 test('a reserved seat can be given back even when the code is not at hand', () => {

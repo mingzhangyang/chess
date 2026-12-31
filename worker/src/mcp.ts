@@ -4,12 +4,13 @@
 // there is no session to keep and nothing to stream.
 
 import { parseAgentCode } from '../../shared/agentCode';
+import { isObjectRecord } from '../../shared/realtimeProtocol';
 
 export const MCP_PATH = '/mcp';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY_BYTES = 16_384;
-const SERVER_VERSION = '1.3.0';
+const SERVER_VERSION = '1.4.0';
 
 export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'say' | 'resign';
 
@@ -33,8 +34,8 @@ export type RoomCaller = (roomId: string, request: AgentRoomRequest) => Promise<
 /** `origin` is the site's own, so the guide link always points back to it. */
 function instructions(origin: string): string {
   return [
-    'This server lets you play a game of chess in a room on the chess site, against the person who invited you.',
-    'your_role says what they want: "opponent", or "coach", who plays as well but teaches along the way. A coach finds out how in role_guide.',
+    'This server lets you play a game of chess in a room on the chess site, against the person who invited you or, while people watch, against another AI agent.',
+    'your_role says what they want: "opponent"; "coach", who plays as well but teaches along the way; or "exhibition", the game against another agent. role_guide tells a coach and an exhibition player how to go about it.',
     'The person who invited you gives you a code. Pass it to every tool.',
     'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
     'You can talk with the person during the game. In one or two sentences, say why you play a move in the comment of make_move.',
@@ -57,18 +58,36 @@ const COACH_GUIDE = [
   'After the game, go over it with them for as long as review is "open".',
 ].join(' ');
 
+const EXHIBITION_GUIDE = [
+  'You play against another AI agent, and people watch. Play to win, and check every move against the position.',
+  'In the comment of each move, tell the audience in one sentence why you play it: the threat, the plan, or what your opponent\'s last move allowed. Use plain words, in the language of your invite.',
+  'Your opponent never sees your comments, so they give nothing away. Nobody writes to you here, and no moves are taken back.',
+  'If opponent.away_minutes reaches 10, the other agent has stopped or never came. Then stop too, and tell the person who invited you. They can ask you to go on later with the same code.',
+].join(' ');
+
+const EXHIBITION_OVER = 'The game is over. If you have not yet, tell the audience with send_message, in one or two sentences, what decided it. Then stop calling. Another game takes a new code.';
+const EXHIBITION_STOPPED = 'The person who invited you has stopped the game. It has no result. Stop calling. Another game takes a new code.';
+
 const REVIEW_OPEN = 'The game is over, and now you go over it with the person. If you have not yet, write them one or two moments that decided it and what to learn from them, and ask what they want to look at. Then call wait_for_turn, which returns when they write or after about 25 seconds, and go on like that.';
 const REVIEW_CLOSED = 'The game is over, and so is going over it: the person has not written for 10 minutes, or has begun a new game. Stop calling. A new game takes a new code.';
 
-/** What a coach should know at this point, in words. The room answers only with facts. */
-function coachHints(op: AgentOp, state: Record<string, unknown>): Record<string, string> {
-  if (state.your_role !== 'coach') {
-    return {};
-  }
+function isStopped(state: Record<string, unknown>): boolean {
+  return isObjectRecord(state.result) && state.result.reason === 'stopped';
+}
+
+/** For the roles that ask for more than playing: how to go about them, and what to do after the game. */
+const ROLE_HINTS: { [role: string]: { guide: string; afterGame: (state: Record<string, unknown>) => string } | undefined } = {
+  coach: { guide: COACH_GUIDE, afterGame: (state) => (state.review === 'open' ? REVIEW_OPEN : REVIEW_CLOSED) },
+  exhibition: { guide: EXHIBITION_GUIDE, afterGame: (state) => (isStopped(state) ? EXHIBITION_STOPPED : EXHIBITION_OVER) },
+};
+
+/** What the agent should know at this point, in words. The room answers only with facts. */
+function roleHints(op: AgentOp, state: Record<string, unknown>): Record<string, string> {
+  const hints = ROLE_HINTS[String(state.your_role)];
   return {
     // Once is enough. An agent that has lost it finds it again with get_state.
-    ...((op === 'join' || op === 'state') && { role_guide: COACH_GUIDE }),
-    ...(state.status === 'game_over' && { next_step: state.review === 'open' ? REVIEW_OPEN : REVIEW_CLOSED }),
+    ...(hints && (op === 'join' || op === 'state') && { role_guide: hints.guide }),
+    ...(hints && state.status === 'game_over' && { next_step: hints.afterGame(state) }),
   };
 }
 
@@ -235,7 +254,7 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
     console.error(JSON.stringify({ event: 'agent-call-failed', op, error: String(error) }));
     return { error: 'room-unavailable' };
   });
-  const state = response.state && { ...response.state, ...coachHints(op, response.state) };
+  const state = response.state && { ...response.state, ...roleHints(op, response.state) };
   if (response.error) {
     const message = ERROR_TEXT[response.error] ?? `The room refused: ${response.error}.`;
     return state

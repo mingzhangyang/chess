@@ -24,7 +24,7 @@ export function buildPgn({ names, startFen, endFen, moves, result }: PgnInput): 
 
   replay.setHeader('White', tagValue(names.w));
   replay.setHeader('Black', tagValue(names.b));
-  replay.setHeader('Result', !result ? '*' : result.winner === 'w' ? '1-0' : result.winner === 'b' ? '0-1' : '1/2-1/2');
+  replay.setHeader('Result', !result || result.outcome === 'stopped' ? '*' : result.winner === 'w' ? '1-0' : result.winner === 'b' ? '0-1' : '1/2-1/2');
   // chess.js omits the blank header separator for empty games.
   if (!moves.length) return replay.pgn().replace(/\n +(?=\S+$)/, '\n\n');
   // Normalize chess.js's "17. ... " to standard black-to-move numbering.

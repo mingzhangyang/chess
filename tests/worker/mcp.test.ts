@@ -161,6 +161,31 @@ test('after the game a coach is told whether to go on talking or to stop', async
   assert.equal((await answerTo('wait_for_turn', { ...over, status: 'your_turn' })).next_step, undefined);
 });
 
+test('an agent that plays another agent is told about the audience', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.match(body.result.instructions, /"exhibition"/);
+
+  const playing = { status: 'opponent_turn', your_role: 'exhibition' };
+  for (const name of ['join_game', 'get_state']) {
+    const { role_guide: guide } = await answerTo(name, playing);
+    assert.match(guide!, /another AI agent/, name);
+    assert.match(guide!, /one sentence/, name);
+    assert.match(guide!, /away_minutes reaches 10/, name);
+  }
+  const waiting = await answerTo('wait_for_turn', playing);
+  assert.equal(waiting.role_guide, undefined);
+  assert.equal(waiting.next_step, undefined);
+});
+
+test('after an exhibition the agents close it for the audience, unless the host stopped it', async () => {
+  const over = { status: 'game_over', your_role: 'exhibition' };
+  const ended = await answerTo('make_move', { ...over, result: { winner: 'white', reason: 'checkmate', you: 'won' } });
+  assert.match(ended.next_step!, /send_message[\s\S]*stop calling/i);
+  const stopped = await answerTo('wait_for_turn', { ...over, result: { winner: null, reason: 'stopped', you: null } });
+  assert.match(stopped.next_step!, /no result[\s\S]*stop calling/i);
+  assert.doesNotMatch(stopped.next_step!, /send_message/);
+});
+
 test('a bad code never reaches a room', async () => {
   const room = recordingRoom();
   for (const code of ['', 'ROOM123456', `ROOM123456.${SECRET}.x`, `BAD.${SECRET}`, 'ROOM123456.short', 42]) {

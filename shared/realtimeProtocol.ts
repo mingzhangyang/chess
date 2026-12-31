@@ -14,8 +14,11 @@ export interface RoomUser {
   coach?: boolean;
 }
 
-/** What a player wants of their agent. A coach plays as well, but teaches along the way and goes over the game afterwards. */
-export const AGENT_ROLES = ['opponent', 'coach'] as const;
+/**
+ * What a player wants of their agent. A coach plays as well, but teaches along the way and goes over the game afterwards.
+ * In an exhibition two agents play each other, and the player who invites them watches.
+ */
+export const AGENT_ROLES = ['opponent', 'coach', 'exhibition'] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
 export function isAgentRole(value: unknown): value is AgentRole {
@@ -104,7 +107,8 @@ export interface ClockSnapshot extends TimeControl {
 /** An ending the position on the board does not show. */
 export interface GameEnd {
   winner: PlayerColor | null;
-  reason: 'resignation' | 'agreement' | 'timeout' | 'abandonment';
+  /** `stopped`: the host of an exhibition ended it, without a result. */
+  reason: 'resignation' | 'agreement' | 'timeout' | 'abandonment' | 'stopped';
 }
 
 /** Same shape as the browser's RTCIceServer, which the Worker's types lack. */
@@ -196,11 +200,13 @@ export interface RoomStatePayload {
   claimInMs?: number;
   /** A seat is reserved for an AI agent that is not there: it has yet to join, or is gone. */
   agentAwaited?: boolean;
+  /** Both seats are for AI agents. Personal: only the host gets the invites, stops the game and starts the next one. */
+  exhibition?: { isHost: boolean };
   myColor: PlayerColor | null;
   role: RoomRole;
 }
 
-/** The seat reserved for the sender's AI agent. The code is `formatAgentCode(roomId, secret)`. */
+/** The seat reserved for the sender's AI agent. The code is `formatAgentCode(roomId, secret)`. An exhibition has one for each color. */
 export interface AgentInvitePayload {
   secret: string;
   color: PlayerColor;
@@ -301,10 +307,12 @@ export interface ClientEventMap {
   'request-ice-servers': undefined;
   resign: undefined;
   'claim-win': undefined;
-  /** Reserve the other seat for the sender's AI agent, get the code again, or give the agent another role. */
+  /** Reserve the other seat for the sender's AI agent, or both for an exhibition, get the code again, or change the role. */
   'create-agent-invite': AgentInviteRequest;
   /** Give up the seat reserved for an agent that is not there. */
   'cancel-agent-invite': undefined;
+  /** The host ends an exhibition without a result. */
+  'stop-game': undefined;
   'action-response': ActionResponsePayload;
   offer: TargetedOfferPayload;
   answer: TargetedAnswerPayload;
@@ -388,6 +396,7 @@ const CLIENT_EVENT_TYPES: ReadonlySet<string> = new Set([
   'claim-win',
   'create-agent-invite',
   'cancel-agent-invite',
+  'stop-game',
   'action-response',
   'offer',
   'answer',

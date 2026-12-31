@@ -15,6 +15,8 @@ interface ChatPanelProps {
   /** Hides what others in the room write. */
   isBlocked: boolean;
   onToggleBlock: () => void;
+  /** Off if the chat opened by itself: then the keyboard stays where it was. */
+  takesFocus?: boolean;
   messagesContainerRef: React.RefObject<HTMLDivElement | null>;
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   onClose?: () => void;
@@ -29,6 +31,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   onSendMessage,
   isBlocked,
   onToggleBlock,
+  takesFocus = true,
   messagesContainerRef,
   messagesEndRef,
   onClose,
@@ -38,9 +41,11 @@ export const ChatPanel = React.memo(function ChatPanel({
   const messages = isBlocked ? allMessages.filter((message) => message.own) : allMessages;
 
   useEffect(() => {
+    if (!takesFocus) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     chatInputRef.current?.focus();
     return () => previousFocus?.focus();
+    // Only on opening.
   }, []);
 
   return (

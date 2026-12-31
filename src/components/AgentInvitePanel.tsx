@@ -1,6 +1,6 @@
 import { Bot, Copy, X } from 'lucide-react';
 import { formatAgentCode } from '../../shared/agentCode';
-import { AGENT_ROLES, type AgentInvitePayload, type AgentRole } from '../../shared/realtimeProtocol';
+import { AGENT_ROLES, type AgentInvitePayload, type AgentRole, type PlayerColor, type RoomUser } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
 
 /** The address an agent's MCP client connects to. */
@@ -13,14 +13,25 @@ export function agentGuideUrl(origin: string): string {
   return `${origin}/agents/`;
 }
 
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+const MESSAGE_KEYS: Record<AgentRole, string> = {
+  opponent: 'agent.message',
+  coach: 'agent.coachMessage',
+  exhibition: 'agent.exhibitionMessage',
+};
+
+const sideName = (t: Translate, color: PlayerColor) => t(color === 'w' ? 'common.white' : 'common.black');
+
 /** What the player sends to their agent so that it can take its seat. */
 export function agentInviteMessage(
-  t: (key: string, params?: Record<string, string | number>) => string,
+  t: Translate,
   origin: string,
   roomId: string,
   invite: AgentInvitePayload,
 ): string {
-  return t(invite.role === 'coach' ? 'agent.coachMessage' : 'agent.message', {
+  return t(MESSAGE_KEYS[invite.role], {
+    side: sideName(t, invite.color),
     url: agentServerUrl(origin),
     code: formatAgentCode(roomId, invite.secret),
     guide: agentGuideUrl(origin),
@@ -29,7 +40,10 @@ export function agentInviteMessage(
 
 interface AgentInvitePanelProps {
   roomId: string;
-  invite: AgentInvitePayload | null;
+  /** Empty until asked for. One for each color if two agents are to play each other. */
+  invites: readonly AgentInvitePayload[];
+  /** The agents that have come. */
+  agents: readonly RoomUser[];
   /** The seat waits for an agent, also when the code is not at hand, as after a reload. */
   isSeatReserved: boolean;
   onRequestInvite: () => void;
@@ -41,8 +55,11 @@ interface AgentInvitePanelProps {
 const BUTTON = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors';
 const TO_COPY = 'select-all break-all rounded-lg border border-[var(--panel-border)] p-2 font-mono text-xs text-[var(--text-primary)]';
 
-/** Lets a player bring their own AI agent to the empty seat. */
-export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite, onCopy }: AgentInvitePanelProps) {
+/**
+ * Lets a player bring their own AI agent to the empty seat, or two agents to watch.
+ * Those two can stop at any time, so for them the panel stays during the game.
+ */
+export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite, onCopy }: AgentInvitePanelProps) {
   const { t } = useI18n();
   const cancel = isSeatReserved && (
     <button type="button" onClick={onCancelInvite} className={`button-neutral ${BUTTON}`}>
@@ -50,7 +67,7 @@ export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvi
       <span>{t('agent.cancel')}</span>
     </button>
   );
-  if (!invite) {
+  if (invites.length === 0) {
     return (
       <>
         <button type="button" onClick={onRequestInvite} className={`button-neutral ${BUTTON}`}>
@@ -63,47 +80,87 @@ export function AgentInvitePanel({ roomId, invite, isSeatReserved, onRequestInvi
   }
 
   const address = agentServerUrl(window.location.origin);
-  const message = agentInviteMessage(t, window.location.origin, roomId, invite);
+  const { role } = invites[0];
+  const isExhibition = role === 'exhibition';
+  const agentOf = (color: PlayerColor) => agents.find((agent) => agent.color === color);
+  const hasBegun = isExhibition && agents.length > 0;
+  const isComplete = isExhibition && invites.every(({ color }) => agentOf(color));
+
+  /** The message for one agent. Once that agent has come, only the button stays. */
+  const messageFor = (invite: AgentInvitePayload) => {
+    const message = agentInviteMessage(t, window.location.origin, roomId, invite);
+    const agent = isExhibition ? agentOf(invite.color) : undefined;
+    const side = sideName(t, invite.color);
+    return (
+      <div key={invite.color} className="flex flex-col gap-2">
+        {isExhibition && (
+          <p className="flex items-baseline justify-between gap-2">
+            <strong className="min-w-0 truncate text-[var(--text-primary)]">{agent ? `${side} · ${agent.name}` : side}</strong>
+            <span className={`shrink-0 text-xs ${agent?.quiet ? 'font-semibold text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>
+              {t(!agent ? 'agent.seatAwaited' : agent.quiet ? 'agent.seatQuiet' : 'agent.seatPlaying')}
+            </span>
+          </p>
+        )}
+        {!agent && (
+          <p
+            data-testid={`agent-invite-message${isExhibition ? `-${invite.color}` : ''}`}
+            className={`${TO_COPY} ${isExhibition ? 'max-h-24 overflow-y-auto' : ''}`}
+          >{message}</p>
+        )}
+        <button
+          type="button"
+          onClick={() => onCopy(message, t('agent.copied'), t('agent.copyFailed'))}
+          className={`${agent && !agent.quiet ? 'button-neutral' : 'button-accent'} ${BUTTON}`}
+        >
+          <Copy aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span>{isExhibition ? t('agent.copySide', { side }) : t('agent.copy')}</span>
+        </button>
+      </div>
+    );
+  };
+
   return (
     <section aria-labelledby="agent-invite-title" className="flex w-full flex-col gap-2 rounded-xl border border-[var(--panel-border)] p-3 text-sm">
       <h2 id="agent-invite-title" className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
         <Bot aria-hidden="true" className="h-4 w-4" />
-        {t('agent.title')}
+        {t(isExhibition ? 'agent.exhibitionTitle' : 'agent.title')}
       </h2>
-      <div role="group" aria-label={t('agent.roleLabel')} className="segmented">
-        {AGENT_ROLES.map((role) => (
-          <button key={role} type="button" onClick={() => onChooseRole(role)} aria-pressed={invite.role === role}>
-            {t(`agent.${role}`)}
-          </button>
-        ))}
-      </div>
-      <p className="text-[var(--text-muted)]">{t(`agent.${invite.role}Help`)}</p>
-      <p className="text-[var(--text-muted)]">1. {t('agent.connectStep')}</p>
-      <div className="flex items-center gap-2">
-        <code className={`min-w-0 flex-1 ${TO_COPY}`}>{address}</code>
-        <button
-          type="button"
-          onClick={() => onCopy(address, t('agent.addressCopied'), t('agent.copyFailed'))}
-          className="icon-button shrink-0"
-          title={t('agent.copyAddress')}
-          aria-label={t('agent.copyAddress')}
-        >
-          <Copy aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </div>
-      <p className="text-[var(--text-muted)]">2. {t('agent.sendStep')}</p>
-      <p data-testid="agent-invite-message" className={TO_COPY}>{message}</p>
-      <button
-        type="button"
-        onClick={() => onCopy(message, t('agent.copied'), t('agent.copyFailed'))}
-        className={`button-accent ${BUTTON}`}
-      >
-        <Copy aria-hidden="true" className="h-4 w-4" />
-        <span>{t('agent.copy')}</span>
-      </button>
-      {cancel}
+      {hasBegun ? (
+        <p className="text-[var(--text-muted)]">{t('agent.resumeHelp')}</p>
+      ) : (
+        <>
+          <div role="group" aria-label={t('agent.roleLabel')} className="segmented">
+            {AGENT_ROLES.map((choice) => (
+              <button key={choice} type="button" onClick={() => onChooseRole(choice)} aria-pressed={choice === role}>
+                {t(`agent.${choice}`)}
+              </button>
+            ))}
+          </div>
+          <p className="text-[var(--text-muted)]">{t(`agent.${role}Help`)}</p>
+        </>
+      )}
+      {!isComplete && (
+        <>
+          <p className="text-[var(--text-muted)]">1. {t('agent.connectStep')}</p>
+          <div className="flex items-center gap-2">
+            <code className={`min-w-0 flex-1 ${TO_COPY}`}>{address}</code>
+            <button
+              type="button"
+              onClick={() => onCopy(address, t('agent.addressCopied'), t('agent.copyFailed'))}
+              className="icon-button shrink-0"
+              title={t('agent.copyAddress')}
+              aria-label={t('agent.copyAddress')}
+            >
+              <Copy aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="text-[var(--text-muted)]">2. {t(isExhibition ? 'agent.sendBothStep' : 'agent.sendStep')}</p>
+        </>
+      )}
+      {(['w', 'b'] as const).flatMap((color) => invites.filter((invite) => invite.color === color)).map(messageFor)}
+      {!hasBegun && cancel}
       <p className="text-xs text-[var(--text-muted)]">
-        {t('agent.swapHint')} {t('agent.oneGame')}{' '}
+        {!isExhibition && `${t('agent.swapHint')} `}{t('agent.oneGame')}{' '}
         <a href="/agents/" target="_blank" rel="noopener" className="underline">{t('agent.guide')}</a>
       </p>
     </section>

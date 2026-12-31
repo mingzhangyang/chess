@@ -1,14 +1,5 @@
-import { devices, expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { expectPiece, joinAs, move } from './helpers';
-
-async function callTool(request: APIRequestContext, name: string, args: Record<string, unknown>) {
-  const response = await request.post('/mcp', {
-    data: { jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } },
-  });
-  expect(response.status()).toBe(200);
-  const body = await response.json();
-  return body.result as { isError?: boolean; structuredContent: Record<string, unknown> };
-}
+import { devices, expect, test, type Page } from '@playwright/test';
+import { callTool, expectPiece, joinAs, move } from './helpers';
 
 async function inviteAgent(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Let my AI agent play' }).click();

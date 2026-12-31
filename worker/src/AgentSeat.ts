@@ -1,5 +1,7 @@
 import { isAgentRole, isObjectRecord, type AgentRole } from '../../shared/realtimeProtocol';
 import { isAgentSecret } from '../../shared/agentCode';
+import { otherColor } from './chessRules';
+import { SlidingWindowRateLimiter } from './rateLimiter';
 import type { PlayerColor } from './types';
 
 /** An agent that has not called for this long counts as gone, and its opponent may claim the win. */
@@ -8,8 +10,8 @@ export const AGENT_AWAY_MS = 15 * 60_000;
 export const AGENT_QUIET_MS = 2 * 60_000;
 /** A coach stops waiting for questions about a finished game once the player has been silent for this long. */
 export const REVIEW_IDLE_MS = 10 * 60_000;
-/** The id the agent has in the room's user list and in move broadcasts. */
-export const AGENT_USER_ID = 'agent';
+const RATE_WINDOW_MS = 60_000;
+const MAX_CALLS_PER_WINDOW = 60;
 export const DEFAULT_AGENT_NAME = 'AI agent';
 /** Longer texts are cut: refusing one would cost the agent another turn. */
 export const MAX_AGENT_MESSAGE_LENGTH = 1_000;
@@ -38,6 +40,8 @@ interface AgentSeatState {
   /** Null until the agent has used the invite. */
   joinedAt: number | null;
   lastSeenAt: number;
+  /** Since when it has been calling without a long break. */
+  activeSince: number;
   messages: UnansweredMessage[];
   /** The player took moves back since the agent last moved: `new` until a call was answered since. */
   takeback: 'new' | 'shown' | null;
@@ -79,147 +83,170 @@ function isUnansweredMessage(value: unknown): value is UnansweredMessage {
 }
 
 /**
- * The seat a player has reserved for an AI agent. The agent plays over HTTP,
- * so unlike a person it has no socket: it counts as present while it keeps calling.
+ * A seat reserved for an AI agent. The agent plays over HTTP, so unlike a
+ * person it has no socket: it counts as present while it keeps calling.
  */
 export class AgentSeat {
-  private seat: AgentSeatState | null = null;
+  private readonly seat: AgentSeatState;
+  /** Each seat has its own, so that one agent cannot use up the calls of the other. */
+  private readonly limiter = new SlidingWindowRateLimiter({
+    maxRequests: MAX_CALLS_PER_WINDOW,
+    windowMs: RATE_WINDOW_MS,
+  });
 
-  hydrate(stored: unknown): void {
-    this.seat = null;
-    if (!isObjectRecord(stored)) {
-      return;
-    }
-    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages, takeback, role, reviewFrom } = stored;
-    if ((color === 'w' || color === 'b') && isAgentSecret(secret)
-      && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
-      && typeof lastSeenAt === 'number') {
-      this.seat = {
-        color,
-        // Seats stored before there were coaches belong to opponents.
-        role: isAgentRole(role) ? role : 'opponent',
-        secret,
-        // Seats stored before `inviter` existed belong to nobody.
-        inviter: typeof inviter === 'string' ? inviter : '',
-        name,
-        joinedAt,
-        lastSeenAt,
-        // Seats stored before the agent could chat have none.
-        messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
-        takeback: takeback === 'new' || takeback === 'shown' ? takeback : null,
-        reviewFrom: typeof reviewFrom === 'number' ? reviewFrom : null,
-      };
-    }
+  private constructor(seat: AgentSeatState) {
+    this.seat = seat;
   }
 
-  serialize(): AgentSeatState | null {
-    return this.seat;
-  }
-
-  get color(): PlayerColor | null {
-    return this.seat?.color ?? null;
-  }
-
-  get role(): AgentRole {
-    return this.seat?.role ?? 'opponent';
-  }
-
-  get secret(): string | null {
-    return this.seat?.secret ?? null;
-  }
-
-  get name(): string {
-    return this.seat?.name ?? DEFAULT_AGENT_NAME;
-  }
-
-  /** Whether this player invited the agent and so may see its secret. */
-  isInvitedBy(inviter: string): boolean {
-    return !!this.seat && this.seat.inviter === inviter;
-  }
-
-  /** Reserves `color` for an agent of `inviter` and returns the secret it will use. */
-  reserve(color: PlayerColor, role: AgentRole, inviter: string, now: number): string {
-    const secret = createSecret();
-    this.seat = {
+  /** Reserves `color` for an agent of `inviter`, with a new secret. */
+  static reserve(color: PlayerColor, role: AgentRole, inviter: string, now: number): AgentSeat {
+    return new AgentSeat({
       color,
       role,
-      secret,
+      secret: createSecret(),
       inviter,
       name: DEFAULT_AGENT_NAME,
       joinedAt: null,
       lastSeenAt: now,
+      activeSince: now,
       messages: [],
       takeback: null,
       reviewFrom: null,
-    };
-    return secret;
+    });
+  }
+
+  /** Null if there is no seat in what was stored. */
+  static parse(stored: unknown): AgentSeat | null {
+    if (!isObjectRecord(stored)) {
+      return null;
+    }
+    const { color, secret, inviter, name, joinedAt, lastSeenAt, activeSince, messages, takeback, role, reviewFrom } = stored;
+    if ((color !== 'w' && color !== 'b') || !isAgentSecret(secret)
+      || typeof name !== 'string' || (joinedAt !== null && typeof joinedAt !== 'number')
+      || typeof lastSeenAt !== 'number') {
+      return null;
+    }
+    return new AgentSeat({
+      color,
+      // Seats stored before there were coaches belong to opponents.
+      role: isAgentRole(role) ? role : 'opponent',
+      secret,
+      // Seats stored before `inviter` existed belong to nobody.
+      inviter: typeof inviter === 'string' ? inviter : '',
+      name,
+      joinedAt,
+      lastSeenAt,
+      activeSince: typeof activeSince === 'number' ? activeSince : lastSeenAt,
+      // Seats stored before the agent could chat have none.
+      messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
+      takeback: takeback === 'new' || takeback === 'shown' ? takeback : null,
+      reviewFrom: typeof reviewFrom === 'number' ? reviewFrom : null,
+    });
+  }
+
+  /** Reads all seats of a room. Before there were exhibitions, a room stored its only one by itself. */
+  static parseAll(stored: unknown): AgentSeat[] {
+    return (Array.isArray(stored) ? stored : [stored]).flatMap((seat) => AgentSeat.parse(seat) ?? []);
+  }
+
+  serialize(): AgentSeatState {
+    return this.seat;
+  }
+
+  /** The id the agent has in the room's user list, in move broadcasts and in the chat. */
+  get userId(): string {
+    return `agent-${this.seat.color}`;
+  }
+
+  get color(): PlayerColor {
+    return this.seat.color;
+  }
+
+  get role(): AgentRole {
+    return this.seat.role;
+  }
+
+  get secret(): string {
+    return this.seat.secret;
+  }
+
+  get name(): string {
+    return this.seat.name;
+  }
+
+  /** Whether this player invited the agent and so may see its secret. */
+  isInvitedBy(inviter: string): boolean {
+    return this.seat.inviter === inviter;
   }
 
   setRole(role: AgentRole): void {
-    if (this.seat) {
-      this.seat.role = role;
+    this.seat.role = role;
+    if (role === 'exhibition') {
+      // Nobody talks to the agents there.
+      this.seat.messages = [];
     }
   }
 
   matches(secret: string): boolean {
-    return !!this.seat && sameSecret(this.seat.secret, secret);
+    return sameSecret(this.seat.secret, secret);
+  }
+
+  /** Whether another call is within the limit. Counts it if so. */
+  allowCall(now: number): boolean {
+    return this.limiter.allow(now);
   }
 
   join(name: unknown, now: number): void {
-    if (this.seat) {
-      this.seat.name = normalizeAgentName(name);
-      this.seat.joinedAt ??= now;
-      this.seat.lastSeenAt = now;
-    }
+    this.seat.name = normalizeAgentName(name);
+    this.seat.joinedAt ??= now;
+    this.seat.lastSeenAt = now;
+    this.seat.activeSince = now;
   }
 
   touch(now: number): void {
-    if (this.seat) {
-      this.seat.lastSeenAt = now;
+    if (this.status(now) !== 'active') {
+      this.seat.activeSince = now;
     }
+    this.seat.lastSeenAt = now;
   }
 
   /** Keeps what the player wrote until the agent answers. */
   hear(text: string, now: number): void {
-    if (this.seat) {
-      this.seat.messages = [...this.seat.messages, { text, shown: false }].slice(-MAX_UNANSWERED_MESSAGES);
-      this.seat.reviewFrom &&= now;
-    }
+    this.seat.messages = [...this.seat.messages, { text, shown: false }].slice(-MAX_UNANSWERED_MESSAGES);
+    this.seat.reviewFrom &&= now;
   }
 
   /** Whether the player wrote something that no call has been answered with yet. */
   hasNewMessages(): boolean {
-    return !!this.seat?.messages.some((message) => !message.shown);
+    return this.seat.messages.some((message) => !message.shown);
   }
 
   /** The messages to answer a call with. */
   showMessages(): string[] {
-    this.seat?.messages.forEach((message) => { message.shown = true; });
-    return this.seat?.messages.map((message) => message.text) ?? [];
+    this.seat.messages.forEach((message) => { message.shown = true; });
+    return this.seat.messages.map((message) => message.text);
   }
 
   /** The agent wrote something. That settles the messages it has been shown. */
   answerMessages(): void {
-    if (this.seat) {
-      this.seat.messages = this.seat.messages.filter((message) => !message.shown);
-    }
+    this.seat.messages = this.seat.messages.filter((message) => !message.shown);
   }
 
   /** The player took moves back. An agent that has not joined knows of none. */
   noteTakeback(): void {
-    if (this.seat && this.hasJoined()) {
+    if (this.hasJoined()) {
       this.seat.takeback = 'new';
     }
   }
 
   /** Whether the agent may still be thinking about a position that is gone. */
   hasUnseenTakeback(): boolean {
-    return this.seat?.takeback === 'new';
+    return this.seat.takeback === 'new';
   }
 
   /** Whether to tell the agent about a take-back with the answer to a call. */
   showTakeback(): boolean {
-    if (!this.seat?.takeback) {
+    if (!this.seat.takeback) {
       return false;
     }
     this.seat.takeback = 'shown';
@@ -228,21 +255,16 @@ export class AgentSeat {
 
   /** The agent has moved in the position after the take-back. */
   settleTakeback(): void {
-    if (this.seat) {
-      this.seat.takeback = null;
-    }
+    this.seat.takeback = null;
   }
 
   /** Whether a coach has been told that the game is over. */
   isReviewing(): boolean {
-    return !!this.seat?.reviewFrom;
+    return !!this.seat.reviewFrom;
   }
 
   /** Whether a coach should go on talking about the finished game. Null if there is nothing to go over. */
   review(isOver: boolean, now: number): 'open' | 'closed' | null {
-    if (!this.seat) {
-      return null;
-    }
     if (!isOver || this.seat.role !== 'coach') {
       this.seat.reviewFrom = null;
       return null;
@@ -252,14 +274,14 @@ export class AgentSeat {
   }
 
   hasJoined(): boolean {
-    return this.seat?.joinedAt != null;
+    return this.seat.joinedAt !== null;
   }
 
   status(now: number): AgentStatus {
-    if (!this.hasJoined() || now >= this.seat!.lastSeenAt + AGENT_AWAY_MS) {
+    if (!this.hasJoined() || now >= this.seat.lastSeenAt + AGENT_AWAY_MS) {
       return 'absent';
     }
-    return now >= this.seat!.lastSeenAt + AGENT_QUIET_MS ? 'quiet' : 'active';
+    return now >= this.seat.lastSeenAt + AGENT_QUIET_MS ? 'quiet' : 'active';
   }
 
   /** Joined and heard from recently. */
@@ -267,19 +289,33 @@ export class AgentSeat {
     return this.status(now) !== 'absent';
   }
 
+  /**
+   * Whether the room shows the agent as a player. In an exhibition it stays for good: nobody
+   * takes its seat or claims the win, and people who come later want to know who played.
+   */
+  isListed(now: number): boolean {
+    return this.isPresent(now) || (this.seat.role === 'exhibition' && this.hasJoined());
+  }
+
+  /**
+   * How long this agent has been waiting for the other one, or null while that one keeps calling.
+   * Counted from its own return, so that after a common break the first one back does not give up at once.
+   */
+  waitedFor(other: AgentSeat, now: number): number | null {
+    if (other.status(now) === 'active') {
+      return null;
+    }
+    const lastSeen = other.hasJoined() ? other.seat.lastSeenAt : 0;
+    return now - Math.max(lastSeen, this.seat.activeSince);
+  }
+
   /** When the status changes if the agent does not call again, or null. */
   statusEndsAt(now: number): number | null {
     const status = this.status(now);
-    return status === 'absent' ? null : this.seat!.lastSeenAt + (status === 'active' ? AGENT_QUIET_MS : AGENT_AWAY_MS);
+    return status === 'absent' ? null : this.seat.lastSeenAt + (status === 'active' ? AGENT_QUIET_MS : AGENT_AWAY_MS);
   }
 
   swap(): void {
-    if (this.seat) {
-      this.seat.color = this.seat.color === 'w' ? 'b' : 'w';
-    }
-  }
-
-  clear(): void {
-    this.seat = null;
+    this.seat.color = otherColor(this.seat.color);
   }
 }
