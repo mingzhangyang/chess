@@ -91,7 +91,7 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
       else if (!locked) options.onSquareClick?.({ piece, square });
     };
 
-    const tilt = tilted ? squareTilt(square, bottom) : null;
+    const tilt = tilted && squareTilt(square, bottom);
     return (
       <div
         role="button"
@@ -102,9 +102,10 @@ export const AccessibleChessboard = React.memo(function AccessibleChessboard({ o
         aria-roledescription={t('game.boardSquareRole')}
         onKeyDown={handleKeyDown}
         className="relative flex h-full w-full items-center justify-center"
-        style={tilt
-          ? { ...options.squareStyles?.[square], '--box-width': tilt.boxWidth, '--upright': tilt.upright } as React.CSSProperties
-          : options.squareStyles?.[square]}
+        style={{
+          ...options.squareStyles?.[square],
+          ...(tilt && { '--box-width': tilt.boxWidth, '--upright': tilt.upright }),
+        } as React.CSSProperties}
       >
         {children}
         {circles.has(square) && <span aria-hidden="true" className="board-circle" />}
