@@ -15,6 +15,7 @@ interface RoomConnectionHandlers {
   onUserJoined?: (payload: ServerEventMap['user-joined']) => void;
   onUserLeft?: (payload: ServerEventMap['user-left']) => void;
   onChatMessage?: (payload: ServerEventMap['chat-message']) => void;
+  onChatHistory?: (payload: ServerEventMap['chat-history']) => void;
   onMoveAccepted?: (payload: ServerEventMap['move-accepted']) => void;
   onMoveRejected?: (payload: ServerEventMap['move-rejected']) => void;
   onChessMove?: (payload: ServerEventMap['chess-move']) => void;
@@ -81,6 +82,9 @@ export function useRoomConnection({ roomId, handlers }: UseRoomConnectionOptions
     });
     currentSocket.on('chat-message', (payload) => {
       handlersRef.current.onChatMessage?.(payload);
+    });
+    currentSocket.on('chat-history', (payload) => {
+      handlersRef.current.onChatHistory?.(payload);
     });
     currentSocket.on('move-accepted', (payload) => {
       handlersRef.current.onMoveAccepted?.(payload);

@@ -133,6 +133,66 @@ test('the chat can be exported with the moves it is about', async ({ page, reque
   expect((await download).suggestedFilename()).toBe('chess-chat.txt');
 });
 
+test('a reload keeps the chat with the agent, and a watcher who comes later can read it', async ({ page, browser, request }) => {
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+  await callTool(request, 'join_game', { code, name: 'Claude' });
+  await move(page, 'e2', 'e4');
+  await callTool(request, 'make_move', { code, move: 'e5', comment: 'I want my share of the center.' });
+  await page.getByRole('button', { name: 'Open chat, 1 new' }).click();
+  await page.getByLabel('Type a message...').fill('Why not c5?');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Why not c5?')).toBeVisible();
+
+  await page.reload();
+  // Read before the reload, so nothing is new until the agent writes again.
+  await expectPiece(page, 'e5');
+  await expect(page.getByText('Export chat')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open chat', exact: true })).toBeVisible();
+  await callTool(request, 'send_message', { code, text: 'That is good too.' });
+  await page.getByRole('button', { name: 'Open chat, 1 new' }).click();
+  await expect(page.getByText('I want my share of the center.')).toBeVisible();
+  // Her own message is still on her side.
+  await expect(page.getByText('Why not c5?').locator('..')).toHaveClass(/items-end/);
+
+  const watcher = await (await browser.newContext({ locale: 'en-US' })).newPage();
+  await watcher.goto(page.url());
+  await joinAs(watcher, 'Bob');
+  await watcher.getByRole('button', { name: 'Open chat, 3 new' }).click();
+  await expect(watcher.getByText('Why not c5?').locator('..')).toHaveClass(/items-start/);
+  await expect(watcher.getByText('That is good too.')).toBeVisible();
+});
+
+test('what the agent wrote while the connection was lost is there once it is back', async ({ page, request }) => {
+  let isOnline = true;
+  let cut = () => {};
+  await page.routeWebSocket(/\/ws\//, (socket) => {
+    if (!isOnline) {
+      void socket.close({ code: 4999 });
+      return;
+    }
+    const server = socket.connectToServer();
+    cut = () => { void server.close(); void socket.close({ code: 4999 }); };
+  });
+  await page.goto('/');
+  await joinAs(page, 'Alice');
+  const code = await inviteAgent(page);
+  await callTool(request, 'join_game', { code, name: 'Claude' });
+  await callTool(request, 'send_message', { code, text: 'Good luck!' });
+  await page.getByRole('button', { name: 'Open chat, 1 new' }).click();
+  await move(page, 'e2', 'e4');
+  expect((await callTool(request, 'wait_for_turn', { code })).structuredContent).toMatchObject({ status: 'your_turn' });
+
+  isOnline = false;
+  cut();
+  await callTool(request, 'make_move', { code, move: 'e5', comment: 'I want my share of the center.' });
+  await expect(page.getByText('I want my share of the center.')).toHaveCount(0);
+  isOnline = true;
+  await expect(page.getByText('I want my share of the center.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Good luck!')).toHaveCount(1);
+});
+
 test('an agent invited as a coach stays after the game to go over it', async ({ page, request }) => {
   await page.goto('/');
   await joinAs(page, 'Alice');

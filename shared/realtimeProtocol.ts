@@ -30,6 +30,14 @@ export interface ChatMessage {
   timestamp: number;
   /** Written by an AI agent, whatever name it goes by. */
   agent?: boolean;
+  /** The last move on the board when it was written, such as "12... Nf6". Empty before the first one. */
+  afterMove: string;
+}
+
+/** A chat message as one person sees it. */
+export interface RoomChatMessage extends ChatMessage {
+  /** Written by this person, over this or an earlier connection. */
+  own: boolean;
 }
 
 /** WebSocket close codes with a meaning beyond "the connection was lost". */
@@ -312,6 +320,8 @@ export interface ServerEventMap {
   'user-left': string;
   'seat-updated': SeatUpdatedPayload;
   'chat-message': ChatMessage;
+  /** What was written while an AI agent had a seat. Follows the first `room-state` after joining, if there is anything. */
+  'chat-history': { messages: RoomChatMessage[] };
   'chess-move': ChessMoveBroadcastPayload;
   'move-accepted': MoveAcceptedPayload;
   'move-rejected': MoveRejectedPayload;
@@ -392,6 +402,7 @@ const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set([
   'user-left',
   'seat-updated',
   'chat-message',
+  'chat-history',
   'chess-move',
   'move-accepted',
   'move-rejected',

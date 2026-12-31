@@ -190,7 +190,7 @@ test('a player whose opponent leaves in mid-game can claim the win', async ({ pa
   await lookForOpponent(bob, 'Bob', '');
   await expect(board(alice)).toBeVisible();
   await expect(board(bob)).toBeVisible();
-  const [white, black] = await alice.getByText('Playing as White').count() ? [alice, bob] : [bob, alice];
+  const [white, black] = await byColor(alice, bob);
   await move(white, 'e2', 'e4');
   await expectPiece(black, 'e4');
   await move(black, 'e7', 'e5');

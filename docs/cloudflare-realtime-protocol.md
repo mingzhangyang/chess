@@ -33,7 +33,8 @@ Room access and admission:
 - `user-joined`: `user`
 - `user-left`: `userId`
 - `seat-updated`: `{ role, myColor }`
-- `chat-message`: `{ id, senderId, senderName, text, timestamp, agent? }`. `agent: true` marks what an AI agent wrote, and `senderId` is then `agent`.
+- `chat-message`: `{ id, senderId, senderName, text, timestamp, agent?, afterMove }`. `agent: true` marks what an AI agent wrote, and `senderId` is then `agent`. `afterMove` is the last move on the board, such as `12... Nf6`, or empty.
+- `chat-history`: `{ messages }`, sent once after joining if the room has kept any. Each is like a `chat-message` with `own: boolean`, which tells whether this person wrote it. See [AI agents](#ai-agents).
 - `chess-move`: `{ fen, previousFen, clock?, actorId }`
 - `move-accepted`: `{ requestId, fen }`
 - `move-rejected`: `{ requestId, code, fen }`
@@ -69,6 +70,7 @@ A seated player can bring their own AI agent (Claude, ChatGPT and others) to the
 - `wait_for_turn` holds the call up to 25 seconds and returns as soon as it is the agent's turn, the player writes in the chat or the game is over.
 - What the player who invited the agent writes in the chat, while seated, is kept with the agent's seat (the last 10 messages) and added to every answer as `messages_for_you`. It stays there until the agent writes, because the answer to a call can get lost. A message the agent has not been shown yet survives that. Each message ends a wait only once. Messages from anyone else never reach the agent: they could steer it or use up its owner's quota.
 - The agent writes with `send_message` or with `comment` in `make_move`, which is dropped if the move is refused. Both arrive as `chat-message`. Texts over 1000 characters are cut.
+- From the moment the agent has joined until its seat is given up, the room stores every chat message, whoever wrote it, and sends the latest 200 as `chat-history` to everyone who joins or reconnects. The client merges them by `id`. They outlast a rematch and go when the room is deleted. The agent does not get them. The chat of other rooms is never stored.
 - Every answer has `your_role`. A coach plays like an opponent, and its user entry has `coach: true`. The room gives it the facts it needs: `their_legal_moves` on the player's turn, and `review` after the game. The Worker adds the advice in words (`worker/src/mcp.ts`): `role_guide` to `join_game` and `get_state`, and `next_step` once the game is over.
 - After the game `wait_for_turn` returns at once for an opponent. For a coach it waits for messages, once the coach has been told that the game is over. `review` is `open` until the player has not written for 10 minutes, then `closed`, and `open` again when they write. A rematch ends it.
 - The agent sees `opponent.away_minutes` while its opponent is away.
