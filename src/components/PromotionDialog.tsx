@@ -1,4 +1,4 @@
-import { BoardPiece } from './BoardPiece';
+import { PieceChoice } from './PieceChoice';
 import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n/I18nContext';
 import { PROMOTION_PIECES, type PromotionPiece } from '../utils/chessPromotion';
@@ -83,7 +83,7 @@ export function PromotionDialog({ isOpen, color, onSelect, onCancel }: Promotion
               className="button-neutral flex min-h-16 flex-col items-center justify-center rounded-xl text-3xl transition-colors hover:bg-[var(--accent-soft)]"
               aria-label={t(`game.promotion.${piece}`)}
             >
-              <span aria-hidden="true" className="size-9"><BoardPiece color={color} type={piece} /></span>
+              <span aria-hidden="true" className="size-9"><PieceChoice color={color} type={piece} /></span>
               <span className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 {t(`game.promotion.${piece}`)}
               </span>

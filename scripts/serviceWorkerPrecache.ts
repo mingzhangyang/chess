@@ -12,6 +12,9 @@ export function injectPrecacheAssets(source: string, assets: readonly string[]):
   return source.replace(PLACEHOLDER, () => `const BUILD_ASSETS = ${JSON.stringify(assets)};`);
 }
 
+/** The pieces of the 2.5D board come in several materials. All but the default are stored once they are shown. */
+export const isPrecached = (file: string) => !file.endsWith('.webp') || file.startsWith('ivory-');
+
 /** Reads the written files rather than the bundle: worker chunks are built separately. */
 export function serviceWorkerPrecache(): Plugin {
   let outDir = '';
@@ -22,7 +25,7 @@ export function serviceWorkerPrecache(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      const assets = readdirSync(path.join(outDir, 'assets')).sort().map((file) => `/assets/${file}`);
+      const assets = readdirSync(path.join(outDir, 'assets')).filter(isPrecached).sort().map((file) => `/assets/${file}`);
       const serviceWorker = path.join(outDir, 'sw.js');
       writeFileSync(serviceWorker, injectPrecacheAssets(readFileSync(serviceWorker, 'utf8'), assets));
     },

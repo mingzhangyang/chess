@@ -80,8 +80,10 @@
 .lobby-footer a:hover { color: var(--text-primary); text-decoration: underline; }
 
 /* The board that plays by itself, or shows the position about to be picked. */
-.showcase { width: min(100%, 100dvh - 11.5rem, 46rem); margin: 0; }
-.showcase-board { aspect-ratio: 1; padding: 3px; border-radius: 0.75rem; }
+/* --board-aspect is the height of the board by its width. */
+.showcase { width: min(100%, (100dvh - 11.5rem) / var(--board-aspect), 46rem); margin: 0; }
+.showcase-board { aspect-ratio: 1 / var(--board-aspect); padding: 3px; border-radius: 0.75rem; }
+.showcase-plane { aspect-ratio: 1; }
 .showcase-squares {
   position: relative;
   height: 100%;

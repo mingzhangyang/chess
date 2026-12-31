@@ -92,6 +92,8 @@ interface UseGameRoomRealtimeParams {
 
 interface UseGameRoomRealtimeResult {
   premoveEpoch: number;
+  /** Whether the opponent has been in the room since this player entered it. */
+  opponentSeen: boolean;
   socket: RealtimeClient | null;
   remoteStream: MediaStream | null;
   isMediaEnabled: boolean;
@@ -157,6 +159,8 @@ export function useGameRoomRealtime({
   // Disconnects, resets and room actions invalidate even if the FEN later matches.
   const [premoveEpoch, setPremoveEpoch] = useState(0);
   const invalidatePremove = () => setPremoveEpoch(value => value + 1);
+  // Noted on arrival: when the page is busy, someone can come and go between two renders.
+  const [opponentSeen, setOpponentSeen] = useState(false);
   // onRoomState's payload shadows myColor.
   const currentColor = myColor;
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
@@ -261,6 +265,7 @@ export function useGameRoomRealtime({
       },
       onRoomState: ({ users: roomUsers, fen, fenHistory, clock, result, claimInMs, myColor }) => {
         setUsers(roomUsers);
+        if (myColor && roomUsers.some((user) => user.color && user.color !== myColor)) setOpponentSeen(true);
         setClock(clock ? { snapshot: clock, receivedAt: performance.now() } : null);
         setGameEnd(result ?? null);
         setClaimableAt(claimInMs === undefined ? null : performance.now() + claimInMs);
@@ -493,6 +498,7 @@ export function useGameRoomRealtime({
 
   return {
     premoveEpoch,
+    opponentSeen,
     socket,
     remoteStream,
     isMediaEnabled,
