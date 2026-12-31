@@ -7,6 +7,6 @@ import { PiecePicture } from './SculptedPieces';
 export function PieceChoice({ color, type }: { color: Color; type: PieceSymbol }) {
   const { view, material } = useBoardAppearance();
   return view === 'flat'
-    ? <BoardPiece color={color} type={type} />
+    ? <span className="piece-choice block h-full"><BoardPiece color={color} type={type} /></span>
     : <PiecePicture material={material} piece={color + type.toUpperCase()} />;
 }

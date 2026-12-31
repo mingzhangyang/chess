@@ -397,7 +397,8 @@ body {
   margin-block: var(--player-gap);
   overflow: hidden;
 }
-.dark .board-player svg { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 0.6px #fff); }
+/* Black pieces need a light outline there. */
+.dark :is(.board-player, .piece-choice) svg { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 0.6px #fff); }
 
 /* Short touch screens have room beside the board. Keep both player rows
    and the entire board in view without a second viewport of scrolling. */
