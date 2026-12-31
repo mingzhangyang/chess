@@ -9,6 +9,7 @@ import { AgentInvitePanel, agentGuideUrl, agentInviteMessage, agentServerUrl } f
 import { I18nProvider } from '../../src/i18n/I18nContext';
 import { TRANSLATIONS, translate } from '../../src/i18n/translations';
 import { formatAgentCode, parseAgentCode } from '../../shared/agentCode';
+import { AGENT_ROLES } from '../../shared/realtimeProtocol';
 
 const SECRET = 'Ab3'.repeat(10) + 'xy';
 
@@ -19,15 +20,17 @@ test('the agent code round-trips and names the room', () => {
   assert.equal(parseAgentCode(`ROOM123456.${SECRET}x`), null);
 });
 
-test('the message for the agent has the server address and code in every language', () => {
-  for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
+test('the message for the agent has the server address and code in every language, for both roles', () => {
+  for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) for (const role of AGENT_ROLES) {
     const t = (key: string, params?: Record<string, string | number>) => translate(language, key, params);
-    const message = agentInviteMessage(t, 'https://chess.example', 'ROOM123456', { secret: SECRET, color: 'b' });
+    const message = agentInviteMessage(t, 'https://chess.example', 'ROOM123456', { secret: SECRET, color: 'b', role });
     assert.ok(message.includes(agentServerUrl('https://chess.example')), language);
     assert.ok(message.includes(`ROOM123456.${SECRET}`), language);
     assert.ok(message.includes('join_game') && message.includes('wait_for_turn'), language);
     assert.ok(message.includes(agentGuideUrl('https://chess.example')), language);
     assert.ok(message.length < 700, `${language}: short enough to read before sending`);
+    // The agent trusts what the person writes more than what the server answers.
+    assert.equal(/coach|教练|entraîneur|entrenador|コーチ/i.test(message), role === 'coach', `${language}: ${role}`);
   }
 });
 
@@ -42,10 +45,10 @@ test('the guide for agents names the server, every tool and every room error', (
   const page = readFileSync(path.resolve('public/agents/index.html'), 'utf8');
   assert.match(page, /<link rel="canonical" href="https:\/\/chess\.orangely\.xyz\/agents\/" \/>/);
   assert.ok(page.includes('https://chess.orangely.xyz/mcp'));
-  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign', 'comment', 'messages_for_you']) {
+  for (const name of ['join_game', 'get_state', 'wait_for_turn', 'make_move', 'send_message', 'resign', 'comment', 'messages_for_you', 'moves_taken_back', 'your_role', 'role_guide', 'their_legal_moves', 'review', 'next_step']) {
     assert.ok(page.includes(`<code>${name}</code>`), name);
   }
-  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'illegal-move', 'empty-message', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
+  for (const code of ['invalid-code', 'not-joined', 'not-your-turn', 'moves-taken-back', 'illegal-move', 'empty-message', 'game-over', 'game-not-running', 'rate-limited', 'room-unavailable']) {
     assert.ok(page.includes(`<code>${code}</code>`), code);
   }
   assert.doesNotMatch(page, /<script/, 'the security policy blocks inline scripts');
@@ -62,18 +65,28 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentInvitePanel
   };
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(AgentInvitePanel, {
     roomId: 'ROOM123456', invite: null, isSeatReserved: false,
-    onRequestInvite: () => undefined, onCancelInvite: () => undefined, onCopy: () => undefined, ...props,
+    onRequestInvite: () => undefined, onChooseRole: () => undefined, onCancelInvite: () => undefined, onCopy: () => undefined, ...props,
   })));
   delete scope.window;
   return html;
 }
 
 test('the panel gives the server address on its own, for the connector settings', () => {
-  const html = renderPanel({ invite: { secret: SECRET, color: 'b' }, isSeatReserved: true });
+  const html = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'opponent' }, isSeatReserved: true });
   assert.match(html, /<code[^>]*>https:\/\/chess\.example\/mcp<\/code>/);
   assert.match(html, /Copy address/);
   assert.match(html, /Copy message/);
   assert.match(html, /Cancel invite/);
+});
+
+test('the panel offers both roles, and its message asks for the chosen one', () => {
+  const pressed = (html: string) => /<button[^>]*aria-pressed="true"[^>]*>([^<]*)</.exec(html)?.[1];
+  const opponent = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'opponent' } });
+  const coach = renderPanel({ invite: { secret: SECRET, color: 'b', role: 'coach' } });
+  assert.equal(pressed(opponent), 'Opponent');
+  assert.equal(pressed(coach), 'Coach');
+  assert.match(coach, /data-testid="agent-invite-message"[^>]*>[^<]*coach/);
+  assert.doesNotMatch(renderPanel({}), /Coach/, 'first the invite, then the choice');
 });
 
 test('a reserved seat can be given back even when the code is not at hand', () => {
@@ -86,6 +99,7 @@ test('a reserved seat can be given back even when the code is not at hand', () =
 test('the site says that you can bring an agent, and the privacy policy what it receives, in every language', () => {
   for (const language of Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[]) {
     const names = /agent|エージェント/i;
+    assert.match(translate(language, 'agent.intro'), /coach|教练|entraîneur|entrenador|コーチ/i, language);
     for (const key of ['lobby.subtitle', 'app.baseDescription', 'agent.tab', 'agent.intro', 'agent.start']) {
       assert.match(translate(language, key), names, `${language}: ${key}`);
     }
@@ -109,8 +123,8 @@ function renderChat(props: Partial<React.ComponentProps<typeof ChatPanel>>): str
 test('the chat says which messages an agent wrote, whatever it calls itself', () => {
   const html = renderChat({
     messages: [
-      { id: '1', senderId: 'agent', senderName: 'Alice', text: 'I aim at f7.', timestamp: 0, own: false, agent: true },
-      { id: '2', senderId: 'me', senderName: 'Alice', text: 'I see.', timestamp: 0, own: true },
+      { id: '1', senderId: 'agent', senderName: 'Alice', text: 'I aim at f7.', timestamp: 0, own: false, afterMove: '', agent: true },
+      { id: '2', senderId: 'me', senderName: 'Alice', text: 'I see.', timestamp: 0, own: true, afterMove: '' },
     ],
   });
   assert.equal(html.match(/Alice \(AI agent\)/g)?.length, 1);

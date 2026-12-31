@@ -62,7 +62,7 @@ test('first-stage quick actions keep the AI hint feature out of scope', () => {
   assert.match(single, /onClick=\{confirmResetGame\}/);
   assert.match(single, /game.history\(\).length > 0.*setResetRequested/);
   assert.doesNotMatch(single, /window\.confirm|--panel-bg-alt|--panel-bg-active|isThinking \|\| !canUndo/);
-  assert.match(multi, /key: 'undo'[\s\S]*?ariaLabel: t\('game\.requestUndo'\)[\s\S]*?onClick: requestUndo/);
+  assert.match(multi, /key: 'undo'[\s\S]*?ariaLabel: t\(isAgentSeat \? 'single\.undoMove' : 'game\.requestUndo'\)[\s\S]*?onClick: requestUndo/);
   assert.match(multi, /!isAnyMobileDrawerOpen && \(/);
   assert.doesNotMatch(single + multi + bar, /key: 'hint'/);
   assert.doesNotMatch(single + multi + bar, /fixed bottom-4 (right|left)-4 z-50/);

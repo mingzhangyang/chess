@@ -17,6 +17,7 @@ import {
   HEARTBEAT_REQUEST,
   HEARTBEAT_RESPONSE,
   ROOM_CLOSE_CODES,
+  isAgentRole,
   isClientEventType,
   isObjectRecord,
   isResumeToken,
@@ -314,7 +315,7 @@ export class RoomDurableObject {
         return;
       }
       case 'create-agent-invite': {
-        this.enqueueSessionCommand(ws, session, () => this.handleAgentInvite(ws, session));
+        this.enqueueSessionCommand(ws, session, () => this.handleAgentInvite(ws, session, event.payload));
         return;
       }
       case 'cancel-agent-invite': {
@@ -602,7 +603,7 @@ export class RoomDurableObject {
     this.broadcastChat({ senderId: session.id, senderName: session.name, text: validated.text });
     // Others could tell someone else's agent what to do, or run up its owner's bill.
     if (session.color && this.agent.isInvitedBy(inviterOf(session))) {
-      this.agent.hear(validated.text);
+      this.agent.hear(validated.text, Date.now());
       await this.persistAgent();
       this.wakeAgentWaiters();
     }
@@ -752,6 +753,16 @@ export class RoomDurableObject {
       return;
     }
 
+    const opponent = this.sessions.findOpponentPlayer(session.id);
+    // Nobody to ask: an agent goes along with what its player does.
+    const agentOnly = !opponent && this.agent.color !== null;
+    if (action === 'undo' && agentOnly) {
+      return this.takeBackFromAgent(ws, session);
+    }
+    if (action === 'swap' && agentOnly && this.roomState.getMoveCount() === 0) {
+      return this.swapWithAgent(ws, session);
+    }
+
     if (action === 'undo' && !this.roomState.canUndo()) {
       this.sendError(ws, 'cannot-undo');
       return;
@@ -762,11 +773,6 @@ export class RoomDurableObject {
       return;
     }
 
-    const opponent = this.sessions.findOpponentPlayer(session.id);
-    if (action === 'swap' && !opponent && this.agent.color && this.roomState.getMoveCount() === 0) {
-      // Nobody to ask: an agent plays the color it is given.
-      return this.swapWithAgent(ws, session);
-    }
     if (!opponent) {
       this.sendError(ws, 'action-requires-opponent');
       return;
@@ -811,6 +817,19 @@ export class RoomDurableObject {
         requesterName: session.name,
       },
     });
+  }
+
+  /** Takes back the player's last move, along with the agent's reply if there is one. */
+  private async takeBackFromAgent(ws: WebSocket, session: Session): Promise<void> {
+    const moves = sideToMove(this.roomState.getFen()) === session.color ? 2 : 1;
+    const result = await this.roomState.undo(Date.now(), moves);
+    if ('code' in result) {
+      this.sendError(ws, result.code);
+      return;
+    }
+    this.agent.noteTakeback();
+    await this.persistAgent();
+    this.syncRoomStateToAll();
   }
 
   private async swapWithAgent(ws: WebSocket, session: Session): Promise<void> {
@@ -1022,6 +1041,7 @@ export class RoomDurableObject {
         color: this.agent.color,
         agent: true,
         ...(this.agent.status(now) === 'quiet' && { quiet: true }),
+        ...(this.agent.role === 'coach' && { coach: true }),
       });
     }
     return users;
@@ -1061,8 +1081,9 @@ export class RoomDurableObject {
     this.syncRoomStateToAll();
   }
 
-  /** A player reserves the other seat for their AI agent, or asks for its code again. */
-  private async handleAgentInvite(ws: WebSocket, session: Session): Promise<void> {
+  /** A player reserves the other seat for their AI agent, asks for its code again or gives it another role. */
+  private async handleAgentInvite(ws: WebSocket, session: Session, payload: unknown): Promise<void> {
+    const role = isObjectRecord(payload) && isAgentRole(payload.role) ? payload.role : null;
     const color = session.color;
     const other: PlayerColor | null = color === 'w' ? 'b' : color === 'b' ? 'w' : null;
     if (!other || this.matched || this.roomState.getTimeControl() || this.roomState.isFinished()) {
@@ -1072,7 +1093,11 @@ export class RoomDurableObject {
     }
     const inviter = inviterOf(session);
     if (this.agent.secret && this.agent.isInvitedBy(inviter)) {
-      this.send(ws, { type: 'agent-invite', payload: { secret: this.agent.secret, color: other } });
+      if (role) {
+        this.agent.setRole(role);
+        await this.persistAgent();
+      }
+      this.send(ws, { type: 'agent-invite', payload: { secret: this.agent.secret, color: other, role: this.agent.role } });
       return;
     }
     const now = Date.now();
@@ -1082,10 +1107,10 @@ export class RoomDurableObject {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const secret = this.agent.reserve(other, inviter, now);
+    const secret = this.agent.reserve(other, role ?? 'opponent', inviter, now);
     await this.persistAgent();
     this.syncRoomStateToAll();
-    this.send(ws, { type: 'agent-invite', payload: { secret, color: other } });
+    this.send(ws, { type: 'agent-invite', payload: { secret, color: other, role: this.agent.role } });
   }
 
   /** Runs after every command queued before it, and gives back its result. */
@@ -1115,12 +1140,16 @@ export class RoomDurableObject {
     // Wait outside the command queue, so the room goes on while the agent waits.
     const deadline = Date.now() + AGENT_WAIT_MS;
     for (let isNewCall = true; ; isNewCall = false) {
-      const { response, hasNewMessages } = await this.runCommand(async () => {
+      const { response, isNews } = await this.runCommand(async () => {
         const hasNewMessages = this.agent.hasNewMessages();
-        return { response: await this.handleAgentCommand({ ...request, op: 'state' }, isNewCall), hasNewMessages };
+        const knewEnding = this.agent.isReviewing();
+        const response = await this.handleAgentCommand({ ...request, op: 'state' }, isNewCall);
+        const state = response.state;
+        const isIdle = state?.status === 'opponent_turn' || (state?.review === 'open' && knewEnding);
+        return { response, isNews: !!response.error || !isIdle || hasNewMessages };
       });
       const remaining = deadline - Date.now();
-      if (response.error || response.state?.status !== 'opponent_turn' || hasNewMessages || remaining <= 0) {
+      if (isNews || remaining <= 0) {
         return response;
       }
       await new Promise<void>((resolve) => {
@@ -1193,11 +1222,19 @@ export class RoomDurableObject {
     return { ...(error && { error }), state: await this.answerAgent() };
   }
 
-  /** The answer to an agent's call: the game, and what the player wrote. */
+  /** The answer to an agent's call: the game, and what the player did besides moving. */
   private async answerAgent(): Promise<Record<string, unknown>> {
     const messages = this.agent.showMessages();
+    const isTakenBack = this.agent.showTakeback();
+    const state = this.agentState();
+    const review = this.agent.review(state.status === 'game_over', Date.now());
     await this.persistAgent();
-    return { ...this.agentState(), ...(messages.length > 0 && { messages_for_you: messages }) };
+    return {
+      ...state,
+      ...(review && { review }),
+      ...(isTakenBack && { moves_taken_back: true }),
+      ...(messages.length > 0 && { messages_for_you: messages }),
+    };
   }
 
   /** Returns an error code, or undefined once the move is played. */
@@ -1206,6 +1243,10 @@ export class RoomDurableObject {
     const previousFen = this.roomState.getFen();
     if (this.roomState.isFinished()) {
       return 'game-over';
+    }
+    if (this.agent.hasUnseenTakeback()) {
+      // The move was chosen for a position that is gone, though it may be legal in this one too.
+      return 'moves-taken-back';
     }
     if (sideToMove(previousFen) !== color) {
       return 'not-your-turn';
@@ -1222,6 +1263,7 @@ export class RoomDurableObject {
     if ('code' in result) {
       return result.code;
     }
+    this.agent.settleTakeback();
     if (this.roomState.getMoveCount() === 2) {
       this.logGame({ event: 'game-started' });
     }
@@ -1247,11 +1289,14 @@ export class RoomDurableObject {
     const awayMs = opponent ? null : this.seats.awayMs(color === 'w' ? 'b' : 'w', Date.now());
     return {
       your_color: colorName(color),
+      your_role: this.agent.role,
       status,
       fen,
       moves: movesText(fenHistory),
       last_move: lastMoveSan(fenHistory),
       ...(status === 'your_turn' && { legal_moves: legalSanMoves(fen) }),
+      // So that its hints are moves the player can make.
+      ...(status === 'opponent_turn' && this.agent.role === 'coach' && { their_legal_moves: legalSanMoves(fen) }),
       opponent: {
         name: opponent?.name ?? null,
         present: !!opponent,

@@ -2,6 +2,7 @@ import { PremoveContext } from './PremoveButton';
 import { usePremove } from '../hooks/usePremove';
 import { FocusActions, useBoardFocus } from './BoardFocus';
 import { PgnExport } from './PgnExport';
+import { ChatExport } from './ChatExport';
 import { RoomToolbar } from './RoomToolbar';
 import { BoardAppearanceSettings } from './BoardAppearanceSettings';
 import { capturesFromFens } from '../utils/boardPlayers';
@@ -9,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js';
 import { Bot, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import { CLAIM_WAIT_MS, type AgentInvitePayload, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
 import { UnreadBadge } from './UnreadBadge';
 import { countUnread } from '../utils/unreadMessages';
@@ -61,7 +62,8 @@ interface GameRoomProps {
   onToggleSound: () => void;
 }
 
-const MAX_CHAT_MESSAGES = 200;
+/** Enough for a long game in which an agent comments on every move. */
+const MAX_CHAT_MESSAGES = 500;
 
 export default function GameRoom({
   roomId,
@@ -189,7 +191,7 @@ export default function GameRoom({
     lastMove: lastMove ?? undefined,
   });
 
-  // An AI agent cannot answer undo, draw or restart requests, nor a call.
+  // An AI agent cannot answer draw or restart requests, nor a call.
   const opponentIsAgent = !!myColor && users.some((user) => user.agent && user.color !== myColor);
 
   const {
@@ -262,6 +264,11 @@ export default function GameRoom({
   useEffect(() => {
     if (isChatOpen) setLastReadMessageId(latestMessageId);
   }, [isChatOpen, latestMessageId]);
+  // Blocking hides what others wrote, in the exported chat too.
+  const visibleMessages = useMemo(
+    () => (isOpponentBlocked ? messages.filter((message) => message.own) : messages),
+    [isOpponentBlocked, messages],
+  );
   const unreadCount = isChatOpen || isOpponentBlocked ? 0 : countUnread(messages, lastReadMessageId);
   const openChatLabel = unreadCount > 0 ? t('game.openChatUnread', { count: unreadCount }) : t('game.openChat');
 
@@ -339,18 +346,24 @@ export default function GameRoom({
   const canInvite = opponentMissing && !isMatched;
   // Agents play friends' games without a clock. Once seated they show as the opponent.
   const canInviteAgent = canInvite && !clock && !isGameFinished;
+  // The next game's invite asks for the same role. A reload keeps the role of a seat that is still reserved.
+  const agentRole = useRef<AgentRole | undefined>(undefined);
+  const inviteAgent = useCallback((role = agentRole.current) => {
+    agentRole.current = role;
+    socket?.emit('create-agent-invite', { role });
+  }, [socket]);
   // On a phone the invite is in the menu, which makes way for the board once the agent is there.
   const agentInviteStep = useRef<'open' | 'close' | null>(bringsAgent ? 'open' : null);
   useEffect(() => {
     if (agentInviteStep.current === 'open' && canInviteAgent) {
       agentInviteStep.current = 'close';
-      socket?.emit('create-agent-invite');
+      inviteAgent();
       setShowControls(true);
     } else if (agentInviteStep.current === 'close' && opponentIsAgent) {
       agentInviteStep.current = null;
       setShowControls(isDesktopLayout);
     }
-  }, [canInviteAgent, isDesktopLayout, opponentIsAgent, setShowControls, socket]);
+  }, [canInviteAgent, inviteAgent, isDesktopLayout, opponentIsAgent, setShowControls]);
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
@@ -358,7 +371,13 @@ export default function GameRoom({
   const isAwaitingQuietAgent = !isGameFinished && game.turn() !== myColor && isAgentQuiet;
   const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
   // Swapping with an agent needs no consent, but the game must not have begun.
-  const canSwap = opponentIsAgent || agentAwaited ? canRequestRoomAction && !isGameStarted : canAskOpponent;
+  const isAgentSeat = opponentIsAgent || agentAwaited;
+  const canSwap = isAgentSeat ? canRequestRoomAction && !isGameStarted : canAskOpponent;
+  // Nor does undo, which takes back the player's last move and the agent's reply.
+  const canUndo = isAgentSeat
+    ? canRequestRoomAction && !gameEnd && fenHistory.length > (game.turn() === myColor ? 2 : 1)
+    : canAskOpponent;
+  const undoneHistory = useRef<string[] | null>(null);
   const canRestart = canRequestRoomAction && !(isMatched && opponentMissing)
     && !(opponentIsAgent && isGameStarted && !isGameFinished);
 
@@ -371,12 +390,14 @@ export default function GameRoom({
   }, [canRestart, socket, premove.cancel]);
 
   const requestUndo = useCallback(() => {
-    if (!canAskOpponent || !socket) {
+    // An agent's player gets no second question, so a double tap must not take back another move.
+    if (!canUndo || !socket || (isAgentSeat && undoneHistory.current === fenHistory)) {
       return;
     }
+    undoneHistory.current = fenHistory;
     premove.cancel();
     socket.emit('request-undo');
-  }, [canAskOpponent, socket, premove.cancel]);
+  }, [canUndo, fenHistory, isAgentSeat, socket, premove.cancel]);
 
   const requestSwap = useCallback(() => {
     if (!canSwap || !socket) {
@@ -474,11 +495,13 @@ export default function GameRoom({
     return displayName(opponent) || t('game.opponentFallback');
   }, [clientId, users, t, displayName]);
 
+  const opponentIsCoach = users.some((user) => user.coach && user.color !== myColor);
   const emptyChatText = t(
-    opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
+    opponentIsCoach ? 'agent.emptyCoachChat' : opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
   );
-  // An agent reads the chat only while it keeps calling.
-  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited) ? t('agent.chatEnded')
+  // An agent reads the chat only while it keeps calling. After the game a coach does.
+  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited)
+    ? t(opponentIsCoach && !isAgentQuiet ? 'agent.reviewOpen' : 'agent.chatEnded')
     : isAgentQuiet ? t('agent.quiet') : undefined;
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
   const players = useMemo(() => ({
@@ -575,9 +598,9 @@ export default function GameRoom({
               key: 'undo',
               icon: Undo2,
               label: t('single.undo'),
-              ariaLabel: t('game.requestUndo'),
+              ariaLabel: t(isAgentSeat ? 'single.undoMove' : 'game.requestUndo'),
               onClick: requestUndo,
-              disabled: !canAskOpponent,
+              disabled: !canUndo,
             },
             {
               key: 'chat',
@@ -691,7 +714,8 @@ export default function GameRoom({
                 roomId={roomId}
                 invite={agentInvite}
                 isSeatReserved={agentAwaited}
-                onRequestInvite={() => socket?.emit('create-agent-invite')}
+                onRequestInvite={() => inviteAgent()}
+                onChooseRole={inviteAgent}
                 onCancelInvite={() => socket?.emit('cancel-agent-invite')}
                 onCopy={(text, copied, failed) => void copyText(text, copied, failed)}
               />
@@ -732,7 +756,7 @@ export default function GameRoom({
                 <button
                   type="button"
                   onClick={requestUndo}
-                  disabled={!canAskOpponent}
+                  disabled={!canUndo}
                   className="button-neutral action-tile"
                   title={t('single.undoMove')}
                   aria-label={t('single.undoMove')}
@@ -788,6 +812,7 @@ export default function GameRoom({
                   moves={replayedHistory.moves}
                   result={gameResult}
                 />
+                <ChatExport messages={visibleMessages} names={players.names} />
               </div>
               <RoomToolbar
                 focusRef={entryRef}

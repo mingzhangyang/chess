@@ -9,7 +9,7 @@ export const MCP_PATH = '/mcp';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY_BYTES = 16_384;
-const SERVER_VERSION = '1.1.0';
+const SERVER_VERSION = '1.3.0';
 
 export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'say' | 'resign';
 
@@ -34,16 +34,42 @@ export type RoomCaller = (roomId: string, request: AgentRoomRequest) => Promise<
 function instructions(origin: string): string {
   return [
     'This server lets you play a game of chess in a room on the chess site, against the person who invited you.',
+    'your_role says what they want: "opponent", or "coach", who plays as well but teaches along the way. A coach finds out how in role_guide.',
     'The person who invited you gives you a code. Pass it to every tool.',
     'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
     'You can talk with the person during the game. In one or two sentences, say why you play a move in the comment of make_move.',
     'messages_for_you holds what they wrote in the game since you last wrote. Answer with send_message or with the comment of your next move, in their language, then go on with the game.',
     'This chat is for talking about the game.',
     'Your color can change until the first move, so read your_color each time.',
-    'Stop when a tool reports that the game is over. Also stop when opponent.away_minutes reaches 10, and whenever you cannot go on: tell the person, who can ask you to continue later with the same code.',
+    'The person may take moves back. Then moves_taken_back is true until you move again: read moves and fen anew, and go on from there.',
+    'Stop when a tool reports that the game is over, unless review is "open": then a coach goes over the game with the person. Also stop when opponent.away_minutes reaches 10, and whenever you cannot go on: tell the person, who can ask you to continue later with the same code.',
     'Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
     `The full guide for agents is at ${origin}/agents/.`,
   ].join(' ');
+}
+
+const COACH_GUIDE = [
+  'The person wants you as their chess coach. You also play the other side, with sound moves.',
+  'In the comment of each move, first say what their last move did well or missed, then why you play yours. Keep to one idea at a time, in words that fit their level.',
+  'When they ask what to play, give a hint first: a question, a threat, or a piece to look at. Name the move only if they ask again. their_legal_moves lists what they can play.',
+  'When they make a serious mistake, say what it allows, and that Undo takes back their move and your reply so that they can try again.',
+  'Check every line against the position before you explain it, and say so when you are not sure.',
+  'After the game, go over it with them for as long as review is "open".',
+].join(' ');
+
+const REVIEW_OPEN = 'The game is over, and now you go over it with the person. If you have not yet, write them one or two moments that decided it and what to learn from them, and ask what they want to look at. Then call wait_for_turn, which returns when they write or after about 25 seconds, and go on like that.';
+const REVIEW_CLOSED = 'The game is over, and so is going over it: the person has not written for 10 minutes, or has begun a new game. Stop calling. A new game takes a new code.';
+
+/** What a coach should know at this point, in words. The room answers only with facts. */
+function coachHints(op: AgentOp, state: Record<string, unknown>): Record<string, string> {
+  if (state.your_role !== 'coach') {
+    return {};
+  }
+  return {
+    // Once is enough. An agent that has lost it finds it again with get_state.
+    ...((op === 'join' || op === 'state') && { role_guide: COACH_GUIDE }),
+    ...(state.status === 'game_over' && { next_step: state.review === 'open' ? REVIEW_OPEN : REVIEW_CLOSED }),
+  };
 }
 
 const CODE_PROPERTY = {
@@ -59,7 +85,7 @@ const TOOLS = [
   {
     name: 'join_game',
     title: 'Join a chess game',
-    description: 'Take the seat you were invited to. Call this first. Returns your color and the current game.',
+    description: 'Take the seat you were invited to. Call this first. Returns your color, your role and the current game.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -80,7 +106,7 @@ const TOOLS = [
   {
     name: 'wait_for_turn',
     title: 'Wait for your turn',
-    description: 'Waits up to about 25 seconds for your opponent to move or write to you. Returns the game. If there is something in messages_for_you, answer it with send_message. If status is still "opponent_turn", call this again.',
+    description: 'Waits up to about 25 seconds for your opponent to move or write to you. Returns the game. If there is something in messages_for_you, answer it with send_message. If status is still "opponent_turn", call this again. After a game you coached it waits for their messages, as long as review is "open".',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
     annotations: LOOKS_ONLY,
   },
@@ -138,6 +164,7 @@ const ERROR_TEXT: Record<string, string> = {
   'invalid-code': 'This code is not valid. It may be mistyped, or the game it was for has ended. Ask the person for a new code.',
   'not-joined': 'Call join_game first.',
   'not-your-turn': 'It is not your turn. Call wait_for_turn.',
+  'moves-taken-back': 'Your opponent took a move back while you were thinking, so your move was not played. This is the game now. Go on from here.',
   'illegal-move': 'That move is not legal in this position. Choose one from legal_moves.',
   'empty-message': 'There was no text to send.',
   'game-over': 'The game is over.',
@@ -208,14 +235,14 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
     console.error(JSON.stringify({ event: 'agent-call-failed', op, error: String(error) }));
     return { error: 'room-unavailable' };
   });
+  const state = response.state && { ...response.state, ...coachHints(op, response.state) };
   if (response.error) {
     const message = ERROR_TEXT[response.error] ?? `The room refused: ${response.error}.`;
-    return response.state
-      ? toolResult(`${message}\n\n${JSON.stringify(response.state, null, 2)}`, response.state, true)
+    return state
+      ? toolResult(`${message}\n\n${JSON.stringify(state, null, 2)}`, state, true)
       : toolResult(message, undefined, true);
   }
-  const state = response.state ?? {};
-  return toolResult(JSON.stringify(state, null, 2), state);
+  return toolResult(JSON.stringify(state ?? {}, null, 2), state ?? {});
 }
 
 async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller, origin: string): Promise<JsonRpcResponse | null> {

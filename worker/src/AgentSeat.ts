@@ -1,4 +1,4 @@
-import { isObjectRecord } from '../../shared/realtimeProtocol';
+import { isAgentRole, isObjectRecord, type AgentRole } from '../../shared/realtimeProtocol';
 import { isAgentSecret } from '../../shared/agentCode';
 import type { PlayerColor } from './types';
 
@@ -6,6 +6,8 @@ import type { PlayerColor } from './types';
 export const AGENT_AWAY_MS = 15 * 60_000;
 /** After this long without a call its opponent is told that the agent may have stopped. */
 export const AGENT_QUIET_MS = 2 * 60_000;
+/** A coach stops waiting for questions about a finished game once the player has been silent for this long. */
+export const REVIEW_IDLE_MS = 10 * 60_000;
 /** The id the agent has in the room's user list and in move broadcasts. */
 export const AGENT_USER_ID = 'agent';
 export const DEFAULT_AGENT_NAME = 'AI agent';
@@ -28,6 +30,7 @@ interface UnansweredMessage {
 
 interface AgentSeatState {
   color: PlayerColor;
+  role: AgentRole;
   secret: string;
   /** Identifies the player who invited the agent. Never sent to anyone. */
   inviter: string;
@@ -36,6 +39,10 @@ interface AgentSeatState {
   joinedAt: number | null;
   lastSeenAt: number;
   messages: UnansweredMessage[];
+  /** The player took moves back since the agent last moved: `new` until a call was answered since. */
+  takeback: 'new' | 'shown' | null;
+  /** When a coach learned that the game is over, or the player last wrote after that. Null while the game goes on. */
+  reviewFrom: number | null;
 }
 
 function createSecret(): string {
@@ -83,12 +90,14 @@ export class AgentSeat {
     if (!isObjectRecord(stored)) {
       return;
     }
-    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages } = stored;
+    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages, takeback, role, reviewFrom } = stored;
     if ((color === 'w' || color === 'b') && isAgentSecret(secret)
       && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
       && typeof lastSeenAt === 'number') {
       this.seat = {
         color,
+        // Seats stored before there were coaches belong to opponents.
+        role: isAgentRole(role) ? role : 'opponent',
         secret,
         // Seats stored before `inviter` existed belong to nobody.
         inviter: typeof inviter === 'string' ? inviter : '',
@@ -97,6 +106,8 @@ export class AgentSeat {
         lastSeenAt,
         // Seats stored before the agent could chat have none.
         messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
+        takeback: takeback === 'new' || takeback === 'shown' ? takeback : null,
+        reviewFrom: typeof reviewFrom === 'number' ? reviewFrom : null,
       };
     }
   }
@@ -107,6 +118,10 @@ export class AgentSeat {
 
   get color(): PlayerColor | null {
     return this.seat?.color ?? null;
+  }
+
+  get role(): AgentRole {
+    return this.seat?.role ?? 'opponent';
   }
 
   get secret(): string | null {
@@ -123,10 +138,27 @@ export class AgentSeat {
   }
 
   /** Reserves `color` for an agent of `inviter` and returns the secret it will use. */
-  reserve(color: PlayerColor, inviter: string, now: number): string {
+  reserve(color: PlayerColor, role: AgentRole, inviter: string, now: number): string {
     const secret = createSecret();
-    this.seat = { color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now, messages: [] };
+    this.seat = {
+      color,
+      role,
+      secret,
+      inviter,
+      name: DEFAULT_AGENT_NAME,
+      joinedAt: null,
+      lastSeenAt: now,
+      messages: [],
+      takeback: null,
+      reviewFrom: null,
+    };
     return secret;
+  }
+
+  setRole(role: AgentRole): void {
+    if (this.seat) {
+      this.seat.role = role;
+    }
   }
 
   matches(secret: string): boolean {
@@ -148,9 +180,10 @@ export class AgentSeat {
   }
 
   /** Keeps what the player wrote until the agent answers. */
-  hear(text: string): void {
+  hear(text: string, now: number): void {
     if (this.seat) {
       this.seat.messages = [...this.seat.messages, { text, shown: false }].slice(-MAX_UNANSWERED_MESSAGES);
+      this.seat.reviewFrom &&= now;
     }
   }
 
@@ -170,6 +203,52 @@ export class AgentSeat {
     if (this.seat) {
       this.seat.messages = this.seat.messages.filter((message) => !message.shown);
     }
+  }
+
+  /** The player took moves back. An agent that has not joined knows of none. */
+  noteTakeback(): void {
+    if (this.seat && this.hasJoined()) {
+      this.seat.takeback = 'new';
+    }
+  }
+
+  /** Whether the agent may still be thinking about a position that is gone. */
+  hasUnseenTakeback(): boolean {
+    return this.seat?.takeback === 'new';
+  }
+
+  /** Whether to tell the agent about a take-back with the answer to a call. */
+  showTakeback(): boolean {
+    if (!this.seat?.takeback) {
+      return false;
+    }
+    this.seat.takeback = 'shown';
+    return true;
+  }
+
+  /** The agent has moved in the position after the take-back. */
+  settleTakeback(): void {
+    if (this.seat) {
+      this.seat.takeback = null;
+    }
+  }
+
+  /** Whether a coach has been told that the game is over. */
+  isReviewing(): boolean {
+    return !!this.seat?.reviewFrom;
+  }
+
+  /** Whether a coach should go on talking about the finished game. Null if there is nothing to go over. */
+  review(isOver: boolean, now: number): 'open' | 'closed' | null {
+    if (!this.seat) {
+      return null;
+    }
+    if (!isOver || this.seat.role !== 'coach') {
+      this.seat.reviewFrom = null;
+      return null;
+    }
+    this.seat.reviewFrom ??= now;
+    return now < this.seat.reviewFrom + REVIEW_IDLE_MS ? 'open' : 'closed';
   }
 
   hasJoined(): boolean {

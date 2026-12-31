@@ -11,12 +11,12 @@ ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:
 
 [[env.dev.ratelimits]]
 name = "CLIENT_ERROR_LIMIT"
-namespace_id = "7301"
+namespace_id = "7321"
 simple = { limit = 20, period = 60 }
 
 [[env.dev.ratelimits]]
 name = "AGENT_CALL_LIMIT"
-namespace_id = "7302"
+namespace_id = "7322"
 simple = { limit = 600, period = 60 }
 
 [env.dev.durable_objects]

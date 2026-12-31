@@ -6,6 +6,7 @@ import type { RoomChatMessage } from '../ChatPanel';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
 import { appendFenHistory } from '../../../utils/fenHistoryReplay';
+import { lastMoveLabel } from '../../../utils/chatExport';
 import { roomStateKeepsPremove } from '../../../utils/premove';
 import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMove';
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
@@ -334,9 +335,10 @@ export function useGameRoomRealtime({
       },
       onChatMessage: (msg) => {
         chatAutoScrollRef.current = isChatNearBottom();
+        // Remember both now: a reconnect gives this client a new id, and the move can be taken back.
+        const message = { ...msg, own: msg.senderId === clientIdRef.current, afterMove: lastMoveLabel(fenHistoryRef.current) };
         setMessages((prev) => {
-          // Remember now: a reconnect gives this client a new id.
-          const next = [...prev, { ...msg, own: msg.senderId === clientIdRef.current }];
+          const next = [...prev, message];
           return next.length > maxChatMessages ? next.slice(-maxChatMessages) : next;
         });
       },
