@@ -6,9 +6,10 @@
  *
  * An opponent is `<Stockfish Elo>:<easy move share>`, or
  * `ts:<ms>:<easy move share>` for the app's own search, as a yardstick that
- * shares no code with Stockfish. With --b-engine <script>, b plays another UCI
- * engine for Node, such as the previous Stockfish. Colors alternate, and each
- * opening is played twice. Prints a's score and the rating difference.
+ * shares no code with Stockfish. With --b-engine <script> and --b-nodes <count>,
+ * b plays another UCI engine for Node, such as the previous Stockfish with the
+ * search it had in the app. Colors alternate, and each opening is played twice.
+ * Prints a's score and the rating difference.
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -46,19 +47,19 @@ const OPENINGS = [
 ];
 const MAX_PLIES = 400;
 
-const createSide = (engine?: string) => {
+const createSide = (engine?: string, nodes?: number) => {
   const ts = new TsEngineAdapter();
   const stockfish = new StockfishWasmAdapter({
     resolveThreads: () => 1,
     resolveHashMb: () => 16,
     initTimeoutMs: 20_000,
-    createEngine: startStockfishProcess(engine),
+    createEngine: startStockfishProcess(engine, nodes),
   });
   return { adapter: (backend: string) => (backend === 'ts' ? ts : stockfish), dispose: () => stockfish.dispose() };
 };
 
 const playShard = async (): Promise<void> => {
-  const sides = { a: createSide(), b: createSide(arg('b-engine', '') || undefined) };
+  const sides = { a: createSide(), b: createSide(arg('b-engine', '') || undefined, Number(arg('b-nodes', '0'))) };
   for (let index = shard; index < games; index += jobs) {
     const aIsWhite = index % 2 === 0;
     const game = new Chess();
