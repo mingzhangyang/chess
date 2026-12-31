@@ -24,11 +24,16 @@ test('buildMoveOptionSquares distinguishes source square and quiet destinations'
   assert.deepEqual(Object.keys(squares.e4), ['backgroundImage']);
 });
 
-test('capture targets use hollow rings, including en passant', () => {
+test('capture targets fill the corners of the square, including en passant', () => {
   const capture = new Chess('4k3/8/8/8/3p4/4P3/8/4K3 w - - 0 1');
   const captureStyles = buildMoveOptionSquares(capture, 'e3');
-  assert.match(String(captureStyles.d4.backgroundImage), /var\(--board-capture-bg\)/);
-  assert.match(String(captureStyles.d4.backgroundImage), /^radial-gradient\(circle.*transparent.*--board-capture-bg.*transparent/);
+  const marker = String(captureStyles.d4.backgroundImage)
+    .match(/^radial-gradient\(circle, transparent ([\d.]+)%, var\(--board-capture-bg\) ([\d.]+)%\)$/);
+  assert.ok(marker, String(captureStyles.d4.backgroundImage));
+  // The gradient ends at a corner, 0.71 squares from the center. A clear circle
+  // wider than the square leaves only the corners, where no piece reaches.
+  const clear = Number(marker[1]) / 100 * Math.SQRT1_2;
+  assert.ok(clear > 0.54 && clear < 0.6, `clear radius ${clear.toFixed(3)}`);
   assert.deepEqual(Object.keys(captureStyles.d4), ['backgroundImage']);
 
   const enPassant = new Chess('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1');
@@ -38,7 +43,7 @@ test('capture targets use hollow rings, including en passant', () => {
   assert.deepEqual(Object.keys(enPassantStyles.d6), ['backgroundImage']);
 });
 
-test('capture rings remain visible over a previous-move highlight', () => {
+test('capture corners remain visible over a previous-move highlight', () => {
   const capture = new Chess('4k3/8/8/8/3p4/4P3/8/4K3 w - - 0 1');
   const styles = buildCurrentSquareStyles({
     optionSquares: buildMoveOptionSquares(capture, 'e3'),

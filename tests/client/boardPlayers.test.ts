@@ -95,6 +95,18 @@ test('the whole row of the side to move stands out, even once the clocks run', (
   assert.doesNotMatch(finished, /data-active|data-waiting/);
 });
 
+test('the turn label is strongest when the move is yours', () => {
+  const label = (html: string) => html.match(/<span class="board-turn"[^>]*>/)?.[0] ?? '';
+  assert.match(label(renderStage({ you: 'w' })), /data-you="true"/);
+  // Waiting for someone else, or watching, is stated quietly.
+  for (const props of [{ you: 'b' as const }, {}, { you: 'w' as const, reviewLabel: 'Reviewing move 1' }]) {
+    assert.match(label(renderStage(props)), /^<span class="board-turn"/);
+    assert.doesNotMatch(label(renderStage(props)), /data-you/);
+  }
+  assert.match(label(renderStage({ you: 'w', inCheck: true })), /data-you="true" data-check="true"/);
+  assert.match(label(renderStage({ you: 'b', inCheck: true })), /"board-turn" data-check="true"/);
+});
+
 test('the board frame lights up on your turn and turns red in check', () => {
   const stage = (html: string) => html.match(/<div class="board-stage[^>]*>/)?.[0] ?? '';
   assert.match(stage(renderStage({ you: 'w' })), /data-turn="you"/);

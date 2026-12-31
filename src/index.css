@@ -24,6 +24,7 @@
   --accent-contrast: #f0fdfa;
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.12);
+  --danger-contrast: #ffffff;
   --ring: rgba(20, 184, 166, 0.45);
   --board-square-light: #f2e6cc;
   --board-square-dark: #8f6a4f;
@@ -54,6 +55,7 @@
   --accent-contrast: #042f2f;
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.18);
+  --danger-contrast: #2b0a0a;
   --ring: rgba(94, 234, 212, 0.5);
   --board-square-light: #cbd5cc;
   --board-square-dark: #5e7770;
@@ -365,6 +367,9 @@ body {
 /* Keep player rows aligned to the measured square even on wide screens. */
 .board-stage {
   --player-height: clamp(2rem, 5.5dvh, 3rem);
+  /* Keeps the rows clear of the frame and of the ring around it. */
+  --player-gap: clamp(4px, 0.8dvh, 7px);
+  --player-row: calc(var(--player-height) - var(--player-gap));
   padding-block: var(--player-height);
   min-width: 0;
 }
@@ -374,7 +379,8 @@ body {
   display: flex;
   align-items: center;
   gap: clamp(0.2rem, 1vw, 0.5rem);
-  height: var(--player-height);
+  height: var(--player-row);
+  margin-block: var(--player-gap);
   overflow: hidden;
 }
 .dark .board-player svg { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 0.6px #fff); }
@@ -388,7 +394,6 @@ body {
     --landscape-info: min(30vw, 13rem);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
-  .portrait-app-content .board-stage { --player-height: 1.75rem; }
   .portrait-app-content .landscape-scroll-board {
     padding: env(safe-area-inset-top) 0.25rem env(safe-area-inset-bottom);
     min-width: 0;

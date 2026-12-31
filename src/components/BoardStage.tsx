@@ -132,12 +132,9 @@ export function BoardStage({
           <span className="sr-only">{t('common.sideToMove', { side })}</span>
         )}
         {markTurn && (
-          <span className={`relative ml-auto inline-flex shrink-0 items-center gap-1 overflow-hidden rounded-full px-2 py-1 text-xs font-semibold ${check
-            ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-            : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+          <span className="board-turn" data-you={yourTurn || undefined} data-check={check || undefined}>
             <span className="sr-only">{t('common.sideToMove', { side })}</span>
-            {check ? t('game.check') : !thinking && t(color === you && !reviewLabel ? 'game.yourTurn' : 'game.toMove')}
+            {check ? t('game.check') : !thinking && t(yourTurn ? 'game.yourTurn' : 'game.toMove')}
             {thinking && <AiThinkingActivity />}
           </span>
         )}

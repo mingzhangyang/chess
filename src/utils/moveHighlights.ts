@@ -23,8 +23,9 @@ const SELECTED_SQUARE_STYLE: React.CSSProperties = {
 const QUIET_MOVE_STYLE: React.CSSProperties = {
   backgroundImage: 'radial-gradient(circle closest-side, var(--board-legal-bg) 27%, rgba(255,255,255,.42) 29% 31%, transparent 33%)',
 };
+// Fill the four corners: a ring would run into the base of the piece.
 const CAPTURE_STYLE: React.CSSProperties = {
-  backgroundImage: 'radial-gradient(circle closest-side, transparent 77%, var(--board-capture-bg) 79% 92%, rgba(255,255,255,.45) 94% 96%, transparent 98%)',
+  backgroundImage: 'radial-gradient(circle, transparent 78%, var(--board-capture-bg) 79.5%)',
 };
 const LAST_MOVE_STYLE: React.CSSProperties = {
   backgroundImage: 'linear-gradient(var(--board-last-move-bg), var(--board-last-move-bg))',
@@ -82,7 +83,7 @@ export function buildCurrentSquareStyles({
   invalidMoveSquare,
 }: BuildCurrentSquareStylesParams): SquareStyles {
   const squareStyles: SquareStyles = {};
-  // Keep previous move cues visible underneath dots, rings and check halos.
+  // Keep previous move cues visible underneath dots, corners and check halos.
   const overlay = (square: string, style: React.CSSProperties) => {
     const underneath = squareStyles[square]?.backgroundImage;
     squareStyles[square] = underneath && style.backgroundImage

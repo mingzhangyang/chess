@@ -38,6 +38,10 @@
   box-shadow: 0 4px 14px rgb(12 22 32 / 12%);
 }
 
+/* A capture marker darkens the corners, where the coordinates are. */
+[data-square]:has(> [style*="--board-capture-bg"]) > span { color: var(--board-coordinate-light) !important; }
+[data-square]:has(> [style*="--board-capture-bg"]) > span > span { z-index: 1; }
+
 .board-appearance button {
   display: flex;
   flex-direction: column;
