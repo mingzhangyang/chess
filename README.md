@@ -14,7 +14,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Medium and Hard use the independent TS search by default. Open `?aiKernel=default` for legacy search or `?aiKernel=independent` to switch back. The browser remembers the choice when storage is available.
 - Fixed Stockfish presets combine skill and per-move search budgets. Expert uses 15/20 and 3.2 s, Grand Master uses 18/20 and 8 s, and WCD uses 20/20 and 15 s. These are engine settings without an Elo calibration.
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
-- Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces of ivory, wood, jade, brass or marble
+- Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces in eight materials, from ivory and wood to crystal and blue and white porcelain
 - Touch controls support tap or drag, off-board cancellation, optional vibration on supported devices, landscape side controls and focus mode.
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)

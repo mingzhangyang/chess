@@ -6,7 +6,7 @@ export const PIECE_SETS = ['classic', 'modern'] as const;
 /** 'tilted' is the 2.5D view: the board seen at an angle, with sculpted pieces. */
 export const VIEWS = ['flat', 'tilted'] as const;
 /** What the sculpted pieces are made of. Their pictures come from scripts/renderPieces.ts. */
-export const MATERIALS = ['ivory', 'wood', 'jade', 'brass', 'marble'] as const;
+export const MATERIALS = ['ivory', 'wood', 'sandalwood', 'jade', 'crystal', 'marble', 'porcelain', 'brass'] as const;
 export type Material = typeof MATERIALS[number];
 interface BoardAppearance {
   palette: typeof PALETTES[number];
