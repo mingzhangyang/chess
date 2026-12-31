@@ -10,10 +10,11 @@ import { readBoardAppearance } from '../../src/hooks/useBoardAppearance';
 
 test('board preferences validate each field independently and tolerate blocked storage', () => {
   const read = (value: string) => readBoardAppearance({ getItem: () => value });
-  assert.deepEqual(read('{"palette":"walnut","pieces":"modern"}'), { palette: 'walnut', pieces: 'modern' });
-  assert.deepEqual(read('{"palette":"slate","pieces":"constructor"}'), { palette: 'slate', pieces: 'classic' });
-  assert.deepEqual(read('{"palette":"old","pieces":"modern"}'), { palette: 'green', pieces: 'modern' });
-  const defaults = { palette: 'green', pieces: 'classic' };
+  // Saved before there was a choice of view.
+  assert.deepEqual(read('{"palette":"walnut","pieces":"modern"}'), { palette: 'walnut', pieces: 'modern', view: 'flat' });
+  assert.deepEqual(read('{"palette":"slate","pieces":"constructor","view":"tilted"}'), { palette: 'slate', pieces: 'classic', view: 'tilted' });
+  assert.deepEqual(read('{"palette":"old","pieces":"modern","view":"3d"}'), { palette: 'green', pieces: 'modern', view: 'flat' });
+  const defaults = { palette: 'green', pieces: 'classic', view: 'flat' };
   assert.deepEqual(read('null'), defaults);
   assert.deepEqual(read('{'), defaults);
   assert.deepEqual(readBoardAppearance({ getItem() { throw new Error('blocked'); } }), defaults);
@@ -26,10 +27,11 @@ test('both sets cover all pieces and the modern pieces have distinct vector artw
   for (const piece of svg) assert.match(piece, /^<svg.*<path/);
 });
 
-test('board and piece options have separate labeled groups with one selection each', () => {
+test('view, board and piece options have separate labeled groups with one selection each', () => {
   const html = renderToStaticMarkup(React.createElement(I18nProvider, { children: React.createElement(BoardAppearanceSettings) }));
+  assert.match(html, /<legend[^>]*>View/);
   assert.match(html, /<legend[^>]*>Board color/);
   assert.match(html, /<legend[^>]*>Pieces/);
-  assert.equal(html.match(/aria-pressed="true"/g)?.length, 2);
-  assert.equal(html.match(/aria-pressed="false"/g)?.length, 3);
+  assert.equal(html.match(/aria-pressed="true"/g)?.length, 3);
+  assert.equal(html.match(/aria-pressed="false"/g)?.length, 4);
 });

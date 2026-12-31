@@ -1,11 +1,12 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { Color } from 'chess.js';
-import { squareAt, toggleMark, type BoardMark } from '../utils/boardMarks';
+import { toggleMark, type BoardMark } from '../utils/boardMarks';
 
-function targetSquare(event: PointerEvent<HTMLDivElement>, bottom: Color) {
-  const rect = event.currentTarget.getBoundingClientRect();
-  return squareAt((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, bottom);
+/** The square under the pointer. The event itself stays with the square where the pointer was captured. */
+function targetSquare({ clientX, clientY, currentTarget }: PointerEvent<HTMLDivElement>) {
+  const square = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-square]');
+  return square && currentTarget.contains(square) ? square.dataset.square! : null;
 }
 
 export function useBoardMarks(bottom: Color, drawing: boolean, position: unknown, cleared: number) {
@@ -44,7 +45,7 @@ export function useBoardMarks(bottom: Color, drawing: boolean, position: unknown
   const handlers = {
     onPointerDownCapture(event: PointerEvent<HTMLDivElement>) {
       if (!event.isPrimary || !(event.button === 2 || drawing && event.button === 0)) return;
-      const from = targetSquare(event, bottom);
+      const from = targetSquare(event);
       if (!from) return;
       event.preventDefault();
       event.stopPropagation();
@@ -55,12 +56,12 @@ export function useBoardMarks(bottom: Color, drawing: boolean, position: unknown
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
       if (pointer.current !== event.pointerId || !preview) return;
-      const to = targetSquare(event, bottom);
+      const to = targetSquare(event);
       if (to && preview.to !== to) setPreview({ from: preview.from, to });
     },
     onPointerUp(event: PointerEvent<HTMLDivElement>) {
       if (pointer.current !== event.pointerId || !preview) return;
-      const to = targetSquare(event, bottom);
+      const to = targetSquare(event);
       if (to) setMarks(current => toggleMark(current, preview.from, to));
       setPreview(null);
       pointer.current = null;

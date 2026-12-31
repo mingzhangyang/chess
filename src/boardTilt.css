@@ -1,0 +1,63 @@
+/* The 2.5D view. src/utils/boardTilt.ts holds the geometry. It tilts the board
+   element itself, since the piece being dragged is positioned beside it. */
+[data-board-view="tilted"] {
+  --board-wood: color-mix(in srgb, var(--board-square-dark) 62%, #17110c);
+}
+
+/* The frame gives way to a rim around the squares and the front of the board
+   below it. Both lie in the tilted plane, and so does the outline that shows
+   whose turn it is or that the board is being drawn on. */
+.board-stage .chess-board-frame:has([data-board-view="tilted"]),
+.chess-board-frame:has([data-board-view="tilted"]) {
+  padding: 0;
+  overflow: visible;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  outline: none;
+}
+.chess-board-frame:has([data-board-view="tilted"]) > div { overflow: visible; }
+[data-board-view="tilted"] [id$="-board"]::before,
+[data-board-view="tilted"] [id$="-board"]::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--rim));
+  z-index: -1;
+}
+[data-board-view="tilted"] [id$="-board"]::before {
+  border-radius: 0.8cqw 0.8cqw 0 0;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--board-wood) 86%, #fff), var(--board-wood) 45%, color-mix(in srgb, var(--board-wood) 90%, #fff));
+  box-shadow: inset 0 0 0 0.35cqw var(--turn-color, rgb(255 255 255 / 14%));
+  transition: box-shadow var(--turn-change);
+}
+.board-stage:is([data-turn="you"], [data-drawing]) [data-board-view="tilted"] { --turn-color: var(--accent); }
+.board-stage[data-turn="you"][data-check] [data-board-view="tilted"] { --turn-color: var(--danger); }
+[data-board-view="tilted"] [id$="-board"]::after {
+  top: calc(100% + var(--rim));
+  bottom: auto;
+  height: var(--front);
+  border-radius: 0 0 0.8cqw 0.8cqw;
+  background: linear-gradient(color-mix(in srgb, var(--board-wood) 78%, #000), color-mix(in srgb, var(--board-wood) 48%, #000));
+  box-shadow: 0 1.2cqw 2.6cqw rgb(12 22 32 / 38%);
+}
+/* The coordinates are on the rim, whatever the color of the square. */
+[data-board-view="tilted"] [data-square] > span { color: var(--board-coordinate-light) !important; }
+
+/* A hit goes to the square under the pointer, not to a taller piece in front of
+   it. The box around the piece stands in for the piece itself. */
+[data-board-view="tilted"] .sculpted-piece { overflow: visible; }
+[data-board-view="tilted"] [data-piece] { pointer-events: none; }
+[data-board-view="tilted"] [data-board-cell] > :has(> [data-piece]) {
+  cursor: grab;
+  touch-action: none;
+}
+[data-board-view="tilted"] [data-board-cell] > [aria-disabled="true"] { cursor: pointer; }
+
+[data-board-view="tilted"] [data-board-cell] .sculpted-piece image {
+  transform-origin: 0.5px 0.5px;
+  transform: scaleY(var(--upright));
+}
+/* react-chessboard measures a square on the screen to know how far a piece has
+   to slide, but moves it within the plane, where all squares are equally wide. */
+[data-board-view="tilted"] [data-board-cell] [data-piece] { scale: calc(1 / var(--box-width)); }
+[data-board-view="tilted"] [data-board-cell] .sculpted-piece { scale: var(--box-width); }

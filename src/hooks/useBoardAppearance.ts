@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from 'react';
+import { TILTED_ASPECT } from '../utils/boardTilt';
 
 export const PALETTES = ['green', 'walnut', 'slate'] as const;
 export const PIECE_SETS = ['classic', 'modern'] as const;
+/** 'tilted' is the 2.5D view: the board seen at an angle, with sculpted pieces. */
+export const VIEWS = ['flat', 'tilted'] as const;
 interface BoardAppearance {
   palette: typeof PALETTES[number];
   pieces: typeof PIECE_SETS[number];
+  view: typeof VIEWS[number];
 }
 
 const STORAGE_KEY = 'chess.boardAppearance';
-const defaults: BoardAppearance = { palette: 'green', pieces: 'classic' };
+const defaults: BoardAppearance = { palette: 'green', pieces: 'classic', view: 'flat' };
 
 export function readBoardAppearance(storage?: Pick<Storage, 'getItem'>): BoardAppearance {
   try {
@@ -16,6 +20,7 @@ export function readBoardAppearance(storage?: Pick<Storage, 'getItem'>): BoardAp
     return {
       palette: PALETTES.includes(saved?.palette) ? saved.palette : defaults.palette,
       pieces: PIECE_SETS.includes(saved?.pieces) ? saved.pieces : defaults.pieces,
+      view: VIEWS.includes(saved?.view) ? saved.view : defaults.view,
     };
   } catch {
     return defaults;
@@ -40,6 +45,9 @@ export function setBoardAppearance(change: Partial<BoardAppearance>) {
   }
   listeners.forEach(listener => listener());
 }
+
+/** Height of the board by its width. */
+export const boardAspect = ({ view }: BoardAppearance) => (view === 'tilted' ? TILTED_ASPECT : 1);
 
 export function useBoardAppearance() {
   return useSyncExternalStore(subscribe, () => current, () => defaults);

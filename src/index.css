@@ -2,6 +2,7 @@
 @import "./boardAppearance.css";
 @import "./boardFocus.css";
 @import "./boardTools.css";
+@import "./boardTilt.css";
 /* In a layer, so that utilities such as md:hidden can still override them. */
 @import "./lobby.css" layer(components);
 @import "./roomSidebar.css" layer(components);

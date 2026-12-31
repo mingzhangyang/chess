@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Color, PieceSymbol } from 'chess.js';
 import { BoardPiece } from './BoardPiece';
 import { useI18n } from '../i18n/I18nContext';
-import { useMaxSquareSize } from '../utils/useMaxSquareSize';
+import { useMaxBoardSize } from '../utils/useMaxBoardSize';
+import { boardAspect, useBoardAppearance } from '../hooks/useBoardAppearance';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
 import { Flag, Handshake, Trophy } from 'lucide-react';
@@ -125,7 +126,7 @@ export function BoardStage({
   }), [bottom, drawing, cleared, reviewLabel, exitReview]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxSquareSize(viewport, expanded ? Infinity : undefined);
+  const size = useMaxBoardSize(viewport, boardAspect(useBoardAppearance()), expanded ? Infinity : undefined);
   const balance = materialBalance(fen);
   const turn = fen.split(' ')[1];
   const shownResult = finished ? result : undefined;
@@ -189,7 +190,7 @@ export function BoardStage({
         </div>
       )}
       <div ref={viewport} className="flex h-full w-full items-center justify-center">
-        <div className="relative" style={{ width: size, height: size }}>
+        <div className="relative" style={size}>
           {player(bottom === 'w' ? 'b' : 'w')}
           <BoardTools stage={stage} flipped={flipped} flip={() => setFlipped(value => !value)}
             drawing={drawing} setDrawing={setDrawing} expanded={expanded} setExpanded={setExpanded}

@@ -10,7 +10,8 @@ import {
   setupToFen, toggleCastling, withTurn, type PieceCode, type PositionSetup,
 } from '../utils/positionSetup';
 import { sharePosition, type ShareResult } from '../utils/sharePosition';
-import { useMaxSquareSize } from '../utils/useMaxSquareSize';
+import { useMaxBoardSize } from '../utils/useMaxBoardSize';
+import { boardAspect, useBoardAppearance } from '../hooks/useBoardAppearance';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { BoardPiece } from './BoardPiece';
 
@@ -54,7 +55,7 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
   }, [fen]);
 
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxSquareSize(viewport);
+  const size = useMaxBoardSize(viewport, boardAspect(useBoardAppearance()));
 
   const boardOptions = useMemo((): ChessboardOptions => ({
     position: fen,
@@ -88,7 +89,7 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-[var(--text-primary)] md:flex-row">
       <div className="enter-fade flex min-h-0 min-w-0 flex-1 p-2 sm:p-6 md:order-last">
         <div ref={viewport} className="flex h-full w-full items-center justify-center">
-          <div className="chess-board-frame overflow-hidden rounded-xl p-[3px]" style={{ width: size, height: size }}>
+          <div className="chess-board-frame overflow-hidden rounded-xl p-[3px]" style={size}>
             <div className="h-full w-full overflow-hidden rounded-lg" data-position-setup={editing ? 'edit' : 'view'}>
               <AccessibleChessboard options={boardOptions} />
             </div>
