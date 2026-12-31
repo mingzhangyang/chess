@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-31T11:12:10.469Z",
+  "opponent": "stockfish",
+  "stockfishElo": 1950,
+  "moveTimeMs": 300,
+  "games": 100,
+  "wins": 79,
+  "draws": 1,
+  "losses": 20,
+  "score": 0.795,
+  "elo": 235,
+  "elo95Wilson": [
+    152,
+    319
+  ],
+  "elo95": [
+    161,
+    336
+  ],
+  "pairs": 50,
+  "eloPentanomial95": [
+    161,
+    335
+  ],
+  "kernelWhite": {
+    "games": 50,
+    "score": 41
+  },
+  "kernelBlack": {
+    "games": 50,
+    "score": 38.5
+  },
+  "reasons": {
+    "checkmate": 99,
+    "fiftyMove": 1
+  },
+  "averagePlies": 105,
+  "kernel": {
+    "averageCompletedDepth": 12.73,
+    "moves": 4887,
+    "averageMsPerMove": 281
+  },
+  "stockfish": {
+    "averageCompletedDepth": null,
+    "moves": 0,
+    "averageMsPerMove": 141
+  }
+}

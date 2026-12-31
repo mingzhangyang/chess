@@ -1,48 +1,50 @@
 {
-  "date": "2026-12-31T10:19:58.246Z",
+  "date": "2026-12-31T11:03:07.956Z",
   "opponent": "stockfish",
   "stockfishElo": 2250,
   "moveTimeMs": 300,
-  "games": 16,
-  "wins": 4,
-  "draws": 1,
-  "losses": 11,
-  "score": 0.2813,
-  "elo": -163,
+  "games": 200,
+  "wins": 52,
+  "draws": 20,
+  "losses": 128,
+  "score": 0.31,
+  "elo": -139,
   "elo95Wilson": [
-    -344,
-    18
+    -191,
+    -87
   ],
   "elo95": [
-    -450,
-    -5
+    -191,
+    -92
   ],
-  "pairs": 8,
+  "pairs": 100,
   "eloPentanomial95": [
-    -531,
-    12
+    -191,
+    -93
   ],
   "kernelWhite": {
-    "games": 8,
-    "score": 2.5
+    "games": 100,
+    "score": 36
   },
   "kernelBlack": {
-    "games": 8,
-    "score": 2
+    "games": 100,
+    "score": 26
   },
   "reasons": {
-    "checkmate": 15,
-    "threefold": 1
+    "checkmate": 180,
+    "fiftyMove": 3,
+    "insufficient": 5,
+    "threefold": 12
   },
-  "averagePlies": 121,
+  "averagePlies": 128,
   "kernel": {
-    "averageCompletedDepth": 9.25,
-    "moves": 892,
-    "averageMsPerMove": 285
+    "averageCompletedDepth": 9.29,
+    "moves": 12166,
+    "averageMsPerMove": 286
   },
   "stockfish": {
     "averageCompletedDepth": null,
     "moves": 0,
-    "averageMsPerMove": 144
+    "averageMsPerMove": 142
   }
 }

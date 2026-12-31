@@ -8,10 +8,12 @@ phase by **+560 =32 −8**, or **+552 Elo [+503, +619]**. All 300 openings were
 played with both colors. The new default completes 13.6 plies on average, the
 old one 9.4.
 
-**Do not read +552 as a gain against other opponents.** Self-play between two
-versions of one engine exaggerates: both share the same evaluation, so the
-deeper search sees everything the other sees, and more. See
-[Against Stockfish](#against-stockfish) for the outside measure.
+**Against Stockfish the gain is about +140 Elo:** +141 [+78, +207] at
+`UCI_Elo` 2250 and +139 [+17, +271] at 1950. This is the figure to expect
+against other opponents. Self-play between two versions of one engine
+exaggerates: both share the same evaluation, so the deeper search sees
+everything the other sees, and more. See
+[Against Stockfish](#against-stockfish).
 
 Medium and Hard use this kernel, so both get stronger. Easy
 (`chessAIEasy.ts`) and the level test, which plays Easy and Stockfish, are
@@ -106,14 +108,36 @@ How to read them:
 ## Against Stockfish
 
 The gain is checked against an engine that shares no code with the kernel,
-because phase 11's self-play gain did not show up there.
+because phase 11's first self-play gain, +132, shrank to +6 there.
 
 **Setup:** Stockfish on one thread at a fixed `UCI_Elo` and 200,000 nodes per
 move, as in the level test. The kernel gets 300 ms per move, always plays its
 best move and uses no opening book. Both kernels play the same openings and
 colors.
 
-This match is still running; the results follow here.
+| Stockfish | Kernel | Games | W / D / L | Score | Elo (paired 95%) | Mean depth |
+| --- | --- | ---: | --- | ---: | --- | ---: |
+| 2250 | **New default** | 200 | 97 / 7 / 96 | 50.3% | +2 [−42, +45] | 13.0 |
+| 2250 | `be26f2c` | 200 | 52 / 20 / 128 | 31.0% | −139 [−191, −93] | 9.3 |
+| 1950 | **New default** | 100 | 79 / 1 / 20 | 79.5% | +235 [+161, +335] | 12.7 |
+| 1950 | `be26f2c` | 100 | 63 / 1 / 36 | 63.5% | +96 [+21, +182] | 8.7 |
+
+| Difference, new − old | Games per kernel | Score difference (95%) | Elo (95%) |
+| --- | ---: | ---: | --- |
+| At 2250 | 200 | +19.3 per 100 [+10.8, +27.8] | **+141 [+78, +207]** |
+| At 1950 | 100 | +16.0 per 100 [+2.0, +30.5] | **+139 [+17, +271]** |
+
+- **The gain is real outside self-play.** Both intervals lie above zero, and
+  the two levels agree.
+- **It is about a quarter of the self-play figure.**
+- **The new default is level with this Stockfish at 2250.** That number is
+  Stockfish's own scale, which was not calibrated at 200,000 nodes per move.
+  It is not a rating against people.
+
+The difference is taken game by game on the same opening and color. Its
+interval resamples whole openings (20,000 bootstrap samples). At each level
+the new kernel's games were played before the old one's, not in turns, but
+both kernels got the same time per move (281 to 286 ms).
 
 **Two setups that did not work:**
 - **The browser match** (`--opponent stockfish --skill`) gives Stockfish up to
@@ -143,4 +167,9 @@ This match is still running; the results follow here.
   longer budgets.
 - **No phone was measured.** Phase 15's limits still apply.
 
-Raw records: `results/kernel-sprt/p16-*`.
+- **The outside check covers the whole phase, not each flag.** The single
+  flags were only compared in self-play.
+
+Raw records: `results/kernel-sprt/p16-*` and
+`results/kernel-vs-stockfish-elo{1950,2250}-300ms-{phase16,phase11}*`
+(`phase11` is `be26f2c`).
