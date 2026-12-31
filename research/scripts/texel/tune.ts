@@ -3,7 +3,7 @@
  *
  *   node --import tsx research/scripts/texel/tune.ts --extract   # games -> positions.jsonl (filtered, deduplicated)
  *   node --import tsx research/scripts/texel/tune.ts --tune      # positions -> tuned-weights.json and tune-summary.json
- *   node --import tsx research/scripts/texel/tune.ts --emit      # tuned-weights.json -> independent/kernelTunedWeights.ts
+ *   node --import tsx research/scripts/texel/tune.ts --emit      # tuned-weights.json (or --out) -> independent/kernelTunedWeights.ts
  *
  * Positions come from research/results/texel/games (selfplay.ts) in game-id
  * order, so the deduplication is deterministic. Games are split into a
@@ -130,10 +130,10 @@ const emit = () => {
     return `  ${name}: ${row(value as number[])},`;
   }).join('\n');
   const source = `/**
- * The kernel's Texel-tuned evaluation weights (phase 11), used with the
- * tunedEvaluation kernel feature. Written by research/scripts/texel/tune.ts
- * --emit from research/results/texel/tuned-weights.json (K = ${k.toFixed(4)});
- * see research/search-position-phase11.md. Do not edit by hand.
+ * The kernel's Texel-tuned evaluation weights, used with the tunedEvaluation
+ * kernel feature. Written by research/scripts/texel/tune.ts --emit --out
+ * ${OUT} (K = ${k.toFixed(4)}); see
+ * research/search-position-phase17.md. Do not edit by hand.
  */
 import type { KernelEvalWeights } from './kernelEvalWeights';
 

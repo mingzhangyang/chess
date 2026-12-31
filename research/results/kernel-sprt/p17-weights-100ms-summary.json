@@ -1,0 +1,98 @@
+{
+  "name": "p17-weights-100ms",
+  "moveTimeMs": 100,
+  "schemaVersion": 1,
+  "source": "prospective completed JSONL records only",
+  "manifest": {
+    "schemaVersion": 1,
+    "candidateSha": "f5c404da3b55038087b0e5dda86dac0c3454a1ec",
+    "baselineSha": "3cdb1d6f51e0ab44e8803220b394a1c3219e4278",
+    "moveTimeMs": 100,
+    "maxPlies": 400,
+    "maxGames": 600,
+    "minGames": 50,
+    "elo0": 0,
+    "elo1": 25,
+    "alpha": 0.05,
+    "beta": 0.05,
+    "shards": 4,
+    "stopAtVerdict": false,
+    "newFeatures": null,
+    "baseFeatures": null,
+    "openingSnapshotSha256": "c279bcec5bb829cde49825f988211fdda4e8d360c82fecd928a0d3afa84efa70",
+    "openingOrder": {
+      "mode": "seeded-shuffle",
+      "seed": 20261231,
+      "openings": 300,
+      "sourceSha256": "1722eb18c59bb8560b90c6a56364b7d4547e6da0aaade95325eed2d8c2358312"
+    }
+  },
+  "games": 600,
+  "totalSlots": 600,
+  "openings": 300,
+  "distinctOpenings": 300,
+  "completeColorPairs": 300,
+  "unpairedSlots": 0,
+  "missingSlotIds": [],
+  "status": "complete",
+  "wins": 330,
+  "draws": 88,
+  "losses": 182,
+  "score": 0.6233,
+  "elo": 88,
+  "sprt": {
+    "llr": 11.462,
+    "lower": -2.944,
+    "upper": 2.944,
+    "minGames": 50,
+    "verdict": "not-applicable (fixed-sample)",
+    "note": "informational LLR only: fixed-sample full-pairs mode deliberately does not stop at a boundary"
+  },
+  "fixedSamplePaired95Elo": [
+    61,
+    115
+  ],
+  "intervalQualification": "nominal 95% fixed-sample CI, clustering the two colors by opening; not an SPRT stopping interval",
+  "firstMoves": {
+    "e2e4": {
+      "slots": 266,
+      "games": 266,
+      "score": 0.6128
+    },
+    "d2d4": {
+      "slots": 284,
+      "games": 284,
+      "score": 0.6391
+    },
+    "c2c4": {
+      "slots": 40,
+      "games": 40,
+      "score": 0.5625
+    },
+    "g1f3": {
+      "slots": 10,
+      "games": 10,
+      "score": 0.7
+    }
+  },
+  "openingDistributionTotalVariation": 0,
+  "search": {
+    "new": {
+      "moves": 41045,
+      "meanCompletedDepth": 11.19,
+      "meanNodesPerMove": 45685,
+      "nodes": 1875155937,
+      "qNodes": 764084231,
+      "measuredElapsedMs": 3554588
+    },
+    "base": {
+      "moves": 40965,
+      "meanCompletedDepth": 11.22,
+      "meanNodesPerMove": 44780,
+      "nodes": 1834408042,
+      "qNodes": 793832329,
+      "measuredElapsedMs": 3538421
+    }
+  },
+  "recordsSha256": "b8cd4d59db9448d730cfe9cb5d8802d2d736a43fd6620fa161323f2baa30bc56"
+}
