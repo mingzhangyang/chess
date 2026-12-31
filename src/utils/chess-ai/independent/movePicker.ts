@@ -17,10 +17,11 @@
  */
 import type { SearchPosition } from '../searchPosition';
 import { isTacticalMoveCode, MAX_MOVES, moveCaptured, movePiece, movePromotion, moveTo } from './moveCode';
+import { HISTORY_LIMIT } from './quietHistory';
 
 /** Piece values by type (index 1..6 = p, n, b, r, q, k), as PIECE_VALUES. */
 export const VALUE = [0, 100, 320, 330, 500, 900, 20000];
-export const MAX_HISTORY_SCORE = 8000;
+export const MAX_HISTORY_SCORE = HISTORY_LIMIT;
 export const KILLER_SCORES = [90, 80] as const;
 export const COUNTERMOVE_BONUS = 75;
 export const TT_MOVE_BONUS = 20000;
@@ -47,16 +48,20 @@ export const captureScore = (position: SearchPosition, move: number): number => 
  * bonus, so they are non-negative; losing ones get their exchange value.
  */
 export const seeCaptureScore = (position: SearchPosition, move: number): number => {
-  const exchange = position.staticExchange(move);
+  const exchange = position.exchangeLoss(move);
   if (exchange < 0) return exchange;
   const captured = moveCaptured(move);
   const promotion = movePromotion(move);
   return (captured ? VALUE[captured] * 10 - Math.min(VALUE[movePiece(move)], 1000) : 0) + (promotion ? 20 + VALUE[promotion] : 0);
 };
 
-/** History bonus of a quiet move: at most 70 either way. */
-export const historyScore = (history: Int32Array, move: number): number => (
-  isTacticalMoveCode(move) ? 0 : (history[move & 0xfff] * 70 / MAX_HISTORY_SCORE) | 0);
+/** Where the picker reads a quiet move's history (quietHistory.ts). */
+export type HistorySource = { score(move: number): number };
+const NO_HISTORY: HistorySource = { score: () => 0 };
+
+/** History bonus of a quiet move, on the scale of the killer scores: at most 70 either way per table. */
+export const historyScore = (history: HistorySource, move: number): number => (
+  isTacticalMoveCode(move) ? 0 : (history.score(move) * 70 / MAX_HISTORY_SCORE) | 0);
 
 /** Stable descending insertion sort of `moves[from..to)` by `scores`. */
 export const sortMoves = (moves: Int32Array, scores: Int32Array, from: number, to: number): void => {
@@ -86,7 +91,7 @@ export class MovePicker {
   private readonly quiets = new Int32Array(MAX_MOVES);
   private readonly quietScores = new Int32Array(MAX_MOVES);
   private position: SearchPosition | null = null;
-  private history = new Int32Array(0);
+  private history: HistorySource = NO_HISTORY;
   private stage = DONE;
   private count = 0;
   private index = 0;
@@ -104,13 +109,15 @@ export class MovePicker {
   private counterYielded = 0;
   /** Classify and order captures by static exchange instead of the geometric defence test. */
   seeOrdering = false;
+  /** Order quiet moves by the exact history score instead of the coarse one of historyScore. */
+  exactHistory = false;
 
   /**
    * Start on the current position. `ttKey` and `counterKey` are moveKey
    * values and the killers 12-bit from/to keys; 0 means none. The history
-   * table (64 * 64, by from/to) is read while picking, not copied.
+   * is read while picking, not copied.
    */
-  reset(position: SearchPosition, history: Int32Array, ttKey: number, killer1: number, killer2: number, counterKey: number): void {
+  reset(position: SearchPosition, history: HistorySource, ttKey: number, killer1: number, killer2: number, counterKey: number): void {
     this.position = position;
     this.history = history;
     this.ttKey = ttKey; this.killer1 = killer1; this.killer2 = killer2; this.counter = counterKey;
@@ -161,6 +168,9 @@ export class MovePicker {
   skipQuiets(): void {
     if (this.stage >= KILLER_1 && this.stage <= QUIETS) this.stage = BAD_CAPTURES;
   }
+
+  /** Whether the move last handed out was a losing capture (stage 5). */
+  get atLosingCapture(): boolean { return this.stage === BAD_CAPTURES; }
 
   /** The next move, or 0 when every legal move has been handed out. */
   next(): number {
@@ -224,7 +234,7 @@ export class MovePicker {
             const move = quiets[i];
             if (this.alreadyYielded(move & 0x7fff)) continue;
             quiets[count] = move;
-            scores[count] = (this.history[move & 0xfff] * 70 / MAX_HISTORY_SCORE) | 0;
+            scores[count] = this.exactHistory ? this.history.score(move) : historyScore(this.history, move);
             count += 1;
           }
           sortMoves(quiets, scores, 0, count);

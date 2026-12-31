@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { KernelTranspositionTable, TT_EXACT, TT_LOWER, TT_UPPER } from '../../src/utils/chess-ai/independent/kernelTranspositionTable';
+import { KernelTranspositionTable, positionKeyHigh, positionKeyLow, TT_EXACT, TT_LOWER, TT_UPPER } from '../../src/utils/chess-ai/independent/kernelTranspositionTable';
 import { MAX_MOVES, moveCodeToUci, moveKey } from '../../src/utils/chess-ai/independent/moveCode';
 import { SearchPosition, squareFromAlgebraic } from '../../src/utils/chess-ai/searchPosition';
 
@@ -134,7 +134,7 @@ test('a search with a reused, cleared table equals a search with a fresh table',
   assert.deepEqual(search(reused), fresh, 'second reuse');
   // The search really used the reused table: the root's children were stored.
   const child = SearchPosition.fromHistory(new Chess().fen(), [...history, 'e1g1'].map(toSearchMove), { historyComplete: true });
-  assert.equal(reused.probe(child, 0), true);
+  assert.equal(reused.probeKey(positionKeyLow(child), positionKeyHigh(child), 0), true);
 });
 
 test('probing and storing with precomputed key words equals using the position', () => {

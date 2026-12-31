@@ -7,11 +7,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
-import { ALL_FEATURES as KERNEL_FEATURES, REFERENCE_FEATURES, MATE_SCORE } from '../../src/utils/chess-ai/independent/kernelSearch';
+import { ALL_FEATURES, REFERENCE_FEATURES, MATE_SCORE, type KernelFeatures } from '../../src/utils/chess-ai/independent/kernelSearch';
 import type { EngineAdapterComputeInput } from '../../src/workers/engineAdapter';
 import { selfPlayHistoryPositions } from './fixtures/selfPlayHistory';
 
 const fenInput = (fen: string): EngineAdapterComputeInput => ({ fen, historyStartFen: fen, history: [], historyTruncated: false, difficulty: 'expert' });
+/** Every feature of phases 10 and 11; the later ones have their own tests (kernelSearchUpgrades.test.ts). */
+const KERNEL_FEATURES: Readonly<KernelFeatures> = { ...REFERENCE_FEATURES, symmetricPruning: true, persistentTable: true, seeQuiescence: true,
+  seeOrdering: true, checkExtension: true, allPlyKillers: true, iir: true, aspirationWidening: true, tunedEvaluation: true };
 const MATE_THRESHOLD = MATE_SCORE - 1000;
 
 test("symmetric null-move pruning also prunes the opponent's nodes", () => {
@@ -56,6 +59,21 @@ test('the kernel with its features finds every mate the reference finds at the s
   assert.ok(mates >= 12, `${mates} mates found by the reference`);
 });
 
+test('with every feature on, those mates are found at most two plies later', () => {
+  // Reductions and pruning may put off a quiet mating move, but must not lose it.
+  let mates = 0;
+  for (const fen of MATES) for (const depth of [3, 5]) {
+    const input = fenInput(fen);
+    const reference = searchForComparison({ backend: 'independent', input, maxDepth: depth, timeLimitMs: 60_000, kernelFeatures: REFERENCE_FEATURES });
+    if (reference.score === null || Math.abs(reference.score) < MATE_THRESHOLD) continue;
+    const kernel = searchForComparison({ backend: 'independent', input, maxDepth: depth + 2, timeLimitMs: 60_000, kernelFeatures: ALL_FEATURES });
+    mates += 1;
+    assert.ok(kernel.score !== null && Math.sign(kernel.score) === Math.sign(reference.score) && Math.abs(kernel.score) >= MATE_THRESHOLD,
+      `${fen} depth ${depth}: reference ${reference.score} ${reference.move}, kernel ${kernel.score} ${kernel.move}`);
+  }
+  assert.ok(mates >= 12, `${mates} mates found by the reference`);
+});
+
 test('static-exchange pruning shrinks the quiescence search', () => {
   const history = selfPlayHistoryPositions([40, 80]);
   for (const input of [history.get(40)!, history.get(80)!, fenInput('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1')]) {
@@ -85,7 +103,7 @@ test('with static-exchange ordering, captures before the quiet moves never lose 
       const count = position.generateMoveCodes(all);
       if (!count) break;
       if (!position.isInCheck()) {
-        picker.reset(position, history, 0, 0, 0, 0);
+        picker.reset(position, { score: (code: number) => history[code & 0xfff] }, 0, 0, 0, 0);
         const sequence: number[] = [];
         for (let move = picker.next(); move !== 0; move = picker.next()) sequence.push(move);
         assert.deepEqual([...sequence].sort((a, b) => a - b), Array.from(all.subarray(0, count)).sort((a, b) => a - b));

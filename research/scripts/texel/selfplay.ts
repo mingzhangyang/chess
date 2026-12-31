@@ -4,7 +4,7 @@
  *   node --import tsx research/scripts/texel/selfplay.ts --shard 0/3 --games 4000   # one process per shard
  *   node --import tsx research/scripts/texel/selfplay.ts --report
  *
- * - Engine: runKernelSearch with the phase 10 KERNEL_FEATURES (untuned evaluation) and default
+ * - Engine: runKernelSearch with the phase 10 default features (untuned evaluation) and default
  *   tuning, as the worker's kernel stage does at expert: the best score after
  *   the backtrack penalty, no book. Each side keeps its own persistent table.
  * - Time: the same fixed time per move for both sides (--move-time, 50 ms).
@@ -25,7 +25,7 @@ import { Chess } from 'chess.js';
 import { COMMITTED_LINES_BLACK, COMMITTED_LINES_WHITE, HARD_OPENING_BOOK } from '../../../src/utils/chess-ai/chessAIOpenings';
 import { resetSearchCounters, searchState } from '../../../src/utils/chess-ai/chessAISearchDiagnostics';
 import { setSearchDeadline } from '../../../src/utils/chess-ai/chessAISearchTiming';
-import { backtrackPenalty, KERNEL_FEATURES, runKernelSearch, type PreviousOwnMove } from '../../../src/utils/chess-ai/independent/kernelSearch';
+import { backtrackPenalty, PHASE_11_FEATURES, runKernelSearch, type PreviousOwnMove } from '../../../src/utils/chess-ai/independent/kernelSearch';
 import { KernelTranspositionTable } from '../../../src/utils/chess-ai/independent/kernelTranspositionTable';
 import { MAX_MOVES, moveCodeToUci } from '../../../src/utils/chess-ai/independent/moveCode';
 import { searchForComparison } from '../../../src/utils/chess-ai/independentSearch';
@@ -46,7 +46,7 @@ const OPENINGS_FILE = `${ROOT}/openings.json`;
 const SPRT_OPENINGS_FILE = 'research/results/kernel-sprt/openings.json';
 const TUNING = resolveAiTuning({ openingBookEnabled: false });
 /** The kernel the games were played with: the phase 10 default, before the tuned weights. */
-const SELFPLAY_FEATURES = Object.freeze({ ...KERNEL_FEATURES, tunedEvaluation: false });
+const SELFPLAY_FEATURES = Object.freeze({ ...PHASE_11_FEATURES, tunedEvaluation: false });
 
 const play = (game: Chess, uci: string) => game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 

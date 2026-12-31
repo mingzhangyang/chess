@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { selfPlayHistoryPositions } from './fixtures/selfPlayHistory';
 
-test('default kernel preserves the Phase 13.1 deep search trees', () => {
+test('default kernel keeps its deep search trees (phase 16)', () => {
   const inputs = selfPlayHistoryPositions([40, 80]);
   for (const [ply, maxDepth, move, score, nodes, qNodes] of [
-    [40, 7, 'd1c1', -121, 58475, 55335],
-    [80, 11, 'b4b5', 999992, 138072, 59089],
+    [40, 7, 'g1g5', -120, 10880, 7994],
+    [80, 16, 'b4b5', 999992, 133175, 28876],
   ] as const) {
     const result = searchForComparison({
       backend: 'independent', input: inputs.get(ply)!, maxDepth, timeLimitMs: 60_000, random: () => 0,

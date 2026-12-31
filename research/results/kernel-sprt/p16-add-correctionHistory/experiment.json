@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "candidateSha": "7e49b4bccbabe63a852b0dbcd45f6358526c8546",
+  "baselineSha": "7e49b4bccbabe63a852b0dbcd45f6358526c8546",
+  "moveTimeMs": 100,
+  "maxPlies": 400,
+  "maxGames": 1000,
+  "minGames": 100,
+  "elo0": 0,
+  "elo1": 20,
+  "alpha": 0.05,
+  "beta": 0.05,
+  "shards": 4,
+  "stopAtVerdict": true,
+  "newFeatures": {
+    "positionKey": true,
+    "quiescenceTable": true,
+    "seePruning": true,
+    "latePruning": true,
+    "reverseFutility": true,
+    "adaptiveNullMove": true,
+    "symmetricPruning": true,
+    "gravityHistory": true,
+    "colorHistory": true,
+    "continuationHistory": true,
+    "widerLmr": true,
+    "correctionHistory": true
+  },
+  "baseFeatures": {
+    "positionKey": true,
+    "quiescenceTable": true,
+    "seePruning": true,
+    "latePruning": true,
+    "reverseFutility": true,
+    "adaptiveNullMove": true,
+    "symmetricPruning": true,
+    "gravityHistory": true,
+    "colorHistory": true,
+    "continuationHistory": true,
+    "widerLmr": true
+  },
+  "openingSnapshotSha256": "c3f13763a1c6cd259767894bcab828ce683f643e73dd38cc55bb93f43d49bc88",
+  "openingOrder": {
+    "mode": "seeded-shuffle",
+    "seed": 99537187,
+    "openings": 4000,
+    "sourceSha256": "7ae0ad3ba4fe37cd2ffad8c5f25e07dfdef3d741578fff1ccc3eaa1d449da163"
+  }
+}

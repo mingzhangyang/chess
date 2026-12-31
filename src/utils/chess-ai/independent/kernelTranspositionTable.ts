@@ -7,6 +7,21 @@ export const TT_EXACT = 1;
 export const TT_LOWER = 2;
 export const TT_UPPER = 3;
 
+/** From this many plies without progress on, the position key also separates the clock, two plies at a time. */
+const CLOCK_KEY_FROM = 70;
+
+/**
+ * The key words of the board alone (feature positionKey): move orders that
+ * reach the same position share one entry, and positions below a null move
+ * have one too. Unlike the history-aware key it ignores how often earlier
+ * positions occurred, so the search must not take a score for a position
+ * that already repeats, and a stored score can miss a repetition further on.
+ */
+export const positionKeyLow = (position: SearchPosition): number => position.positionHashLow;
+export const positionKeyHigh = (position: SearchPosition): number => (position.halfmoveClock < CLOCK_KEY_FROM
+  ? position.positionHashHigh
+  : (position.positionHashHigh ^ Math.imul(position.halfmoveClock >> 1, 0x9e3779b1)) >>> 0);
+
 /**
  * Transposition table of the independent kernel, private to one search (one
  * perspective and tuning). Same semantics as IndependentTranspositionTable:
@@ -34,6 +49,9 @@ export class KernelTranspositionTable {
   move = 0;
   score = 0;
   flag = 0;
+  /** Depth and bound of that entry even when it is too shallow; `score` is set then too. */
+  entryDepth = 0;
+  entryFlag = 0;
 
   constructor(sizeBits = KERNEL_TT_DEFAULT_BITS) {
     if (!Number.isInteger(sizeBits) || sizeBits < 0 || sizeBits > 24) throw new Error('invalid table size');
@@ -74,9 +92,10 @@ export class KernelTranspositionTable {
     const meta = slots[base + 3];
     if (((meta >>> 24) & 3) === 0 || slots[base] !== (low | 0) || slots[base + 1] !== (high | 0)) return false;
     this.move = meta & 0xffff;
-    if (((meta >>> 16) & 0xff) < depth) { this.flag = 0; return true; }
-    this.flag = (meta >>> 24) & 3;
+    this.entryDepth = (meta >>> 16) & 0xff;
+    this.entryFlag = (meta >>> 24) & 3;
     this.score = slots[base + 2];
+    this.flag = this.entryDepth < depth ? 0 : this.entryFlag;
     return true;
   }
 

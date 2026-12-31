@@ -12,6 +12,16 @@
  *   node --import tsx research/scripts/kernel-match.ts --opponent stockfish --skill 20 --move-time 300 --games 100
  *   node --import tsx research/scripts/kernel-match.ts --opponent stockfish --skill 20 --move-time 300 --report
  *
+ * With --stockfish-elo, Stockfish runs in Node instead, on one thread at
+ * UCI_Elo and the app's fixed node count (as in the level test), so it does
+ * not compete with the kernel for cores and shards can run in parallel.
+ * Its results are in kernel-vs-stockfish19-elo<N>-*; those without the version
+ * are from stockfish.wasm 0.10.0 at 200,000 nodes (search-position-phase16.md).
+ * --kernel-root plays the kernel of another worktree:
+ *
+ *   node --import tsx research/scripts/kernel-match.ts --opponent stockfish --stockfish-elo 2250 --shard 0/4
+ *   ... --kernel-root .sprt-base --tag old --shard 0/4
+ *
  * Openings: 100 distinct positions from the app's own opening book (book
  * lines of 3 or more plies, deduplicated by position, longest first). Each is
  * played twice with colors swapped: 200 games. Both engines get `expert`
@@ -28,21 +38,28 @@
  * the games already there. A game cut off midway is replayed from its start.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Chess } from 'chess.js';
 import { HARD_OPENING_BOOK, COMMITTED_LINES_BLACK, COMMITTED_LINES_WHITE } from '../../src/utils/chess-ai/chessAIOpenings';
 import { clearCountermoves, clearHistory, clearTranspositionTable, getLastSearchDiagnostics, resetOpeningState } from '../../src/utils/chessAI';
 import { describeGameResult } from '../../src/utils/gameResult';
+import { StockfishWasmAdapter } from '../../src/workers/stockfishWasmAdapter';
 import { TsEngineAdapter } from '../../src/workers/tsEngineAdapter';
+import { startStockfishProcess } from './stockfish-node';
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string): string => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const OPPONENT = option('--opponent', 'ts') as 'ts' | 'stockfish';
 const SKILL = Number(option('--skill', '20'));
 const MOVE_TIME_MS = Number(option('--move-time', '300'));
+/** Play Stockfish at this UCI_Elo in Node, on one thread. */
+const STOCKFISH_ELO = args.includes('--stockfish-elo') ? Number(option('--stockfish-elo', '')) : undefined;
+const KERNEL_ROOT = option('--kernel-root', '.');
 const GAMES = Number(option('--games', '200'));
 /** Suffix for a rerun with another kernel version, e.g. --tag phase10 (keeps earlier results apart). */
 const TAG = args.includes('--tag') ? `-${option('--tag', '')}` : '';
-const DIR = OPPONENT === 'ts' ? `research/results/kernel-match${TAG}` : `research/results/kernel-vs-stockfish-skill${SKILL}-${MOVE_TIME_MS}ms${TAG}`;
+const DIR = OPPONENT === 'ts' ? `research/results/kernel-match${TAG}` : `research/results/kernel-vs-${STOCKFISH_ELO === undefined ? `stockfish-skill${SKILL}` : `stockfish19-elo${STOCKFISH_ELO}`}-${MOVE_TIME_MS}ms${TAG}`;
 const SUMMARY = OPPONENT === 'ts' ? 'research/results/kernel-match-summary.json' : `${DIR}-summary.json`;
 const OPENING_COUNT = 100;
 const MAX_PLIES = 400;
@@ -80,6 +97,8 @@ export const matchOpenings = (): string[][] => {
 /** One move: SAN plus the search's completed depth (null when the engine does not report it). */
 type Mover = (engine: Engine, fen: string, history: string[]) => Promise<{ san: string | null; depth: number | null; partial: boolean }>;
 
+type MatchEngines = { mover: Mover; newGame?: () => void; close: () => Promise<void> };
+
 const nodeMover = (): Mover => {
   const adapter = new TsEngineAdapter();
   return async (engine, fen, history) => {
@@ -90,8 +109,29 @@ const nodeMover = (): Mover => {
   };
 };
 
+/** The kernel of KERNEL_ROOT against single-threaded Stockfish, both in Node. */
+const limitedStockfishMover = async (stockfishElo: number): Promise<MatchEngines> => {
+  const load = (path: string) => import(pathToFileURL(join(resolve(KERNEL_ROOT), path)).href);
+  const kernelAdapter = await load('src/workers/tsEngineAdapter.ts') as typeof import('../../src/workers/tsEngineAdapter');
+  const { getLastSearchDiagnostics: getKernelDiagnostics } =
+    await load('src/utils/chess-ai/chessAISearchDiagnostics.ts') as typeof import('../../src/utils/chess-ai/chessAISearchDiagnostics');
+  const kernel = new kernelAdapter.TsEngineAdapter();
+  const stockfish = new StockfishWasmAdapter({ resolveThreads: () => 1, resolveHashMb: () => 16, initTimeoutMs: 20_000,
+    createEngine: startStockfishProcess() });
+  const mover: Mover = async (engine, fen, history) => {
+    if (engine === 'ts') {
+      return { san: await stockfish.computeBestMove({ fen, history, difficulty: 'rated', stockfishElo }), depth: null, partial: false };
+    }
+    const san = await kernel.computeBestMove({ fen, history, difficulty: 'expert', tuning: { openingBookEnabled: false },
+      timeLimitMs: MOVE_TIME_MS, tsSearchKernel: 'independent' });
+    const diagnostics = getKernelDiagnostics();
+    return { san, depth: diagnostics.completedDepth, partial: diagnostics.partialDepth > diagnostics.completedDepth };
+  };
+  return { mover, newGame: kernelAdapter.clearLoadedKernelSearchTable, close: async () => stockfish.dispose() };
+};
+
 /** Both engines through the production runtime in a Chromium worker (research/browser). */
-const browserMover = async (): Promise<{ mover: Mover; close: () => Promise<void> }> => {
+const browserMover = async (): Promise<MatchEngines> => {
   const { createRequire } = await import('node:module');
   const { build, preview } = await import('vite');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -120,11 +160,11 @@ const browserMover = async (): Promise<{ mover: Mover; close: () => Promise<void
   return { mover, close: async () => { await browser.close(); await new Promise<void>((resolve) => server.httpServer.close(() => resolve())); } };
 };
 
-const playGame = async (id: number, opening: string[], kernelColor: 'w' | 'b', mover: Mover): Promise<GameRecord> => {
+const playGame = async (id: number, opening: string[], kernelColor: 'w' | 'b', mover: Mover, newGame?: () => void): Promise<GameRecord> => {
   const game = new Chess();
   const history: string[] = [];
   for (const uci of opening) { game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); history.push(uci); }
-  clearTranspositionTable(); clearHistory(); clearCountermoves(); resetOpeningState();
+  clearTranspositionTable(); clearHistory(); clearCountermoves(); resetOpeningState(); newGame?.();
   const depth = { kernel: { sum: 0, moves: 0, partial: 0 }, ts: { sum: 0, moves: 0, partial: 0 } };
   const ms = { kernel: 0, ts: 0 };
   let result = describeGameResult(game, null);
@@ -159,18 +199,19 @@ const play = async (shard: number, shards: number) => {
   writeFileSync(`${DIR}/openings.json`, `${JSON.stringify(openings)}\n`);
   const file = `${DIR}/shard-${shard}.jsonl`;
   const done = new Set(readRecords().map((r) => r.id));
-  const browser = OPPONENT === 'stockfish' ? await browserMover() : undefined;
-  const mover = browser?.mover ?? nodeMover();
+  const engines = OPPONENT !== 'stockfish' ? undefined
+    : STOCKFISH_ELO === undefined ? await browserMover() : await limitedStockfishMover(STOCKFISH_ELO);
+  const mover = engines?.mover ?? nodeMover();
   try {
     for (let id = 0; id < Math.min(GAMES, openings.length * 2); id += 1) {
       if (id % shards !== shard || done.has(id)) continue;
-      const record = await playGame(id, openings[id >> 1], id % 2 === 0 ? 'w' : 'b', mover);
+      const record = await playGame(id, openings[id >> 1], id % 2 === 0 ? 'w' : 'b', mover, engines?.newGame);
       appendFileSync(file, `${JSON.stringify(record)}\n`);
       const average = (engine: Engine) => (record.depth[engine].moves ? (record.depth[engine].sum / record.depth[engine].moves).toFixed(1) : '-');
       console.log(`game ${id}: kernel ${record.kernelColor} ${record.result} (${record.reason}, ${record.plies} plies), kernel depth ${average('kernel')}, ${OPPONENT} depth ${average('ts')}`);
     }
   } finally {
-    await browser?.close();
+    await engines?.close();
   }
 };
 
@@ -226,7 +267,7 @@ export const summarize = (records: GameRecord[]) => {
 if (args.includes('--report')) {
   const summary = summarize(readRecords());
   writeFileSync(SUMMARY, `${JSON.stringify({ date: new Date().toISOString(), opponent: OPPONENT,
-    ...(OPPONENT === 'stockfish' ? { stockfishSkillLevel: SKILL } : {}), moveTimeMs: MOVE_TIME_MS, ...summary }, null, 2)}\n`);
+    ...(OPPONENT !== 'stockfish' ? {} : STOCKFISH_ELO === undefined ? { stockfishSkillLevel: SKILL } : { stockfishElo: STOCKFISH_ELO }), moveTimeMs: MOVE_TIME_MS, ...summary }, null, 2)}\n`);
   console.log(JSON.stringify(summary, null, 2));
 } else {
   const [shard, shards] = option('--shard', '0/1').split('/').map(Number);

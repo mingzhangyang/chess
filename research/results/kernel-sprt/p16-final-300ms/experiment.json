@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "candidateSha": "647f2a8b0eaf0be03a9010fa7cf47b366b83dfb4",
+  "baselineSha": "be26f2cb8b1cc27b308bed42da992086e5f5c7bd",
+  "moveTimeMs": 300,
+  "maxPlies": 400,
+  "maxGames": 600,
+  "minGames": 50,
+  "elo0": 0,
+  "elo1": 25,
+  "alpha": 0.05,
+  "beta": 0.05,
+  "shards": 4,
+  "stopAtVerdict": false,
+  "newFeatures": null,
+  "baseFeatures": null,
+  "openingSnapshotSha256": "364814b133c2983266a03947ba1312b8ccff7db7b80db3e689a7d9e54793d82c",
+  "openingOrder": {
+    "mode": "seeded-shuffle",
+    "seed": 99537187,
+    "openings": 300,
+    "sourceSha256": "1722eb18c59bb8560b90c6a56364b7d4547e6da0aaade95325eed2d8c2358312"
+  }
+}
