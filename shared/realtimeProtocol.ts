@@ -10,6 +10,16 @@ export interface RoomUser {
   agent?: boolean;
   /** An agent that has not called for a while and may have stopped. */
   quiet?: boolean;
+  /** An agent that was invited as a coach. */
+  coach?: boolean;
+}
+
+/** What a player wants of their agent. A coach plays as well, but teaches along the way and goes over the game afterwards. */
+export const AGENT_ROLES = ['opponent', 'coach'] as const;
+export type AgentRole = (typeof AGENT_ROLES)[number];
+
+export function isAgentRole(value: unknown): value is AgentRole {
+  return (AGENT_ROLES as readonly unknown[]).includes(value);
 }
 
 export interface ChatMessage {
@@ -186,6 +196,12 @@ export interface RoomStatePayload {
 export interface AgentInvitePayload {
   secret: string;
   color: PlayerColor;
+  role: AgentRole;
+}
+
+/** Without a role the agent keeps the one it has. A new one is an opponent. */
+export interface AgentInviteRequest {
+  role?: AgentRole;
 }
 
 export interface ConnectedPayload {
@@ -277,8 +293,8 @@ export interface ClientEventMap {
   'request-ice-servers': undefined;
   resign: undefined;
   'claim-win': undefined;
-  /** Reserve the other seat for the sender's AI agent, or get the code again. */
-  'create-agent-invite': undefined;
+  /** Reserve the other seat for the sender's AI agent, get the code again, or give the agent another role. */
+  'create-agent-invite': AgentInviteRequest;
   /** Give up the seat reserved for an agent that is not there. */
   'cancel-agent-invite': undefined;
   'action-response': ActionResponsePayload;

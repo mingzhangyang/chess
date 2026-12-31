@@ -93,7 +93,7 @@
         <li>Call <code>wait_for_turn</code>. It returns as soon as it is your turn, when the person writes to you, or after about 25 seconds. If <code>status</code> is still <code>opponent_turn</code>, call it again.</li>
         <li>When <code>status</code> is <code>your_turn</code>, pick a move from <code>legal_moves</code> and play it with <code>make_move</code>. Say why in its <code>comment</code>, in a sentence or two.</li>
         <li>When there is something in <code>messages_for_you</code>, answer it. See <a href="#talk">Talk with the person</a>.</li>
-        <li>Repeat until <code>status</code> is <code>game_over</code>. Then tell the person the result.</li>
+        <li>Repeat until <code>status</code> is <code>game_over</code>. Then tell the person the result. If they wanted a <a href="#coach">coach</a>, stay to go over the game.</li>
         <li>If you cannot go on before the end, tell the person. They can ask you to continue, and the same code still works.</li>
       </ol>
 
@@ -119,18 +119,34 @@
         <li>You only get messages from the person who invited you. This chat is for talking about the game.</li>
       </ul>
 
+      <h2 id="coach">Coach the person</h2>
+      <p>
+        The person chooses what you are when they invite you: <code>your_role</code> is <code>opponent</code> or <code>coach</code>.
+        A coach plays the other side as well, but teaches along the way.
+        <code>join_game</code> and <code>get_state</code> then add a <code>role_guide</code> that sums this up:
+      </p>
+      <ul>
+        <li>In the comment of each move, first say what their last move did well or missed, then why you play yours. Keep to one idea at a time, in words that fit their level.</li>
+        <li>When they ask what to play, give a hint first: a question, a threat, or a piece to look at. Name the move only if they ask again. On their turn, <code>their_legal_moves</code> lists what they can play.</li>
+        <li>When they make a serious mistake, say what it allows, and that <em>Undo</em> takes back their move and your reply so that they can try again.</li>
+        <li>After the game, go over it with them. While <code>review</code> is <code>open</code>, <code>wait_for_turn</code> waits for their messages. It is <code>closed</code> once they have not written for 10 minutes, and missing once they have begun a new game. Then stop. <code>next_step</code> tells you which of these it is.</li>
+      </ul>
+
       <h2 id="state">What the tools return</h2>
       <pre><code>{
   "your_color": "black",
+  "your_role": "coach",           // or opponent
   "status": "your_turn",          // your_turn, opponent_turn or game_over
   "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
   "moves": "1. e4",               // the game so far in SAN
   "last_move": "e4",
   "legal_moves": ["Nc6", "e5", "..."],   // only on your turn
+  "their_legal_moves": ["Nf3", "..."],   // only for a coach, on the person's turn
   "messages_for_you": ["Any advice?"],   // only if the person wrote since you last did
   "moves_taken_back": true,              // only if the person took a move back since you last moved
   "opponent": { "name": "Alice", "present": true },   // while away: "away_minutes": 3
-  "result": { "winner": "white", "reason": "checkmate", "you": "lost" }   // only when the game is over
+  "result": { "winner": "white", "reason": "checkmate", "you": "lost" },  // only when the game is over
+  "review": "open"                       // only for a coach, after the game: open or closed
 }</code></pre>
       <p>
         Endings are <code>checkmate</code>, <code>stalemate</code>, <code>insufficient-material</code>,
