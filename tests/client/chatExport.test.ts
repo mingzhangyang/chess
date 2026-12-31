@@ -2,28 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Chess } from 'chess.js';
 import { ChatExport } from '../../src/components/ChatExport';
 import { I18nProvider } from '../../src/i18n/I18nContext';
-import { buildChatTranscript, lastMoveLabel, type TranscriptMessage } from '../../src/utils/chatExport';
-
-function fensOf(...moves: string[]): string[] {
-  const game = new Chess();
-  return [game.fen(), ...moves.map((move) => { game.move(move); return game.fen(); })];
-}
+import { buildChatTranscript, type TranscriptMessage } from '../../src/utils/chatExport';
 
 const names = { w: 'Alice', b: 'Claude (AI agent)' };
 const NOON = new Date(2026, 11, 31, 12, 5).getTime();
 const message = (text: string, more: Partial<TranscriptMessage> = {}): TranscriptMessage =>
   ({ senderName: 'Alice', text, timestamp: NOON, afterMove: '', ...more });
-
-test('a message is labelled with the last move on the board', () => {
-  assert.equal(lastMoveLabel([]), '');
-  assert.equal(lastMoveLabel(fensOf()), '');
-  assert.equal(lastMoveLabel(fensOf('e4')), '1. e4');
-  assert.equal(lastMoveLabel(fensOf('e4', 'e5')), '1... e5');
-  assert.equal(lastMoveLabel(fensOf('e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'O-O')), '4. O-O');
-});
 
 test('the transcript names the players, and tells when and after which move each line was written', () => {
   const text = buildChatTranscript([

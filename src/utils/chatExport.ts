@@ -1,19 +1,6 @@
-import type { PlayerColor } from '../../shared/realtimeProtocol';
-import { replayFenHistory } from './fenHistoryReplay';
+import type { ChatMessage, PlayerColor } from '../../shared/realtimeProtocol';
 
-export interface TranscriptMessage {
-  senderName: string;
-  text: string;
-  timestamp: number;
-  /** The last move on the board when the message arrived, see `lastMoveLabel`. */
-  afterMove: string;
-}
-
-/** The last move of a game with its number, such as "12... Nf6". Empty before the first one. */
-export function lastMoveLabel(fenHistory: readonly string[]): string {
-  const { moves: [san], firstMoveNumber, startsWithBlack } = replayFenHistory(fenHistory.slice(-2));
-  return san ? `${firstMoveNumber}${startsWithBlack ? '...' : '.'} ${san}` : '';
-}
+export type TranscriptMessage = Pick<ChatMessage, 'senderName' | 'text' | 'timestamp' | 'afterMove'>;
 
 /** The chat as plain text. Moves are noted along with it, because most of it is about them. */
 export function buildChatTranscript(

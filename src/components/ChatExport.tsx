@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { PlayerColor } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
 import { buildChatTranscript } from '../utils/chatExport';
-import type { RoomChatMessage } from './game-room/ChatPanel';
+import type { RoomChatMessage } from '../../shared/realtimeProtocol';
 import { TextExport } from './TextExport';
 
 const labels = {

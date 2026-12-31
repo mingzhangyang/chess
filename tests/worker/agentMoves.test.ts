@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { describeEnding, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from '../../worker/src/agentMoves';
+import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from '../../worker/src/agentMoves';
 
 const START = new Chess().fen();
 
@@ -51,6 +51,13 @@ test('the game reads back in SAN with move numbers', () => {
   assert.equal(lastMoveSan(history), 'Nf3');
   assert.equal(lastMoveSan([START]), null);
   assert.equal(movesText([START]), '');
+});
+
+test('a chat message is labelled with the last move on the board', () => {
+  assert.equal(lastMoveLabel(historyOf()), '');
+  assert.equal(lastMoveLabel(historyOf('e4')), '1. e4');
+  assert.equal(lastMoveLabel(historyOf('e4', 'e5')), '1... e5');
+  assert.equal(lastMoveLabel(historyOf('e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'O-O')), '4. O-O');
 });
 
 test('legal moves are listed in SAN', () => {

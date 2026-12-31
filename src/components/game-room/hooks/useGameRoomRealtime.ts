@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type React from 'react';
-import type { AgentInvitePayload, GameEnd, PlayerColor, RoomActionType, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
-import type { RoomChatMessage } from '../ChatPanel';
+import type { AgentInvitePayload, GameEnd, PlayerColor, RoomActionType, RoomChatMessage, RoomUser, TimeControl } from '../../../../shared/realtimeProtocol';
 import { useRoomConnection } from '../../../hooks/useRoomConnection';
 import { useRtcSession } from '../../../hooks/useRtcSession';
 import { appendFenHistory } from '../../../utils/fenHistoryReplay';
-import { lastMoveLabel } from '../../../utils/chatExport';
+import { mergeChatHistory } from '../../../utils/chatHistory';
 import { roomStateKeepsPremove } from '../../../utils/premove';
 import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMove';
 import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
@@ -335,12 +334,13 @@ export function useGameRoomRealtime({
       },
       onChatMessage: (msg) => {
         chatAutoScrollRef.current = isChatNearBottom();
-        // Remember both now: a reconnect gives this client a new id, and the move can be taken back.
-        const message = { ...msg, own: msg.senderId === clientIdRef.current, afterMove: lastMoveLabel(fenHistoryRef.current) };
-        setMessages((prev) => {
-          const next = [...prev, message];
-          return next.length > maxChatMessages ? next.slice(-maxChatMessages) : next;
-        });
+        // Remember this now: a reconnect gives this client a new id.
+        const message = { ...msg, own: msg.senderId === clientIdRef.current };
+        setMessages((prev) => [...prev, message].slice(-maxChatMessages));
+      },
+      onChatHistory: ({ messages: history }) => {
+        chatAutoScrollRef.current = isChatNearBottom();
+        setMessages((prev) => mergeChatHistory(prev, history).slice(-maxChatMessages));
       },
       onMoveAccepted: ({ requestId, fen }) => {
         const pendingMove = pendingMoveRef.current;

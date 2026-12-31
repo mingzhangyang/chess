@@ -31,7 +31,8 @@ import { SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
 import { AGENT_USER_ID, AgentSeat, normalizeAgentMessage, sameSecret, type AgentStatus } from './AgentSeat';
-import { describeEnding, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
+import { ChatLog } from './ChatLog';
+import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
 import type { PlayerColor, RoomUser } from './types';
@@ -59,6 +60,7 @@ const PENDING_ACTION_STORAGE_KEY = 'pending-room-action';
 const OCCUPANCY_STORAGE_KEY = 'room-occupancy';
 const AGENT_STORAGE_KEY = 'agent-seat';
 const ENDED_AGENT_GAME_STORAGE_KEY = 'ended-agent-game';
+const CHAT_STORAGE_KEY = 'chat-log';
 /** The path the Worker uses for an agent's calls. Public requests never carry it. */
 export const AGENT_REQUEST_PATH = '/agent';
 /** How long wait_for_turn holds a call open before the agent has to ask again. */
@@ -134,8 +136,8 @@ function normalizeUserName(input: unknown): string {
   return trimmed.slice(0, 32);
 }
 
-/** How an agent's seat remembers the player who invited it. */
-function inviterOf(session: Session): string {
+/** How the room recognizes a person after a reconnect. A secret: never sent to anyone. */
+function identityOf(session: Session): string {
   return session.resumeToken ?? session.id;
 }
 
@@ -154,6 +156,7 @@ export class RoomDurableObject {
   private readonly getIceServers: (now: number) => Promise<IceServer[]>;
   private readonly agent = new AgentSeat();
   private endedAgentGame: EndedAgentGame | null = null;
+  private readonly chatLog = new ChatLog();
   private readonly agentWaiters = new Set<() => void>();
   private readonly agentLimiter = new SlidingWindowRateLimiter({
     maxRequests: MAX_AGENT_CALLS_PER_WINDOW,
@@ -176,6 +179,7 @@ export class RoomDurableObject {
       this.sessions.hydrateFromWebSockets(this.state.getWebSockets());
       this.agent.hydrate(await this.state.storage.get<unknown>(AGENT_STORAGE_KEY));
       this.endedAgentGame = await this.state.storage.get<EndedAgentGame>(ENDED_AGENT_GAME_STORAGE_KEY) ?? null;
+      this.chatLog.hydrate(await this.state.storage.get<unknown>(CHAT_STORAGE_KEY));
       const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
       const occupancy = isObjectRecord(stored) ? stored : {};
       this.seats.hydrate(occupancy.seats, this.occupiedSeats(), Date.now());
@@ -426,6 +430,7 @@ export class RoomDurableObject {
     this.seats.clear();
     this.agent.clear();
     this.endedAgentGame = null;
+    this.chatLog.clear();
     this.matched = false;
     this.pendingRoomAction = null;
     await this.state.storage.deleteAlarm();
@@ -496,6 +501,10 @@ export class RoomDurableObject {
     );
 
     this.syncRoomStateToAll();
+    const messages = this.chatLog.readBy(identityOf(session));
+    if (messages.length > 0) {
+      this.send(ws, { type: 'chat-history', payload: { messages } });
+    }
     await this.persistOccupancy();
   }
 
@@ -600,26 +609,34 @@ export class RoomDurableObject {
       return;
     }
 
-    this.broadcastChat({ senderId: session.id, senderName: session.name, text: validated.text });
+    await this.addToChat({ senderId: session.id, senderName: session.name, text: validated.text }, identityOf(session));
     // Others could tell someone else's agent what to do, or run up its owner's bill.
-    if (session.color && this.agent.isInvitedBy(inviterOf(session))) {
+    if (session.color && this.agent.isInvitedBy(identityOf(session))) {
       this.agent.hear(validated.text, Date.now());
       await this.persistAgent();
       this.wakeAgentWaiters();
     }
   }
 
-  private broadcastChat(message: Omit<ChatMessage, 'id' | 'timestamp'>): void {
+  private async addToChat(written: Omit<ChatMessage, 'id' | 'timestamp' | 'afterMove'>, writer: string): Promise<void> {
     const timestamp = Date.now();
-    this.broadcast({
-      type: 'chat-message',
-      payload: { id: `${timestamp}-${crypto.randomUUID().slice(0, 6)}`, ...message, timestamp },
-    });
+    const message: ChatMessage = {
+      id: `${timestamp}-${crypto.randomUUID().slice(0, 6)}`,
+      ...written,
+      timestamp,
+      afterMove: lastMoveLabel(this.roomState.getFenHistory()),
+    };
+    this.broadcast({ type: 'chat-message', payload: message });
+    // The chat between people is not kept. With an agent, players leave the page to look after it and miss what it writes.
+    if (this.agent.hasJoined()) {
+      this.chatLog.add(message, writer);
+      await this.state.storage.put(CHAT_STORAGE_KEY, this.chatLog.serialize());
+    }
   }
 
-  private agentSays(text: string): void {
+  private async agentSays(text: string): Promise<void> {
     this.agent.answerMessages();
-    this.broadcastChat({ senderId: AGENT_USER_ID, senderName: this.agent.name, text, agent: true });
+    await this.addToChat({ senderId: AGENT_USER_ID, senderName: this.agent.name, text, agent: true }, AGENT_USER_ID);
   }
 
   private sendMoveRejected(ws: WebSocket, requestId: string, code: MoveRejectCode): void {
@@ -1091,7 +1108,7 @@ export class RoomDurableObject {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const inviter = inviterOf(session);
+    const inviter = identityOf(session);
     if (this.agent.secret && this.agent.isInvitedBy(inviter)) {
       if (role) {
         this.agent.setRole(role);
@@ -1199,11 +1216,11 @@ export class RoomDurableObject {
     if (request.op === 'move') {
       error = await this.applyAgentMove(request.move, now);
       if (!error && text) {
-        this.agentSays(text);
+        await this.agentSays(text);
       }
     } else if (request.op === 'say') {
       if (text) {
-        this.agentSays(text);
+        await this.agentSays(text);
       } else {
         error = 'empty-message';
       }

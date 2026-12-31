@@ -90,6 +90,16 @@ export function lastMoveSan(fenHistory: readonly string[]): string | null {
   return fenHistory.length > 1 ? sanBetween(fenHistory[fenHistory.length - 2], fenHistory[fenHistory.length - 1]) : null;
 }
 
+/** The last move with its number, such as "12... Nf6". Empty before the first one. */
+export function lastMoveLabel(fenHistory: readonly string[]): string {
+  const san = lastMoveSan(fenHistory);
+  if (!san) {
+    return '';
+  }
+  const [, turn, , , , fullMove] = fenHistory[fenHistory.length - 2].split(' ');
+  return `${fullMove}${turn === 'w' ? '.' : '...'} ${san}`;
+}
+
 export interface AgentGameEnding {
   winner: PlayerColor | null;
   reason: GameEnd['reason'] | 'checkmate' | 'stalemate' | 'insufficient-material' | 'threefold-repetition' | 'fifty-move-rule';

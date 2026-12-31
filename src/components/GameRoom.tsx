@@ -10,10 +10,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js';
 import { Bot, LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, UserPlus, UserSearch, Flag, Handshake, Trophy } from 'lucide-react';
 import type { RealtimeClient } from '../utils/realtimeClient';
-import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
+import { CLAIM_WAIT_MS, type AgentInvitePayload, type AgentRole, type GameEnd, type PlayerColor, type RoomChatMessage, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
 import { UnreadBadge } from './UnreadBadge';
-import { countUnread } from '../utils/unreadMessages';
+import { countUnread, readLastRead, rememberLastRead } from '../utils/unreadMessages';
+import { getTabStorage } from '../utils/resumeToken';
 import type { LiveClock } from '../utils/clock';
 import { withRoom } from '../utils/roomLink';
 import { PlayerClock } from './PlayerClock';
@@ -22,7 +23,7 @@ import type { LastMove } from '../utils/moveHighlights';
 import { createTelemetry } from '../utils/telemetry';
 import { useI18n } from '../i18n/I18nContext';
 import { MediaPanel } from './game-room/MediaPanel';
-import { ChatPanel, type RoomChatMessage } from './game-room/ChatPanel';
+import { ChatPanel } from './game-room/ChatPanel';
 import { BoardPanel } from './game-room/BoardPanel';
 import { MobileTurnStatus } from './MobileTurnStatus';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
@@ -93,7 +94,7 @@ export default function GameRoom({
   const [users, setUsers] = useState<RoomUser[]>([]);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
+  const [lastReadMessageId, setLastReadMessageId] = useState(() => readLastRead(roomId, getTabStorage()));
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
   const [connectionBanner, setConnectionBanner] = useState<string | null>(null);
@@ -262,8 +263,10 @@ export default function GameRoom({
   const isChatOpen = isDesktopLayout ? showDesktopChat && !focused : showMobileChat;
   const latestMessageId = messages.at(-1)?.id ?? null;
   useEffect(() => {
-    if (isChatOpen) setLastReadMessageId(latestMessageId);
-  }, [isChatOpen, latestMessageId]);
+    if (!isChatOpen || !latestMessageId) return;
+    setLastReadMessageId(latestMessageId);
+    rememberLastRead(roomId, latestMessageId, getTabStorage());
+  }, [isChatOpen, latestMessageId, roomId]);
   // Blocking hides what others wrote, in the exported chat too.
   const visibleMessages = useMemo(
     () => (isOpponentBlocked ? messages.filter((message) => message.own) : messages),

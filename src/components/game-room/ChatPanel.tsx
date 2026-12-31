@@ -1,14 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Ban, Send, X } from 'lucide-react';
-import type { ChatMessage } from '../../../shared/realtimeProtocol';
+import type { RoomChatMessage } from '../../../shared/realtimeProtocol';
 import { useI18n } from '../../i18n/I18nContext';
-
-export interface RoomChatMessage extends ChatMessage {
-  /** Sent from here, under this or an earlier connection's id. */
-  own: boolean;
-  /** The last move on the board when it arrived, for the exported chat. */
-  afterMove: string;
-}
 
 interface ChatPanelProps {
   messages: RoomChatMessage[];
