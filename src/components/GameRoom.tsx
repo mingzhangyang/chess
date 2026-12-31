@@ -11,6 +11,8 @@ import { LogOut, Copy, Menu, X, MessageCircle, RefreshCw, RotateCcw, Undo2, User
 import type { RealtimeClient } from '../utils/realtimeClient';
 import { CLAIM_WAIT_MS, type AgentInvitePayload, type GameEnd, type PlayerColor, type RoomUser, type TimeControl } from '../../shared/realtimeProtocol';
 import { AgentInvitePanel } from './AgentInvitePanel';
+import { UnreadBadge } from './UnreadBadge';
+import { countUnread } from '../utils/unreadMessages';
 import type { LiveClock } from '../utils/clock';
 import { withRoom } from '../utils/roomLink';
 import { PlayerClock } from './PlayerClock';
@@ -86,6 +88,7 @@ export default function GameRoom({
   const [users, setUsers] = useState<RoomUser[]>([]);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
+  const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
   const [connectionBanner, setConnectionBanner] = useState<string | null>(null);
@@ -251,6 +254,14 @@ export default function GameRoom({
     }
   }, [isDesktopLayout, showControls, showMobileChat]);
 
+  const isChatOpen = isDesktopLayout ? showDesktopChat && !focused : showMobileChat;
+  const latestMessageId = messages.at(-1)?.id ?? null;
+  useEffect(() => {
+    if (isChatOpen) setLastReadMessageId(latestMessageId);
+  }, [isChatOpen, latestMessageId]);
+  const unreadCount = isChatOpen || isOpponentBlocked ? 0 : countUnread(messages, lastReadMessageId);
+  const openChatLabel = unreadCount > 0 ? t('game.openChatUnread', { count: unreadCount }) : t('game.openChat');
+
   const handleChatInputChange = useCallback((value: string) => {
     setChatInput(value);
   }, []);
@@ -328,8 +339,8 @@ export default function GameRoom({
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
-  const isAwaitingQuietAgent = !isGameFinished && game.turn() !== myColor
-    && opponentIsAgent && users.some((user) => user.agent && user.quiet);
+  const isAgentQuiet = opponentIsAgent && users.some((user) => user.agent && user.quiet);
+  const isAwaitingQuietAgent = !isGameFinished && game.turn() !== myColor && isAgentQuiet;
   const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
   // Swapping with an agent needs no consent, but the game must not have begun.
   const canSwap = opponentIsAgent || agentAwaited ? canRequestRoomAction && !isGameStarted : canAskOpponent;
@@ -448,7 +459,12 @@ export default function GameRoom({
     return displayName(opponent) || t('game.opponentFallback');
   }, [clientId, users, t, displayName]);
 
-  const emptyChatText = t(canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting');
+  const emptyChatText = t(
+    opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
+  );
+  // An agent reads the chat only while it keeps calling.
+  const chatNotice = isGameFinished && !!myColor && (opponentIsAgent || agentAwaited) ? t('agent.chatEnded')
+    : isAgentQuiet ? t('agent.quiet') : undefined;
   const statusAlert = review.frame?.inCheck ?? game.isCheck();
   const players = useMemo(() => ({
     names: {
@@ -545,7 +561,8 @@ export default function GameRoom({
               key: 'chat',
               icon: MessageCircle,
               label: t('common.chat'),
-              ariaLabel: t('game.openChat'),
+              ariaLabel: openChatLabel,
+              badge: unreadCount,
               onClick: () => {
                 setShowControls(false);
                 setShowMobileChat(true);
@@ -777,6 +794,7 @@ export default function GameRoom({
           <ChatPanel
             messages={messages}
             emptyText={emptyChatText}
+            notice={chatNotice}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}
@@ -794,11 +812,14 @@ export default function GameRoom({
         data-focus-hide
         onClick={() => setShowDesktopChat((prev) => !prev)}
         className="surface-panel-strong button-neutral fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-[calc(1.5rem+env(safe-area-inset-right))] z-40 hidden md:inline-flex min-h-12 min-w-12 items-center justify-center rounded-full p-3 shadow-xl transition-all duration-200 hover:scale-[1.03]"
-        title={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
-        aria-label={showDesktopChat ? t('game.closeChat') : t('game.openChat')}
+        title={showDesktopChat ? t('game.closeChat') : openChatLabel}
+        aria-label={showDesktopChat ? t('game.closeChat') : openChatLabel}
         aria-pressed={showDesktopChat}
       >
-        <MessageCircle className="w-6 h-6" />
+        <span className="relative">
+          <MessageCircle className="w-6 h-6" />
+          <UnreadBadge count={unreadCount} />
+        </span>
       </button>
 
       {!focused && showDesktopChat && (
@@ -806,6 +827,7 @@ export default function GameRoom({
           <ChatPanel
             messages={messages}
             emptyText={emptyChatText}
+            notice={chatNotice}
             chatInput={chatInput}
             onChatInputChange={handleChatInputChange}
             onSendMessage={handleSendMessage}

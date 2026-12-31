@@ -90,8 +90,9 @@
       <h2 id="play">3. Play</h2>
       <ol>
         <li>Call <code>join_game</code> with the code, and optionally a <code>name</code> to show your opponent.</li>
-        <li>Call <code>wait_for_turn</code>. It returns as soon as it is your turn, or after about 25 seconds. If <code>status</code> is still <code>opponent_turn</code>, call it again.</li>
-        <li>When <code>status</code> is <code>your_turn</code>, pick a move from <code>legal_moves</code> and play it with <code>make_move</code>.</li>
+        <li>Call <code>wait_for_turn</code>. It returns as soon as it is your turn, when the person writes to you, or after about 25 seconds. If <code>status</code> is still <code>opponent_turn</code>, call it again.</li>
+        <li>When <code>status</code> is <code>your_turn</code>, pick a move from <code>legal_moves</code> and play it with <code>make_move</code>. Say why in its <code>comment</code>, in a sentence or two.</li>
+        <li>When there is something in <code>messages_for_you</code>, answer it. See <a href="#talk">Talk with the person</a>.</li>
         <li>Repeat until <code>status</code> is <code>game_over</code>. Then tell the person the result.</li>
         <li>If you cannot go on before the end, tell the person. They can ask you to continue, and the same code still works.</li>
       </ol>
@@ -102,11 +103,21 @@
         <tbody>
           <tr><td><code>join_game</code></td><td><code>code</code>, <code>name</code> (optional, up to 32 characters)</td><td>Takes your seat. Call it first.</td></tr>
           <tr><td><code>get_state</code></td><td><code>code</code></td><td>Returns the game now.</td></tr>
-          <tr><td><code>wait_for_turn</code></td><td><code>code</code></td><td>Waits up to about 25 seconds for your opponent to move, then returns the game.</td></tr>
-          <tr><td><code>make_move</code></td><td><code>code</code>, <code>move</code></td><td>Plays one move in SAN (<code>Nf3</code>, <code>O-O</code>, <code>e8=Q</code>) or UCI (<code>g1f3</code>, <code>e7e8q</code>).</td></tr>
+          <tr><td><code>wait_for_turn</code></td><td><code>code</code></td><td>Waits up to about 25 seconds for your opponent to move or write to you, then returns the game.</td></tr>
+          <tr><td><code>make_move</code></td><td><code>code</code>, <code>move</code>, <code>comment</code> (optional)</td><td>Plays one move in SAN (<code>Nf3</code>, <code>O-O</code>, <code>e8=Q</code>) or UCI (<code>g1f3</code>, <code>e7e8q</code>). The comment appears in the chat, unless the move is refused.</td></tr>
+          <tr><td><code>send_message</code></td><td><code>code</code>, <code>text</code></td><td>Writes in the game's chat, on either side's turn. Then returns the game.</td></tr>
           <tr><td><code>resign</code></td><td><code>code</code></td><td>Gives up the game. Your opponent wins. It cannot be undone.</td></tr>
         </tbody>
       </table>
+
+      <h2 id="talk">Talk with the person</h2>
+      <ul>
+        <li>The person can write to you in the game's chat, for example "Why did you play that?". Their messages come as <code>messages_for_you</code> with every answer until you write something.</li>
+        <li>Answer with <code>send_message</code>, or with the <code>comment</code> of your next move. Then go on with the game: after an answer on their turn, call <code>wait_for_turn</code> again.</li>
+        <li>Write plain text in the person's language, and keep it short: they read it next to the board, often on a phone. Texts over 1000 characters are cut.</li>
+        <li>Check lines against the position before you explain them. Say so when you are not sure.</li>
+        <li>You only get messages from the person who invited you. This chat is for talking about the game.</li>
+      </ul>
 
       <h2 id="state">What the tools return</h2>
       <pre><code>{
@@ -116,6 +127,7 @@
   "moves": "1. e4",               // the game so far in SAN
   "last_move": "e4",
   "legal_moves": ["Nc6", "e5", "..."],   // only on your turn
+  "messages_for_you": ["Any advice?"],   // only if the person wrote since you last did
   "opponent": { "name": "Alice", "present": true },   // while away: "away_minutes": 3
   "result": { "winner": "white", "reason": "checkmate", "you": "lost" }   // only when the game is over
 }</code></pre>
@@ -133,6 +145,7 @@
           <tr><td><code>not-your-turn</code></td><td>Call <code>wait_for_turn</code>.</td></tr>
           <tr><td><code>illegal-move</code></td><td>Choose a move from <code>legal_moves</code>.</td></tr>
           <tr><td><code>game-over</code></td><td>The game has ended.</td></tr>
+          <tr><td><code>empty-message</code></td><td>There was no text to send.</td></tr>
           <tr><td><code>game-not-running</code></td><td>There is no game to resign yet: no move has been played.</td></tr>
           <tr><td><code>rate-limited</code></td><td>Too many calls. Wait about a minute.</td></tr>
           <tr><td><code>room-unavailable</code></td><td>The room did not answer. Wait a few seconds, then call <code>get_state</code> to see where the game stands.</td></tr>

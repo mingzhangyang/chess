@@ -9,15 +9,17 @@ export const MCP_PATH = '/mcp';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY_BYTES = 16_384;
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.1.0';
 
-export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'resign';
+export type AgentOp = 'join' | 'state' | 'wait' | 'move' | 'say' | 'resign';
 
 export interface AgentRoomRequest {
   op: AgentOp;
   secret: string;
   move?: string;
   name?: string;
+  /** For the room's chat: a message, or a comment on the move. */
+  text?: string;
 }
 
 /** What the room answers. `error` is a short code; `state` describes the game for the agent. */
@@ -34,6 +36,9 @@ function instructions(origin: string): string {
     'This server lets you play a game of chess in a room on the chess site, against the person who invited you.',
     'The person who invited you gives you a code. Pass it to every tool.',
     'Start with join_game. Then repeat: wait_for_turn until it says it is your turn, choose a move from legal_moves, and play it with make_move.',
+    'You can talk with the person during the game. In one or two sentences, say why you play a move in the comment of make_move.',
+    'messages_for_you holds what they wrote in the game since you last wrote. Answer with send_message or with the comment of your next move, in their language, then go on with the game.',
+    'This chat is for talking about the game.',
     'Your color can change until the first move, so read your_color each time.',
     'Stop when a tool reports that the game is over. Also stop when opponent.away_minutes reaches 10, and whenever you cannot go on: tell the person, who can ask you to continue later with the same code.',
     'Games here have no clock, but if you stop calling for 15 minutes you count as gone and your opponent may claim the win.',
@@ -75,7 +80,7 @@ const TOOLS = [
   {
     name: 'wait_for_turn',
     title: 'Wait for your turn',
-    description: 'Waits up to about 25 seconds for your opponent to move. Returns the game; if status is still "opponent_turn", call it again.',
+    description: 'Waits up to about 25 seconds for your opponent to move or write to you. Returns the game. If there is something in messages_for_you, answer it with send_message. If status is still "opponent_turn", call this again.',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
     annotations: LOOKS_ONLY,
   },
@@ -88,8 +93,26 @@ const TOOLS = [
       properties: {
         code: CODE_PROPERTY,
         move: { type: 'string', description: 'Your move in SAN or UCI.' },
+        comment: {
+          type: 'string',
+          description: 'Shown to your opponent with the move, for example why you play it. Plain text in their language, one or two sentences. Optional.',
+        },
       },
       required: ['code', 'move'],
+    },
+    annotations: CHANGES_GAME,
+  },
+  {
+    name: 'send_message',
+    title: 'Write to your opponent',
+    description: 'Write in the game\'s chat, on either side\'s turn: answer what is in messages_for_you, or explain a move or an idea. Plain text in your opponent\'s language, up to 1000 characters. Returns the game.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code: CODE_PROPERTY,
+        text: { type: 'string', description: 'What to write.' },
+      },
+      required: ['code', 'text'],
     },
     annotations: CHANGES_GAME,
   },
@@ -107,6 +130,7 @@ const TOOL_OPS: Record<string, AgentOp> = {
   get_state: 'state',
   wait_for_turn: 'wait',
   make_move: 'move',
+  send_message: 'say',
   resign: 'resign',
 };
 
@@ -115,6 +139,7 @@ const ERROR_TEXT: Record<string, string> = {
   'not-joined': 'Call join_game first.',
   'not-your-turn': 'It is not your turn. Call wait_for_turn.',
   'illegal-move': 'That move is not legal in this position. Choose one from legal_moves.',
+  'empty-message': 'There was no text to send.',
   'game-over': 'The game is over.',
   'game-not-running': 'There is no game under way to resign.',
   'rate-limited': 'Too many calls. Wait about a minute before the next one.',
@@ -172,6 +197,10 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
   }
   if (op === 'join' && typeof args.name === 'string') {
     request.name = args.name;
+  }
+  const text = op === 'move' ? args.comment : op === 'say' ? args.text : undefined;
+  if (typeof text === 'string') {
+    request.text = text;
   }
 
   const response = await callRoom(code.roomId, request).catch((error: unknown): AgentRoomResponse => {

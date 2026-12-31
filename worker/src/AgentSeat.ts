@@ -9,12 +9,22 @@ export const AGENT_QUIET_MS = 2 * 60_000;
 /** The id the agent has in the room's user list and in move broadcasts. */
 export const AGENT_USER_ID = 'agent';
 export const DEFAULT_AGENT_NAME = 'AI agent';
+/** Longer texts are cut: refusing one would cost the agent another turn. */
+export const MAX_AGENT_MESSAGE_LENGTH = 1_000;
+/** What the player wrote and the agent has yet to answer. The oldest makes way. */
+const MAX_UNANSWERED_MESSAGES = 10;
 
 /** `absent`: never joined, or gone. `quiet`: still counts as present, but may have stopped. */
 export type AgentStatus = 'absent' | 'active' | 'quiet';
 
 const SECRET_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const SECRET_LENGTH = 32;
+
+interface UnansweredMessage {
+  text: string;
+  /** Part of an answer to a call. That answer may have been lost, so the message stays until the agent writes. */
+  shown: boolean;
+}
 
 interface AgentSeatState {
   color: PlayerColor;
@@ -25,6 +35,7 @@ interface AgentSeatState {
   /** Null until the agent has used the invite. */
   joinedAt: number | null;
   lastSeenAt: number;
+  messages: UnansweredMessage[];
 }
 
 function createSecret(): string {
@@ -50,6 +61,16 @@ function normalizeAgentName(input: unknown): string {
   return trimmed ? trimmed.slice(0, 32) : DEFAULT_AGENT_NAME;
 }
 
+/** What the agent wrote as it goes into the chat. Empty if there is nothing to show. */
+export function normalizeAgentMessage(input: unknown): string {
+  const trimmed = typeof input === 'string' ? input.trim() : '';
+  return trimmed.length > MAX_AGENT_MESSAGE_LENGTH ? `${trimmed.slice(0, MAX_AGENT_MESSAGE_LENGTH - 1)}…` : trimmed;
+}
+
+function isUnansweredMessage(value: unknown): value is UnansweredMessage {
+  return isObjectRecord(value) && typeof value.text === 'string' && typeof value.shown === 'boolean';
+}
+
 /**
  * The seat a player has reserved for an AI agent. The agent plays over HTTP,
  * so unlike a person it has no socket: it counts as present while it keeps calling.
@@ -62,12 +83,21 @@ export class AgentSeat {
     if (!isObjectRecord(stored)) {
       return;
     }
-    const { color, secret, inviter, name, joinedAt, lastSeenAt } = stored;
+    const { color, secret, inviter, name, joinedAt, lastSeenAt, messages } = stored;
     if ((color === 'w' || color === 'b') && isAgentSecret(secret)
       && typeof name === 'string' && (joinedAt === null || typeof joinedAt === 'number')
       && typeof lastSeenAt === 'number') {
-      // Seats stored before `inviter` existed belong to nobody.
-      this.seat = { color, secret, inviter: typeof inviter === 'string' ? inviter : '', name, joinedAt, lastSeenAt };
+      this.seat = {
+        color,
+        secret,
+        // Seats stored before `inviter` existed belong to nobody.
+        inviter: typeof inviter === 'string' ? inviter : '',
+        name,
+        joinedAt,
+        lastSeenAt,
+        // Seats stored before the agent could chat have none.
+        messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
+      };
     }
   }
 
@@ -95,7 +125,7 @@ export class AgentSeat {
   /** Reserves `color` for an agent of `inviter` and returns the secret it will use. */
   reserve(color: PlayerColor, inviter: string, now: number): string {
     const secret = createSecret();
-    this.seat = { color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now };
+    this.seat = { color, secret, inviter, name: DEFAULT_AGENT_NAME, joinedAt: null, lastSeenAt: now, messages: [] };
     return secret;
   }
 
@@ -114,6 +144,31 @@ export class AgentSeat {
   touch(now: number): void {
     if (this.seat) {
       this.seat.lastSeenAt = now;
+    }
+  }
+
+  /** Keeps what the player wrote until the agent answers. */
+  hear(text: string): void {
+    if (this.seat) {
+      this.seat.messages = [...this.seat.messages, { text, shown: false }].slice(-MAX_UNANSWERED_MESSAGES);
+    }
+  }
+
+  /** Whether the player wrote something that no call has been answered with yet. */
+  hasNewMessages(): boolean {
+    return !!this.seat?.messages.some((message) => !message.shown);
+  }
+
+  /** The messages to answer a call with. */
+  showMessages(): string[] {
+    this.seat?.messages.forEach((message) => { message.shown = true; });
+    return this.seat?.messages.map((message) => message.text) ?? [];
+  }
+
+  /** The agent wrote something. That settles the messages it has been shown. */
+  answerMessages(): void {
+    if (this.seat) {
+      this.seat.messages = this.seat.messages.filter((message) => !message.shown);
     }
   }
 

@@ -21,6 +21,7 @@ import {
   isObjectRecord,
   isResumeToken,
   isTimeControl,
+  type ChatMessage,
   type IceServer,
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
@@ -28,7 +29,7 @@ import { RoomStateStore } from './RoomStateStore';
 import { SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
-import { AGENT_USER_ID, AgentSeat, sameSecret, type AgentStatus } from './AgentSeat';
+import { AGENT_USER_ID, AgentSeat, normalizeAgentMessage, sameSecret, type AgentStatus } from './AgentSeat';
 import { describeEnding, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
@@ -130,6 +131,11 @@ function normalizeUserName(input: unknown): string {
     return 'Anonymous';
   }
   return trimmed.slice(0, 32);
+}
+
+/** How an agent's seat remembers the player who invited it. */
+function inviterOf(session: Session): string {
+  return session.resumeToken ?? session.id;
 }
 
 export class RoomDurableObject {
@@ -584,7 +590,7 @@ export class RoomDurableObject {
     await this.state.storage.delete(PENDING_ACTION_STORAGE_KEY);
   }
 
-  private handleChat(ws: WebSocket, session: Session, payload: unknown): void {
+  private async handleChat(ws: WebSocket, session: Session, payload: unknown): Promise<void> {
     const validated = validateChatPayload(payload);
     if ('code' in validated) {
       if (validated.code !== 'empty-chat-message') {
@@ -593,16 +599,26 @@ export class RoomDurableObject {
       return;
     }
 
+    this.broadcastChat({ senderId: session.id, senderName: session.name, text: validated.text });
+    // Others could tell someone else's agent what to do, or run up its owner's bill.
+    if (session.color && this.agent.isInvitedBy(inviterOf(session))) {
+      this.agent.hear(validated.text);
+      await this.persistAgent();
+      this.wakeAgentWaiters();
+    }
+  }
+
+  private broadcastChat(message: Omit<ChatMessage, 'id' | 'timestamp'>): void {
+    const timestamp = Date.now();
     this.broadcast({
       type: 'chat-message',
-      payload: {
-        id: `${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
-        senderId: session.id,
-        senderName: session.name,
-        text: validated.text,
-        timestamp: Date.now(),
-      },
+      payload: { id: `${timestamp}-${crypto.randomUUID().slice(0, 6)}`, ...message, timestamp },
     });
+  }
+
+  private agentSays(text: string): void {
+    this.agent.answerMessages();
+    this.broadcastChat({ senderId: AGENT_USER_ID, senderName: this.agent.name, text, agent: true });
   }
 
   private sendMoveRejected(ws: WebSocket, requestId: string, code: MoveRejectCode): void {
@@ -1054,7 +1070,7 @@ export class RoomDurableObject {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
     }
-    const inviter = session.resumeToken ?? session.id;
+    const inviter = inviterOf(session);
     if (this.agent.secret && this.agent.isInvitedBy(inviter)) {
       this.send(ws, { type: 'agent-invite', payload: { secret: this.agent.secret, color: other } });
       return;
@@ -1099,9 +1115,12 @@ export class RoomDurableObject {
     // Wait outside the command queue, so the room goes on while the agent waits.
     const deadline = Date.now() + AGENT_WAIT_MS;
     for (let isNewCall = true; ; isNewCall = false) {
-      const response = await this.runCommand(() => this.handleAgentCommand({ ...request, op: 'state' }, isNewCall));
+      const { response, hasNewMessages } = await this.runCommand(async () => {
+        const hasNewMessages = this.agent.hasNewMessages();
+        return { response: await this.handleAgentCommand({ ...request, op: 'state' }, isNewCall), hasNewMessages };
+      });
       const remaining = deadline - Date.now();
-      if (response.error || response.state?.status !== 'opponent_turn' || remaining <= 0) {
+      if (response.error || response.state?.status !== 'opponent_turn' || hasNewMessages || remaining <= 0) {
         return response;
       }
       await new Promise<void>((resolve) => {
@@ -1129,27 +1148,36 @@ export class RoomDurableObject {
       if (!ended || !sameSecret(ended.secret, request.secret) || request.op === 'join') {
         return { error: 'invalid-code' };
       }
-      return { ...((request.op === 'move' || request.op === 'resign') && { error: 'game-over' }), state: ended.state };
+      return { ...(request.op !== 'state' && { error: 'game-over' }), state: ended.state };
     }
     if (isNewCall && !this.agentLimiter.allow(now)) {
       return { error: 'rate-limited' };
     }
     if (request.op === 'join') {
       this.agent.join(request.name, now);
-      await this.persistAgent();
+      const state = await this.answerAgent();
       await this.persistOccupancy();
       this.syncRoomStateToAll();
-      return { state: this.agentState() };
+      return { state };
     }
     if (!this.agent.hasJoined()) {
       return { error: 'not-joined' };
     }
 
     this.agent.touch(now);
-    await this.persistAgent();
     let error: string | undefined;
+    const text = normalizeAgentMessage(request.text);
     if (request.op === 'move') {
       error = await this.applyAgentMove(request.move, now);
+      if (!error && text) {
+        this.agentSays(text);
+      }
+    } else if (request.op === 'say') {
+      if (text) {
+        this.agentSays(text);
+      } else {
+        error = 'empty-message';
+      }
     } else if (request.op === 'resign') {
       if (this.roomState.isRunning()) {
         await this.roomState.finish({ winner: this.agent.color === 'w' ? 'b' : 'w', reason: 'resignation' }, now);
@@ -1162,7 +1190,14 @@ export class RoomDurableObject {
       // Back after going quiet. If it had been gone, the opponent can no longer claim the win.
       this.syncRoomStateToAll();
     }
-    return { ...(error && { error }), state: this.agentState() };
+    return { ...(error && { error }), state: await this.answerAgent() };
+  }
+
+  /** The answer to an agent's call: the game, and what the player wrote. */
+  private async answerAgent(): Promise<Record<string, unknown>> {
+    const messages = this.agent.showMessages();
+    await this.persistAgent();
+    return { ...this.agentState(), ...(messages.length > 0 && { messages_for_you: messages }) };
   }
 
   /** Returns an error code, or undefined once the move is played. */

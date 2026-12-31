@@ -12,6 +12,8 @@ interface ChatPanelProps {
   messages: RoomChatMessage[];
   /** Shown until someone writes. */
   emptyText: string;
+  /** Tells that nobody may be reading. */
+  notice?: string;
   chatInput: string;
   onChatInputChange: (value: string) => void;
   onSendMessage: (event: React.FormEvent) => void;
@@ -26,6 +28,7 @@ interface ChatPanelProps {
 export const ChatPanel = React.memo(function ChatPanel({
   messages: allMessages,
   emptyText,
+  notice,
   chatInput,
   onChatInputChange,
   onSendMessage,
@@ -89,7 +92,9 @@ export const ChatPanel = React.memo(function ChatPanel({
           const isMe = msg.own;
           return (
             <div key={msg.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-              <span className="mb-0.5 px-1 text-xs text-[var(--text-muted)] sm:mb-1">{msg.senderName}</span>
+              <span className="mb-0.5 px-1 text-xs text-[var(--text-muted)] sm:mb-1">
+                {msg.agent ? t('agent.label', { name: msg.senderName }) : msg.senderName}
+              </span>
               <div className={`max-w-[85%] break-words whitespace-pre-wrap rounded-2xl px-2 py-1.5 text-xs sm:px-3 sm:py-2 sm:text-sm ${isMe ? 'rounded-br-sm bg-[var(--accent)] text-[var(--accent-contrast)]' : 'rounded-bl-sm bg-[var(--accent-soft)] text-[var(--text-primary)]'}`}>
                 {msg.text}
               </div>
@@ -99,6 +104,9 @@ export const ChatPanel = React.memo(function ChatPanel({
         <div ref={messagesEndRef} />
       </div>
 
+      {notice && (
+        <p role="status" className="shrink-0 border-t border-[var(--panel-border)] px-3 py-2 text-xs text-[var(--text-muted)]">{notice}</p>
+      )}
       <form onSubmit={onSendMessage} className="shrink-0 border-t border-[var(--panel-border)] p-2 sm:p-3">
         <div className="flex gap-2 sm:gap-2.5">
           <label htmlFor="chat-message-input" className="sr-only">
