@@ -428,3 +428,38 @@ test('leaving tells the room to release the seat', () => {
     restore();
   }
 });
+
+test('a move that is not answered soon brings a new connection', () => {
+  const { runNextTimer, restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-M');
+    mockSockets[0].open();
+    client.emit('chess-move', { requestId: '1', fen: 'x' });
+    assert.equal(mockSockets[0].sentMessages.at(-1), 'ping');
+
+    assert.equal(runNextTimer(), 5_000);
+    assert.equal(client.connectionState, 'reconnecting');
+    runNextTimer();
+    assert.equal(mockSockets.length, 2);
+  } finally {
+    restore();
+  }
+});
+
+test('a move that is answered leaves the connection alone', () => {
+  const { runNextTimer, restore } = installBrowserMocks();
+  try {
+    const client = createRoomSocket('ROOM-M');
+    mockSockets[0].open();
+    client.emit('chess-move', { requestId: '1', fen: 'x' });
+    mockSockets[0].rawMessage('pong');
+
+    assert.equal(runNextTimer(), 5_000);
+    assert.equal(client.connectionState, 'connected');
+    assert.equal(mockSockets.length, 1);
+    // Back to the usual pace.
+    assert.equal(runNextTimer(), 20_000);
+  } finally {
+    restore();
+  }
+});

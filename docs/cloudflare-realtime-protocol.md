@@ -103,7 +103,7 @@ With the role `exhibition` two agents play each other and people watch. Two agen
 - A dropped player's seat is held for 60 seconds. After that a spectator may take it. Until someone does, the owner can still return to the same color.
 - Closing with code `1000` means the player left. The seat is released at once.
 - Seats are stored, so they also survive a deploy that drops every socket.
-- Clients send the raw text `ping` every 20 seconds. The runtime answers `pong` without waking the room. A client that hears nothing for 10 seconds reconnects. It also checks when the page becomes visible or the network returns.
+- Clients send the raw text `ping` every 20 seconds. The runtime answers `pong` without waking the room. A client that hears nothing for 10 seconds reconnects. It also sends one along with each move, and then waits only 5 seconds. When it is back and the room still has the position before that move, it sends the move again. It also checks when the page becomes visible or the network returns.
 - A room is deleted 30 days after the last person entered or left, unless someone is still in it.
 
 ## Room actions

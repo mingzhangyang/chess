@@ -10,6 +10,7 @@ import { isPawnPromotionMove, type PromotionPiece } from '../../../utils/chessPr
 
 interface PendingMove {
   requestId: string;
+  previousFen: string;
   optimisticFen: string;
   lastMove: LastMove;
 }
@@ -91,6 +92,7 @@ export function useGameRoomMoveHandlers({
       const requestId = `${Date.now()}-${moveRequestCounterRef.current++}`;
       pendingMoveRef.current = {
         requestId,
+        previousFen: game.fen(),
         optimisticFen: newGame.fen(),
         lastMove: nextLastMove,
       };

@@ -23,6 +23,8 @@ const FINAL_CLOSE_REASONS = new Map<number, 'replaced' | 'room-full'>([
 
 const HEARTBEAT_INTERVAL_MS = 20_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
+/** Shorter, because a move that got lost holds up the game. */
+const MOVE_ANSWER_TIMEOUT_MS = 5_000;
 
 /** Events raised by the connection itself rather than the room. */
 export interface LocalEventMap {
@@ -238,7 +240,7 @@ export function createRoomSocket(roomId: string, runtimeOverrides?: RoomSocketRu
 
   // A connection can die without a close event, for example when a phone changes
   // networks. The server answers pings, so silence means it is gone.
-  const beat = (currentSocket: WebSocket, onSilence: () => void) => {
+  const beat = (currentSocket: WebSocket, onSilence: () => void, patienceMs = HEARTBEAT_TIMEOUT_MS) => {
     stopHeartbeat();
     heardFromServer = false;
     currentSocket.send(HEARTBEAT_REQUEST);
@@ -249,14 +251,14 @@ export function createRoomSocket(roomId: string, runtimeOverrides?: RoomSocketRu
       } else {
         onSilence();
       }
-    }, HEARTBEAT_TIMEOUT_MS);
+    }, patienceMs);
   };
 
   const scheduleBeat = (currentSocket: WebSocket, onSilence: () => void) => {
     heartbeatTimer = window.setTimeout(() => beat(currentSocket, onSilence), HEARTBEAT_INTERVAL_MS);
   };
 
-  let checkConnection = () => {};
+  let checkConnection = (_patienceMs?: number) => {};
 
   const connect = () => {
     if (finished) {
@@ -284,7 +286,7 @@ export function createRoomSocket(roomId: string, runtimeOverrides?: RoomSocketRu
         handleDisconnect('close');
         currentSocket.close();
       };
-      checkConnection = () => beat(currentSocket, onSilence);
+      checkConnection = (patienceMs) => beat(currentSocket, onSilence, patienceMs);
       scheduleBeat(currentSocket, onSilence);
 
       const recovered = hasConnected;
@@ -412,6 +414,9 @@ export function createRoomSocket(roomId: string, runtimeOverrides?: RoomSocketRu
 
       if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify(message));
+        if (event === 'chess-move') {
+          checkConnection(MOVE_ANSWER_TIMEOUT_MS);
+        }
         return;
       }
 

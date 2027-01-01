@@ -1,4 +1,4 @@
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { expectPiece, joinAs, move, pickTimeControl } from './helpers';
 
 test('two players meet through an invite link and play a timed game', async ({ page: alice, browser }) => {
@@ -108,6 +108,49 @@ test('a dropped player gets the seat back although someone is watching', async (
   await expectPiece(carol, 'd5');
   await Promise.all(others.map((context) => context.close()));
 });
+
+/**
+ * Two players, of whom Alice can lose her connection without noticing, as on a bad Wi-Fi.
+ * From then on it carries nothing to her, and with `'both'` nothing from her either.
+ */
+async function startWithFragileConnection(alice: Page, browser: Browser) {
+  let lost: 'both' | 'answers' | null = null;
+  let connections = 0;
+  await alice.routeWebSocket(/\/ws\//, (socket) => {
+    connections += 1;
+    const isFirst = connections === 1;
+    const room = socket.connectToServer();
+    socket.onMessage((message) => { if (!isFirst || lost !== 'both') room.send(message); });
+    room.onMessage((message) => { if (!isFirst || !lost) socket.send(message); });
+  });
+  await alice.goto('/');
+  await joinAs(alice, 'Alice');
+  const context = await browser.newContext({ locale: 'en-US' });
+  const bob = await context.newPage();
+  await bob.goto(alice.url());
+  await joinAs(bob, 'Bob');
+  await expect(alice.locator('.board-stage')).toHaveAttribute('data-turn', 'you');
+  return { bob, lose: (what: 'both' | 'answers') => { lost = what; }, connections: () => connections };
+}
+
+for (const what of ['both', 'answers'] as const) {
+  test(`a move played on a dead connection still counts (lost: ${what})`, async ({ page: alice, browser }) => {
+    const { bob, lose, connections } = await startWithFragileConnection(alice, browser);
+    lose(what);
+    await move(alice, 'e2', 'e4');
+    await expect.poll(connections, { timeout: 8_000 }).toBe(2);
+    await expectPiece(bob, 'e4');
+    await expect(bob.locator('.board-stage')).toHaveAttribute('data-turn', 'you');
+    // It was played once, and the game goes on.
+    await move(bob, 'e7', 'e5');
+    await expectPiece(alice, 'e5');
+    await expectPiece(alice, 'e4');
+    await move(alice, 'g1', 'f3');
+    await expectPiece(bob, 'f3');
+    await expect(bob.locator('[data-move-row]')).toHaveCount(2);
+    await bob.context().close();
+  });
+}
 
 test('players who turn on their cameras see each other', async ({ page: alice, browser }) => {
   await alice.goto('/');
