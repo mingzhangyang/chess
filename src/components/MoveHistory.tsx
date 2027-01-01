@@ -127,7 +127,7 @@ export const MoveHistory = React.memo(function MoveHistory({
         aria-label={t('single.moveHistory')}
         className={compact
           ? 'flex min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
-          : 'min-h-0 flex-1 overflow-y-auto text-sm text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'}
+          : 'thin-scrollbar min-h-0 flex-1 overflow-y-auto text-sm text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'}
       >
         {rows.length === 0 ? (
           <span className="text-[var(--text-muted)]">{t('single.noMoves')}</span>

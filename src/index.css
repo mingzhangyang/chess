@@ -165,6 +165,21 @@ body {
   outline-offset: 2px;
 }
 
+/* A narrow scrollbar in the colors of the theme. */
+.thin-scrollbar {
+  --thumb: color-mix(in srgb, var(--text-muted) 30%, transparent);
+  padding-inline-end: 4px;
+}
+.thin-scrollbar:hover {
+  --thumb: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+.thin-scrollbar::-webkit-scrollbar { width: 6px; }
+.thin-scrollbar::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--thumb); }
+/* Firefox. Elsewhere these would win over the rules above, and be wider. */
+@supports not selector(::-webkit-scrollbar) {
+  .thin-scrollbar { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+}
+
 @keyframes enterFadeUp {
   from {
     opacity: 0;

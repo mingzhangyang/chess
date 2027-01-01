@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { joinAs, move, pickTimeControl } from './helpers';
 
-interface Frame { ring: number; row: number; label: number | null; labels: number; changing: string[] }
+interface Frame { glow: number; row: number; label: number | null; labels: number; changing: string[] }
 
 /** Records White's side of the board on every frame, while `act` passes the turn on. */
 async function record(page: Page, act: () => Promise<void>): Promise<Frame[]> {
@@ -9,8 +9,9 @@ async function record(page: Page, act: () => Promise<void>): Promise<Frame[]> {
     const frames: unknown[] = [];
     Object.assign(window, { frames });
     const alpha = (color: string) => {
-      const parts = color.match(/[\d.]+/g)!.map(Number);
-      return parts.length > 3 ? parts[3] : 1;
+      // Near its end a transition has values such as 1.3e-9.
+      const [, shown] = color.match(/[,/] ([\d.e-]+)\)/) ?? [];
+      return color.startsWith('rgb(') || shown === undefined ? 1 : Number(shown);
     };
     const sample = () => {
       const row = document.querySelector('[data-player="w"]')!;
@@ -18,14 +19,14 @@ async function record(page: Page, act: () => Promise<void>): Promise<Frame[]> {
       const board = document.querySelector('.board-stage .chess-board-frame')!;
       const isChanging = (element: Element | null, property: string) => !!element?.getAnimations()
         .some((animation) => (animation as CSSTransition).transitionProperty === property);
-      const [ring] = getComputedStyle(board).boxShadow.match(/rgba?\([^)]*\)[^,]*2px/) ?? ['rgba(0, 0, 0, 0)'];
+      const [glow] = getComputedStyle(board).boxShadow.match(/^[a-z]+\([^)]*\)/)!;
       frames.push({
-        ring: alpha(ring.match(/rgba?\([^)]*\)/)![0]),
+        glow: alpha(glow),
         row: alpha(getComputedStyle(row).backgroundColor),
         label: label && Number(getComputedStyle(label).opacity),
         labels: document.querySelectorAll('.board-turn:not([data-leaving])').length,
         changing: [
-          ...(isChanging(board, 'box-shadow') ? ['ring'] : []),
+          ...(isChanging(board, 'box-shadow') ? ['glow'] : []),
           ...(isChanging(row, 'background-color') ? ['row'] : []),
           ...(isChanging(label, 'opacity') ? ['label'] : []),
         ],
@@ -64,13 +65,14 @@ test('the turn passes to the other side in one gradual change', async ({ page, b
 
   // The frame, the row and the label change gradually, and together. Asks for the transitions,
   // because a slow machine may draw no frame in between.
-  expect(frames.map((frame) => frame.changing)).toContainEqual(['ring', 'row', 'label']);
+  expect(frames.map((frame) => frame.changing)).toContainEqual(['glow', 'row', 'label']);
   // They never go back on the way, and only one side is announced at a time.
-  const rings = frames.map((frame) => frame.ring);
-  expect(rings.every((ring, index) => index === 0 || ring <= rings[index - 1] + 0.001)).toBe(true);
+  const glows = frames.map((frame) => frame.glow);
+  expect(glows.every((glow, index) => index === 0 || glow <= glows[index - 1] + 0.001)).toBe(true);
   expect(Math.max(...frames.map((frame) => frame.labels))).toBe(1);
-  expect(frames[0]).toMatchObject({ ring: 1, label: 1, labels: 1 });
-  expect(frames.at(-1)).toMatchObject({ ring: 0, row: 0, label: null, labels: 1 });
+  expect(frames[0]).toMatchObject({ label: 1, labels: 1 });
+  expect(glows[0]).toBeGreaterThan(0.3);
+  expect(frames.at(-1)).toMatchObject({ glow: 0, row: 0, label: null, labels: 1 });
 });
 
 test('the frame, the rows and the labels change at the same pace, after the piece has set off', async ({ page }) => {
@@ -87,13 +89,21 @@ test('the frame, the rows and the labels change at the same pace, after the piec
   expect(await timing('.board-turn')).toEqual(frame);
 });
 
+test('the board glows on your turn, without a line around it', async ({ page, browser }) => {
+  await startGame(page, browser);
+  const shadow = await page.locator('.board-stage .chess-board-frame').evaluate((board) => getComputedStyle(board).boxShadow);
+  // Offsets, blur and spread of the first shadow: a blur of 0 would be a line.
+  const [, blur] = /^[^)]*\) 0px 0px ([\d.]+)px/.exec(shadow)!;
+  expect(parseFloat(blur)).toBeGreaterThan(8);
+});
+
 test('with reduced motion the turn changes at once', async ({ page, browser }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await startGame(page, browser);
   const frames = await record(page, () => move(page, 'e2', 'e4'));
-  expect(frames[0].ring).toBe(1);
-  expect(frames.at(-1)!.ring).toBe(0);
-  expect(between(frames.map((frame) => frame.ring), 0.05, 0.95)).toBe(0);
+  expect(frames.at(-1)!.glow).toBe(0);
+  // Only the full glow or none.
+  expect(new Set(frames.map((frame) => frame.glow)).size).toBe(2);
   expect(between(frames.map((frame) => frame.label), 0.05, 0.95)).toBe(0);
   expect(frames.flatMap((frame) => frame.changing)).toEqual([]);
 });
