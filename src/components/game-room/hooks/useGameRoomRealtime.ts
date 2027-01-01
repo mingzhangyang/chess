@@ -17,6 +17,7 @@ import { getResumeToken } from '../../../utils/resumeToken';
 
 interface PendingMove {
   requestId: string;
+  previousFen: string;
   optimisticFen: string;
   lastMove: LastMove;
 }
@@ -172,6 +173,7 @@ export function useGameRoomRealtime({
   const currentColor = myColor;
   const pendingRoomActionRef = useRef<PendingRoomAction | null>(null);
   const gameEndedRef = useRef(false);
+  const isRejoiningRef = useRef(false);
   const iceServersWaiterRef = useRef<((servers: RTCIceServer[]) => void) | null>(null);
   const loadIceServers = useCallback(() => new Promise<RTCIceServer[]>((resolve) => {
     iceServersWaiterRef.current = resolve;
@@ -222,7 +224,7 @@ export function useGameRoomRealtime({
         const id = activeSocket.id ?? null;
         clientIdRef.current = id;
         setClientId(id);
-        pendingMoveRef.current = null;
+        isRejoiningRef.current = recovered;
         setConnectionBanner(recovered ? t('game.reconnected') : null);
         telemetry.info('socket-connected', { recovered });
         activeSocket.emit('join-room', {
@@ -306,7 +308,18 @@ export function useGameRoomRealtime({
         }
         setMoveFrom(null);
         clearInvalidMoveHighlight();
+        // The last connection took a move with it, or only the answer to one. Play
+        // the move again if the room still waits for it.
+        const unansweredMove = isRejoiningRef.current ? pendingMoveRef.current : null;
+        isRejoiningRef.current = false;
         pendingMoveRef.current = null;
+        if (unansweredMove && !result && syncedGame?.turn() === myColor && syncedGame.fen() === unansweredMove.previousFen) {
+          const { requestId, optimisticFen, lastMove } = unansweredMove;
+          pendingMoveRef.current = unansweredMove;
+          setGame(new Chess(optimisticFen));
+          setLastMove(lastMove);
+          socketRef.current?.emit('chess-move', { requestId, fen: optimisticFen });
+        }
         setConnectionBanner(null);
         for (const user of roomUsers) {
           if (user.role === 'player' && !user.agent && user.id !== clientIdRef.current) {

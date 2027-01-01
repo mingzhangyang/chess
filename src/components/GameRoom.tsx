@@ -140,7 +140,7 @@ export default function GameRoom({
   const controlsToggleButtonRef = useRef<HTMLButtonElement>(null);
   const { focused, setFocused, entryRef } = useBoardFocus(isDesktopLayout, controlsToggleButtonRef);
   const controlsCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingMoveRef = useRef<{ requestId: string; optimisticFen: string; lastMove: LastMove } | null>(null);
+  const pendingMoveRef = useRef<{ requestId: string; previousFen: string; optimisticFen: string; lastMove: LastMove } | null>(null);
   const moveRequestCounterRef = useRef(0);
 
   // The FEN-loaded game has no move history, so endings such as threefold

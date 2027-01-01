@@ -158,6 +158,7 @@ Worker security configuration:
 Worker config is in `wrangler.toml`:
 
 - Worker name: `chess`. Cloudflare Workers Builds builds and deploys this Worker from `main`. Keep the name equal to the one in the Cloudflare dashboard: with another name, `npm run worker:deploy` creates a separate, empty Worker with its own rooms and without the secrets.
+- Address: only the custom domain set up in the Cloudflare dashboard. `wrangler.toml` turns the `workers.dev` address and the preview URLs off. A copy of this project without a domain of its own needs `workers_dev = true`.
 - Worker entry: `worker/src/index.ts`
 - Durable Objects: `RoomDurableObject` for each room, `MatchmakingDurableObject` for each time control's queue of players looking for an opponent, and one `UsageDurableObject` and one `FeedbackDurableObject` for the whole site
 - Static assets binding: `ASSETS` -> `./dist`
@@ -194,7 +195,7 @@ Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
 
 The Worker can send two kinds of mail. Each is off until its address is set as a secret:
 
-- `WEEKLY_REPORT_TO`: every Monday at 01:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
+- `WEEKLY_REPORT_TO`: every Monday at 13:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
 - `FEEDBACK_NOTIFY_TO`: a mail for each new feedback, with its type.
 
 No mail holds the feedback itself, which would outlive the 180 days in a mailbox. To turn them on:

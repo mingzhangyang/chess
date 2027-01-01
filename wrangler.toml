@@ -2,6 +2,10 @@
 name = "chess"
 main = "worker/src/index.ts"
 compatibility_date = "2026-09-06"
+# Only at chess.orangely.xyz, which is set up in the Cloudflare dashboard. Without
+# the first line, each deploy would turn the workers.dev address on again.
+workers_dev = false
+preview_urls = false
 
 [vars]
 ALLOWED_ORIGINS = "https://chess.orangely.xyz"
@@ -76,10 +80,10 @@ simple = { limit = 5, period = 60 }
 [[send_email]]
 name = "EMAIL"
 
-# The weekly report: Mondays at 01:07 UTC, when the week is over. By number,
+# The weekly report: Mondays at 13:07 UTC, when the week is over. By number,
 # Monday would be 2 here.
 [triggers]
-crons = ["7 1 * * MON"]
+crons = ["7 13 * * MON"]
 
 [assets]
 directory = "./dist"
