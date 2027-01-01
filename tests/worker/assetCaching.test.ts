@@ -72,6 +72,34 @@ test('adds browser security and cache headers to html responses', async () => {
   assert.equal(response.headers.get('Cache-Control'), 'no-cache');
 });
 
+const BEACON_SOURCE = 'https://static.cloudflareinsights.com/beacon.min.js/';
+
+async function pageHeaders(headers: Record<string, string> = {}): Promise<Headers> {
+  const { env } = createEnv();
+  env.ASSETS.fetch = async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
+  return (await app.fetch(new Request('https://example.test/privacy/', { headers }), env, ctx)).headers;
+}
+
+function scriptSources(headers: Headers): string[] {
+  const directive = headers.get('Content-Security-Policy')!.split('; ').find((part) => part.startsWith('script-src '))!;
+  return directive.split(' ').slice(1);
+}
+
+test('pages may run the script of Cloudflare Web Analytics and no other script from elsewhere', async () => {
+  assert.deepEqual(scriptSources(await pageHeaders()), ["'self'", "'wasm-unsafe-eval'", BEACON_SOURCE]);
+});
+
+test('pages do not run it in a browser that asks not to be tracked', async () => {
+  for (const signal of ['Sec-GPC', 'DNT']) {
+    assert.deepEqual(scriptSources(await pageHeaders({ [signal]: '1' })), ["'self'", "'wasm-unsafe-eval'"], signal);
+    assert.ok(scriptSources(await pageHeaders({ [signal]: '0' })).includes(BEACON_SOURCE), signal);
+  }
+});
+
+test('the address of a page, which can hold a room id, is in no Referer header', async () => {
+  assert.equal((await pageHeaders()).get('Referrer-Policy'), 'strict-origin');
+});
+
 test('worker and wasm assets carry COEP so they load in a cross-origin isolated page', async () => {
   // In a COEP: require-corp document the browser refuses to start a dedicated
   // worker whose script response lacks COEP. That covers the AI worker and

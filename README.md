@@ -191,6 +191,15 @@ npm run feedback -- delete <id>  # deletes it early, when its writer asks for th
 
 Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
 
+### Visit statistics
+
+Cloudflare Web Analytics counts page views, where visitors come from and how fast pages load. Cloudflare adds its script to every page by itself (the automatic setup), so there is no token in this repository. To read the numbers, open **Web Analytics** in the Cloudflare dashboard.
+
+- `worker/src/security.ts` lets browsers run this one script from elsewhere. It does not for a browser that sends Global Privacy Control or Do Not Track (`Sec-GPC: 1` or `DNT: 1`): such a browser logs a blocked script in its console and sends nothing.
+- The script leaves out the part of the address after `?`, and `Referrer-Policy: strict-origin` keeps it out of the `Referer` header. So no room ID is sent.
+- Entering a room changes the address, and the script counts that as another page view. **Visits** is the better number for how many people come.
+- If numbers stop coming, look for a blocked script in the console of a browser without these signals. The address of the script has to start with the one in `worker/src/security.ts`.
+
 ### Mails to the owner
 
 The Worker can send two kinds of mail. Each is off until its address is set as a secret:

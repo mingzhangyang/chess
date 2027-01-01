@@ -1,10 +1,15 @@
-const CONTENT_SECURITY_POLICY = [
+// Cloudflare adds the script of its Web Analytics to every page. The slash at the
+// end covers the version that follows it in the address. The script reports to
+// /cdn-cgi/rum on this site, which 'self' in connect-src covers.
+const VISIT_STATISTICS_SCRIPT = 'https://static.cloudflareinsights.com/beacon.min.js/';
+
+const contentSecurityPolicy = (allowVisitStatistics: boolean) => [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  `script-src 'self' 'wasm-unsafe-eval'${allowVisitStatistics ? ` ${VISIT_STATISTICS_SCRIPT}` : ''}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob:",
@@ -16,6 +21,7 @@ const CONTENT_SECURITY_POLICY = [
 
 export interface SecurityHeaderOptions {
   isHtml?: boolean;
+  allowVisitStatistics?: boolean;
   isSecure?: boolean;
   cacheControl?: string;
 }
@@ -67,11 +73,18 @@ export function isAllowedOrigin(request: Request, configuredOrigins?: string): b
   return normalizedRequestOrigin === new URL(request.url).origin;
 }
 
+/** Global Privacy Control or Do Not Track, as the browser sends them with each request. */
+export function declinesTracking(request: Request): boolean {
+  return request.headers.get('Sec-GPC') === '1' || request.headers.get('DNT') === '1';
+}
+
 export function withSecurityHeaders(response: Response, options: SecurityHeaderOptions = {}): Response {
   const headers = new Headers(response.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Never the full address, not even to this site: it can hold a room id, and
+  // the visit statistics are sent from every page.
+  headers.set('Referrer-Policy', 'strict-origin');
   headers.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
 
   if (options.isSecure) {
@@ -85,7 +98,7 @@ export function withSecurityHeaders(response: Response, options: SecurityHeaderO
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
 
   if (options.isHtml) {
-    headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    headers.set('Content-Security-Policy', contentSecurityPolicy(options.allowVisitStatistics ?? false));
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   }
 
