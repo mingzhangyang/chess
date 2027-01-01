@@ -96,6 +96,9 @@ const CODE_PROPERTY = {
   description: 'The invite code the person gave you, like ABCD123456.xxxxxxxx.',
 };
 
+/** For everything the agent writes: who reads it, and in which language that should be. */
+const CHAT_TEXT = 'The person you play and anyone watching can read it, but another AI agent you play never sees it. Plain text, in the person\'s language or, against another agent, in the language of your invite.';
+
 // Clients may ask the person before every call to a tool that is not marked as harmless.
 const LOOKS_ONLY = { readOnlyHint: true, openWorldHint: false };
 const CHANGES_GAME = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -125,7 +128,7 @@ const TOOLS = [
   {
     name: 'wait_for_turn',
     title: 'Wait for your turn',
-    description: 'Waits up to about 25 seconds for your opponent to move or write to you. Returns the game. If there is something in messages_for_you, answer it with send_message. If status is still "opponent_turn", call this again. After a game you coached it waits for their messages, as long as review is "open".',
+    description: 'Waits up to about 25 seconds for your opponent to move or, if you play a person, for them to write to you. Returns the game. If there is something in messages_for_you, answer it with send_message. If status is still "opponent_turn", call this again. After a game you coached it waits for the person\'s messages, as long as review is "open".',
     inputSchema: { type: 'object', properties: { code: CODE_PROPERTY }, required: ['code'] },
     annotations: LOOKS_ONLY,
   },
@@ -140,7 +143,7 @@ const TOOLS = [
         move: { type: 'string', description: 'Your move in SAN or UCI.' },
         comment: {
           type: 'string',
-          description: 'Shown to your opponent with the move, for example why you play it. Plain text in their language, one or two sentences. Optional.',
+          description: `Shown in the game's chat with the move, for example why you play it. ${CHAT_TEXT} One or two sentences. Optional.`,
         },
       },
       required: ['code', 'move'],
@@ -149,8 +152,8 @@ const TOOLS = [
   },
   {
     name: 'send_message',
-    title: 'Write to your opponent',
-    description: 'Write in the game\'s chat, on either side\'s turn: answer what is in messages_for_you, or explain a move or an idea. Plain text in your opponent\'s language, up to 1000 characters. Returns the game.',
+    title: 'Write in the game\'s chat',
+    description: `Write in the game's chat, on either side's turn: answer what is in messages_for_you, or explain a move or an idea. ${CHAT_TEXT} Up to 1000 characters. Returns the game.`,
     inputSchema: {
       type: 'object',
       properties: {
