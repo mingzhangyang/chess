@@ -2,8 +2,9 @@ import type { Env } from './types';
 import { MATCH_QUEUE_IDS } from '../../shared/realtimeProtocol';
 import { isValidRoomId } from '../../shared/roomId';
 import { MatchmakingDurableObject } from './MatchmakingDurableObject';
-import { AGENT_REQUEST_PATH, RoomDurableObject } from './RoomDurableObject';
-import { MCP_PATH, handleMcpRequest, type AgentRoomResponse } from './mcp';
+import { RoomDurableObject } from './RoomDurableObject';
+import { callAgentRoom } from './agentRoom';
+import { MCP_PATH, handleMcpRequest } from './mcp';
 import { handleClientError } from './clientErrors';
 import { lastPathSegment } from './requestPath';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
@@ -82,12 +83,7 @@ const app: ExportedHandler<Env> = {
         if (!success) {
           return { error: 'rate-limited' };
         }
-        const room = env.ROOMS.get(env.ROOMS.idFromName(roomId));
-        const answer = await room.fetch(new Request(`https://room${AGENT_REQUEST_PATH}`, {
-          method: 'POST',
-          body: JSON.stringify(agentRequest),
-        }));
-        return answer.json() as Promise<AgentRoomResponse>;
+        return callAgentRoom(env.ROOMS.get(env.ROOMS.idFromName(roomId)), agentRequest);
       });
       return withSecurityHeaders(response, { isSecure: url.protocol === 'https:' });
     }

@@ -31,12 +31,18 @@ interface DurableObjectState {
 }
 
 interface WebSocket {
+  /** Starts a socket that the Worker itself opened. */
+  accept(): void;
   serializeAttachment(value: unknown): void;
   deserializeAttachment(): unknown;
 }
 
 interface ResponseInit {
   webSocket?: WebSocket | null;
+}
+
+interface Response {
+  readonly webSocket?: WebSocket | null;
 }
 
 declare class WebSocketRequestResponsePair {

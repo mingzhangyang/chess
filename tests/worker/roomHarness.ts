@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoomDurableObject } from '../../worker/src/RoomDurableObject';
+import { callAgentRoom } from '../../worker/src/agentRoom';
+import type { AgentRoomRequest } from '../../worker/src/mcp';
 
 export interface WireEnvelope {
   type: string;
@@ -10,12 +12,35 @@ export class MockSocketEndpoint {
   peer: MockSocketEndpoint | null = null;
   readonly incoming: string[] = [];
   private attachment: unknown = null;
+  private readonly events = new EventTarget();
+  private accepted = false;
 
   send(data: string): void {
     if (!this.peer) {
       return;
     }
-    this.peer.incoming.push(data);
+    this.peer.receive(data);
+  }
+
+  private receive(data: string): void {
+    this.incoming.push(data);
+    if (this.accepted) {
+      this.events.dispatchEvent(Object.assign(new Event('message'), { data }));
+    }
+  }
+
+  /** Starts the events of a socket that the Worker opened. What came before is not lost. */
+  accept(): void {
+    this.accepted = true;
+    this.incoming.forEach((data) => this.events.dispatchEvent(Object.assign(new Event('message'), { data })));
+  }
+
+  addEventListener(type: string, listener: (event: Event) => void): void {
+    this.events.addEventListener(type, listener);
+  }
+
+  dispatch(event: Event): void {
+    this.events.dispatchEvent(event);
   }
 
   /** The server closing its end. Browsers report the close back to the room later. */
@@ -23,6 +48,7 @@ export class MockSocketEndpoint {
 
   close(code?: number, reason?: string): void {
     this.closed = { code, reason };
+    this.peer?.dispatch(new Event('close'));
   }
 
   serializeAttachment(value: unknown): void {
@@ -70,6 +96,8 @@ export class MockDurableObjectStorage {
 export class MockDurableObjectState {
   readonly storage = new MockDurableObjectStorage();
   autoResponse: { request: string; response: string } | null = null;
+  /** The object that runs at the moment. After hibernation it is a new one. */
+  room: RoomDurableObject | null = null;
   private sockets: MockSocketEndpoint[] = [];
   private readonly blockers: Promise<unknown>[] = [];
 
@@ -83,6 +111,7 @@ export class MockDurableObjectState {
 
   /** A deploy or crash drops every socket without telling the room. */
   loseSockets(): void {
+    this.sockets.forEach((socket) => socket.peer?.dispatch(new Event('close')));
     this.sockets = [];
   }
 
@@ -141,8 +170,49 @@ export interface TestSession {
 
 export async function createRoom(state = new MockDurableObjectState(), env: Record<string, unknown> = {}) {
   const room = new RoomDurableObject(state as unknown as DurableObjectState, env as never);
+  state.room = room;
+  stateOf.set(room, state);
   await state.waitForReady();
   return { room, state };
+}
+
+const stateOf = new WeakMap<RoomDurableObject, MockDurableObjectState>();
+
+// Node knows neither socket pairs nor responses that carry a socket.
+const NodeResponse = globalThis.Response;
+globalThis.Response = class extends NodeResponse {
+  readonly webSocket: WebSocket | null;
+
+  constructor(body?: BodyInit | null, init?: ResponseInit) {
+    super(body, init?.status === 101 ? { ...init, status: 200 } : init);
+    this.webSocket = init?.webSocket ?? null;
+  }
+} as typeof Response;
+(globalThis as { WebSocketPair?: unknown }).WebSocketPair ??= class {
+  constructor() {
+    const { client, server } = createSocketPair();
+    return { 0: client, 1: server };
+  }
+};
+
+/** An agent's call, passed on the way the Worker does it. Whatever runs in `room` by then gets it. */
+export async function agentCall(
+  room: RoomDurableObject,
+  request: AgentRoomRequest,
+): Promise<{ error?: string; state?: Record<string, any> }> {
+  const state = stateOf.get(room)!;
+  return callAgentRoom({
+    fetch: async (input) => {
+      const response = await state.room!.fetch(input as Request);
+      const client = response.webSocket as unknown as MockSocketEndpoint | null;
+      if (client) {
+        const server = client.peer as unknown as WebSocket;
+        client.send = (data) => { state.room!.webSocketMessage(server, data); };
+        client.close = (code) => { state.room!.webSocketClose(server, code); };
+      }
+      return response;
+    },
+  }, request);
 }
 
 /** Opens a socket the way fetch() does, without joining. */

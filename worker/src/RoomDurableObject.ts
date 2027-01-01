@@ -32,6 +32,7 @@ import { COLORS, SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
 import { AgentSeat, normalizeAgentMessage, sameSecret } from './AgentSeat';
+import { AGENT_REQUEST_PATH, AGENT_WAIT_MS } from './agentRoom';
 import { ChatLog } from './ChatLog';
 import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { otherColor, sideToMove } from './chessRules';
@@ -62,10 +63,6 @@ const OCCUPANCY_STORAGE_KEY = 'room-occupancy';
 const AGENT_STORAGE_KEY = 'agent-seat';
 const ENDED_AGENT_GAME_STORAGE_KEY = 'ended-agent-game';
 const CHAT_STORAGE_KEY = 'chat-log';
-/** The path the Worker uses for an agent's calls. Public requests never carry it. */
-export const AGENT_REQUEST_PATH = '/agent';
-/** How long wait_for_turn holds a call open before the agent has to ask again. */
-export const AGENT_WAIT_MS = 25_000;
 /** People in a room. Players returning to their own seat are always let in. */
 export const MAX_ROOM_SESSIONS = 32;
 /** Sockets that opened but have not joined; the oldest makes way for a new one. */
