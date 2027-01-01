@@ -12,7 +12,7 @@ import { clientAddress } from './browserPost';
 import { handleClientError } from './clientErrors';
 import { handleFeedback } from './feedback';
 import { lastPathSegment } from './requestPath';
-import { isAllowedOrigin, withSecurityHeaders } from './security';
+import { declinesTracking, isAllowedOrigin, withSecurityHeaders } from './security';
 import { countFailedAgentCall, handleUsageReport } from './usage';
 import { sendWeeklyReport } from './weeklyReport';
 
@@ -148,6 +148,7 @@ const app: ExportedHandler<Env> = {
     const contentType = assetResponse.headers.get('content-type') ?? '';
     return withSecurityHeaders(assetResponse, {
       isHtml: contentType.includes('text/html'),
+      allowVisitStatistics: !declinesTracking(request),
       isSecure: url.protocol === 'https:',
       cacheControl: resolveBrowserCacheControl(url.pathname, contentType),
     });

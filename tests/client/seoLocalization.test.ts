@@ -69,3 +69,12 @@ test('localized privacy pages define canonical and hreflang metadata', () => {
     assert.match(source, /rel="alternate" hreflang="ja-JP" href="https:\/\/chess\.orangely\.xyz\/ja\/privacy\/"/);
   }
 });
+
+test('every privacy page describes the visit statistics', () => {
+  for (const directory of ['', 'zh/', 'fr/', 'es/', 'ja/']) {
+    const source = readFileSync(`public/${directory}privacy/index.html`, 'utf8');
+    const section = source.split('<section').find((part) => part.includes('Cloudflare Web Analytics')) ?? '';
+    assert.match(section, /Global Privacy Control/, directory);
+    assert.match(section, /cookie/i, directory);
+  }
+});
