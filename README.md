@@ -137,7 +137,7 @@ Worker security configuration:
 
   For local development, put them in `.dev.vars`, which git ignores.
 - `ADMIN_KEY`: opens the addresses under `/api/admin/` that give the [usage counts and the feedback](#usage-counts-and-feedback). While it is not set, they answer `404`. Use a long random value, such as the output of `openssl rand -hex 32`, and set it as a secret.
-- `FEEDBACK_NOTIFY_TO`: optional secret, the address that gets a mail when there is new feedback. It also takes the steps under [Mail about new feedback](#mail-about-new-feedback).
+- `WEEKLY_REPORT_TO` and `FEEDBACK_NOTIFY_TO`: optional secrets, the addresses for [mails to the owner](#mails-to-the-owner).
 
 ## Commands
 
@@ -190,15 +190,19 @@ npm run feedback -- delete <id>  # deletes it early, when its writer asks for th
 
 Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
 
-### Mail about new feedback
+### Mails to the owner
 
-Off by default. The mail says that there is new feedback and of which type. It does not hold the feedback itself, which would outlive the 180 days in a mailbox. To turn it on:
+The Worker can send two kinds of mail. Each is off until its address is set as a secret:
 
-1. In the Cloudflare dashboard, set up `orangely.xyz` for sending under **Email Service**, and add your own address as a verified destination address.
-2. Remove the `# ` in front of the `send_email` binding in `wrangler.toml` and deploy.
-3. Run `npx wrangler secret put FEEDBACK_NOTIFY_TO` and enter that address.
+- `WEEKLY_REPORT_TO`: every Monday at 01:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
+- `FEEDBACK_NOTIFY_TO`: a mail for each new feedback, with its type.
 
-If a mail cannot be sent, the feedback is stored all the same, and the Worker log shows `event: "feedback-mail-failed"` with the code of the error.
+No mail holds the feedback itself, which would outlive the 180 days in a mailbox. To turn them on:
+
+1. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Routing** > **Destination Addresses**, add the address and confirm it in the mail that Cloudflare sends there. An address in the domain itself first needs a routing rule that forwards it to a mailbox.
+2. Run `npx wrangler secret put WEEKLY_REPORT_TO`, or the same with `FEEDBACK_NOTIFY_TO`, and enter the address.
+
+Mails to confirmed addresses [cost nothing on any plan](https://developers.cloudflare.com/email-service/configuration/destination-addresses/#send-to-destination-addresses). The sender is in `worker/src/ownerMail.ts` and has to be in a domain with Email Routing or Email Sending. If a mail cannot be sent, the Worker log shows `event: "owner-mail-failed"` with the code of the error. To try the weekly mail without sending it, run `npx wrangler dev --var WEEKLY_REPORT_TO:you@example.com`, open `http://localhost:8787/cdn-cgi/local/scheduled` and look at the files named in the output.
 
 ### Deploying by hand
 

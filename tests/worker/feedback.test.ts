@@ -177,7 +177,7 @@ test('feedback is kept when the mail fails or is not set up', async (t) => {
   assert.equal((await failing.send(BUG)).status, 204);
   await Promise.all(failing.background);
   assert.equal((await failing.list()).length, 1);
-  assert.equal(JSON.parse(log.mock.calls[0].arguments[0]).event, 'feedback-mail-failed');
+  assert.equal(JSON.parse(log.mock.calls[0].arguments[0]).event, 'owner-mail-failed');
   assert.doesNotMatch(String(log.mock.calls[0].arguments[0]), /owner@/);
 
   for (const options of [{ notifyTo: 'owner@example.com' }, { email: { send: () => assert.fail() } }]) {

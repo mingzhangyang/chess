@@ -1,6 +1,7 @@
 // Reads the counts and the feedback of the live site. `npm run usage` and `npm run feedback`.
 import type { StoredFeedback } from '../shared/feedback';
-import { formatFeedback, formatUsage, reportedWeek } from './ownerReports';
+import { formatUsage, reportedWeek } from '../shared/usageReport';
+import { formatFeedback } from './feedbackList';
 
 const SITE = 'https://chess.orangely.xyz';
 const HELP = `npm run usage                    the last complete week against the one before

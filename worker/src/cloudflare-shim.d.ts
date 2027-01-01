@@ -69,7 +69,18 @@ declare var WebSocketPair: {
 
 type ExportedHandler<Env = unknown> = {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>;
+  scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): void | Promise<void>;
 };
+
+interface ScheduledController {
+  /** In milliseconds. */
+  readonly scheduledTime: number;
+  readonly cron: string;
+}
+
+interface SendEmail {
+  send(mail: { from: string; to: string; subject: string; text: string; html?: string }): Promise<unknown>;
+}
 
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;

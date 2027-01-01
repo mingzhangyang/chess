@@ -14,6 +14,7 @@ import { handleFeedback } from './feedback';
 import { lastPathSegment } from './requestPath';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
 import { countFailedAgentCall, handleUsageReport } from './usage';
+import { sendWeeklyReport } from './weeklyReport';
 
 const EDGE_TTL_LONG_SECONDS = 31_536_000;
 const EDGE_TTL_SHORT_SECONDS = 60;
@@ -150,6 +151,10 @@ const app: ExportedHandler<Env> = {
       isSecure: url.protocol === 'https:',
       cacheControl: resolveBrowserCacheControl(url.pathname, contentType),
     });
+  },
+
+  async scheduled(controller, env) {
+    await sendWeeklyReport(env, new Date(controller.scheduledTime));
   },
 };
 

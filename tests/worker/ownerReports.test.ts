@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatFeedback, formatUsage, reportedWeek } from '../../scripts/ownerReports';
+import { formatFeedback } from '../../scripts/feedbackList';
+import { formatUsage, reportedWeek } from '../../shared/usageReport';
 import type { StoredFeedback } from '../../shared/feedback';
 import type { UsageTotals } from '../../shared/usage';
 

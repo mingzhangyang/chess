@@ -1,5 +1,4 @@
-import { DIAGNOSTIC_FIELDS, type StoredFeedback } from '../shared/feedback';
-import { COMPUTER_LEVELS, ROOM_GAME_KINDS, dayOf, mondayOf, type UsageCounter, type UsageTotals } from '../shared/usage';
+import { COMPUTER_LEVELS, ROOM_GAME_KINDS, dayOf, mondayOf, type UsageCounter, type UsageTotals } from './usage';
 
 const DAY_MS = 86_400_000;
 
@@ -123,17 +122,4 @@ export function formatUsage(days: Record<string, UsageTotals>, week: ReportedWee
 
   lines.push('', '* Reported by browsers. Those with Global Privacy Control or Do Not Track are missing.');
   return lines.join('\n');
-}
-
-export function formatFeedback(items: readonly StoredFeedback[]): string {
-  if (items.length === 0) {
-    return 'No feedback.';
-  }
-  return items.map(({ id, createdAt, kind, text, email, diagnostics, handled }) => [
-    `${id}  ${createdAt.slice(0, 16).replace('T', ' ')} UTC  ${kind}${handled ? '  handled' : ''}`,
-    ...text.split('\n').map((line) => `  ${line}`),
-    ...(email ? [`  Answer to: ${email}`] : []),
-    ...DIAGNOSTIC_FIELDS.filter((field) => diagnostics?.[field])
-      .map((field) => `    ${field}: ${diagnostics![field].replaceAll('\n', '\n      ')}`),
-  ].join('\n')).join('\n\n');
 }

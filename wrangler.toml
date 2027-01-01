@@ -29,6 +29,9 @@ name = "FEEDBACK_LIMIT"
 namespace_id = "31001604"
 simple = { limit = 5, period = 60 }
 
+[env.dev.triggers]
+crons = []
+
 [env.dev.durable_objects]
 bindings = [
   { name = "ROOMS", class_name = "RoomDurableObject" },
@@ -69,10 +72,14 @@ name = "FEEDBACK_LIMIT"
 namespace_id = "31001602"
 simple = { limit = 5, period = 60 }
 
-# Optional: a mail whenever there is new feedback. First set up orangely.xyz for
-# sending in the Cloudflare dashboard (see README), then remove the two "# ".
-# [[send_email]]
-# name = "EMAIL"
+# For mails to the owner. None are sent until their address is set (see README).
+[[send_email]]
+name = "EMAIL"
+
+# The weekly report: Mondays at 01:07 UTC, when the week is over. By number,
+# Monday would be 2 here.
+[triggers]
+crons = ["7 1 * * MON"]
 
 [assets]
 directory = "./dist"

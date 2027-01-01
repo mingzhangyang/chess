@@ -9,10 +9,9 @@ import {
 } from '../../shared/feedback';
 import { isObjectRecord } from '../../shared/realtimeProtocol';
 import { readBrowserPost } from './browserPost';
+import { mailOwner } from './ownerMail';
 import type { Env } from './types';
 
-/** The owner's own domain, which has to be set up for sending. */
-const NOTIFY_FROM = 'feedback@orangely.xyz';
 /** Enough for the longest text in any language with everything that goes along. */
 const MAX_FEEDBACK_BYTES = 32_768;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
@@ -21,7 +20,7 @@ const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f
 
 const plainText = (text: string) => text.replace(CONTROL_CHARACTERS, '');
 
-function feedbackObject(env: Env) {
+export function feedbackObject(env: Env) {
   return env.FEEDBACK.get(env.FEEDBACK.idFromName('feedback'));
 }
 
@@ -53,24 +52,6 @@ function parseFeedback(value: Record<string, unknown>): Feedback | null {
   };
 }
 
-/** Tells the owner that there is something to read. The feedback itself stays here, so that it is gone after 180 days. */
-async function notifyOwner(env: Env, kind: FeedbackKind): Promise<void> {
-  if (!env.EMAIL || !env.FEEDBACK_NOTIFY_TO) {
-    return;
-  }
-  try {
-    await env.EMAIL.send({
-      from: NOTIFY_FROM,
-      to: env.FEEDBACK_NOTIFY_TO,
-      subject: `Cloud Chess Room: new feedback (${kind})`,
-      text: 'Read it with: npm run feedback',
-    });
-  } catch (error) {
-    // Only the code, such as E_SENDER_NOT_VERIFIED. The message can name the address.
-    console.error(JSON.stringify({ event: 'feedback-mail-failed', code: isObjectRecord(error) ? error.code : undefined }));
-  }
-}
-
 export async function handleFeedback(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const post = await readBrowserPost(request, env, { limiter: env.FEEDBACK_LIMIT, maxBytes: MAX_FEEDBACK_BYTES });
   if ('refusal' in post) {
@@ -86,7 +67,11 @@ export async function handleFeedback(request: Request, env: Env, ctx: ExecutionC
   }
   const response = await feedbackObject(env).fetch('https://feedback/', { method: 'POST', body: JSON.stringify(feedback) });
   if (response.ok) {
-    ctx.waitUntil(notifyOwner(env, feedback.kind));
+    // The feedback itself stays here, so that it is gone after 180 days.
+    ctx.waitUntil(mailOwner(env, env.FEEDBACK_NOTIFY_TO, {
+      subject: `Cloud Chess Room: new feedback (${feedback.kind})`,
+      text: 'Read it with: npm run feedback',
+    }));
   }
   return response;
 }

@@ -38,10 +38,10 @@ export interface TurnSecrets {
   TURN_KEY_API_TOKEN?: string;
 }
 
-/** Without the key nobody can read the counts or the feedback. Without the rest there is no mail about feedback. */
+/** Without the key nobody can read the counts or the feedback. Each address turns on one kind of mail to the owner. */
 export interface OwnerSettings {
   ADMIN_KEY?: string;
-  EMAIL?: { send(mail: { from: string; to: string; subject: string; text: string }): Promise<unknown> };
+  WEEKLY_REPORT_TO?: string;
   FEEDBACK_NOTIFY_TO?: string;
 }
 
