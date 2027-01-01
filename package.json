@@ -12,6 +12,8 @@
     "lint": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test": "node --import tsx --test tests/**/*.test.ts",
+    "usage": "node --env-file-if-exists=.env.local --import tsx scripts/owner.ts usage",
+    "feedback": "node --env-file-if-exists=.env.local --import tsx scripts/owner.ts feedback",
     "worker:dev": "wrangler dev --env dev",
     "worker:dev:build": "npm run build && wrangler dev --env dev",
     "worker:typegen": "wrangler types --include-runtime=false",

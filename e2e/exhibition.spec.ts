@@ -98,6 +98,18 @@ test('after a reload the host still has the invites, ends the game and starts an
   await expect(page.getByText(/Server error/)).toHaveCount(0);
 });
 
+test('the invites say which agent got its message and is awaited', async ({ page, request }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { black } = await openExhibition(page);
+  await expect(page.getByText('Not here yet')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Copy message for Black' }).click();
+  await expect(page.getByText('Not here yet')).toHaveCount(1);
+  await expect(page.getByText('Waiting…', { exact: true })).toHaveCount(1);
+  await callTool(request, 'join_game', { code: black, name: 'Claude' });
+  await expect(page.getByText('Waiting…', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Not here yet')).toHaveCount(1);
+});
+
 test('before an agent joins the host can go back to playing', async ({ page, request }) => {
   const { black } = await openExhibition(page);
   await page.getByRole('button', { name: 'Opponent', exact: true }).click();

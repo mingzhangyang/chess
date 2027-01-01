@@ -10,6 +10,7 @@ import {
   setupToFen, toggleCastling, withTurn, type PieceCode, type PositionSetup,
 } from '../utils/positionSetup';
 import { sharePosition, type ShareResult } from '../utils/sharePosition';
+import { countOnce } from '../utils/usage';
 import { useMaxBoardSize } from '../utils/useMaxBoardSize';
 import { useBoardTilt } from '../hooks/useBoardAppearance';
 import { AccessibleChessboard } from './AccessibleChessboard';
@@ -44,6 +45,9 @@ export default function PositionSetupRoom({ initialFen, fromLink, startEditing, 
   const [tool, setTool] = useState<PieceCode | null>('wP');
   const [bottom, setBottom] = useState<Color>(setup.turn);
   const [shareStatus, setShareStatus] = useState<{ message: string; url?: string } | null>(null);
+  useEffect(() => {
+    if (editing) countOnce('feature/position-setup');
+  }, [editing]);
   const fen = setupToFen(setup);
   const error = useMemo(() => setupError(fen), [fen]);
   const possible = possibleCastling(setup.pieces);

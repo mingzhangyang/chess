@@ -1,7 +1,9 @@
-import { Bot, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bot, LoaderCircle, X } from 'lucide-react';
 import { formatAgentCode } from '../../shared/agentCode';
 import { AGENT_ROLES, type AgentInvitePayload, type AgentRole, type PlayerColor, type RoomUser } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
+import { countUsage } from '../utils/usage';
 import { CopyButton } from './CopyButton';
 
 /** The address an agent's MCP client connects to. */
@@ -55,12 +57,37 @@ interface AgentInvitePanelProps {
 const BUTTON = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors';
 const TO_COPY = 'select-all break-all rounded-lg border border-[var(--panel-border)] p-2 font-mono text-xs text-[var(--text-primary)]';
 
+const Spinner = () => <LoaderCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent)] motion-safe:animate-spin" />;
+
+/** What comes after copying. It stays, for the player is away at their agent for a while. */
+function AgentAwaited() {
+  const { t } = useI18n();
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // On a phone it appears below what is in view.
+    // In braces: newer browsers return a promise here, which React would call as the cleanup.
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <p ref={ref} className="flex items-start gap-2 text-[var(--text-primary)]">
+      <span className="flex h-[1lh] items-center"><Spinner /></span>
+      {t('agent.sentAwaited')}
+    </p>
+  );
+}
+
 /**
  * Lets a player bring their own AI agent to the empty seat, or two agents to watch.
  * Those two can stop at any time, so for them the panel stays during the game.
  */
 export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite }: AgentInvitePanelProps) {
   const { t } = useI18n();
+  const [copiedMessages, setCopiedMessages] = useState<readonly string[]>([]);
+  const noteCopy = (message: string) => {
+    // Once per game: two agents take two messages, and a message can be copied again.
+    if (!invites.some(({ secret }) => copiedMessages.some((copied) => copied.includes(secret)))) countUsage('agent/copied');
+    setCopiedMessages([...copiedMessages, message]);
+  };
   const cancel = isSeatReserved && (
     <button type="button" onClick={onCancelInvite} className={`button-neutral ${BUTTON}`}>
       <X aria-hidden="true" className="h-4 w-4" />
@@ -91,13 +118,15 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
     const message = agentInviteMessage(t, window.location.origin, roomId, invite);
     const agent = isExhibition ? agentOf(invite.color) : undefined;
     const side = sideName(t, invite.color);
+    const isAwaited = !agent && copiedMessages.includes(message);
     return (
       <div key={invite.color} className="flex flex-col gap-2">
         {isExhibition && (
           <p className="flex items-baseline justify-between gap-2">
             <strong className="min-w-0 truncate text-[var(--text-primary)]">{agent ? `${side} · ${agent.name}` : side}</strong>
-            <span className={`shrink-0 text-xs ${agent?.quiet ? 'font-semibold text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>
-              {t(!agent ? 'agent.seatAwaited' : agent.quiet ? 'agent.seatQuiet' : 'agent.seatPlaying')}
+            <span className={`flex shrink-0 items-center gap-1 text-xs ${agent?.quiet ? 'font-semibold text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>
+              {isAwaited && <Spinner />}
+              {t(!agent ? (isAwaited ? 'agent.seatSent' : 'agent.seatAwaited') : agent.quiet ? 'agent.seatQuiet' : 'agent.seatPlaying')}
             </span>
           </p>
         )}
@@ -114,8 +143,10 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
             copied: t('agent.copied'),
             failed: t('agent.copyFailed'),
           }}
-          className={`${agent && !agent.quiet ? 'button-neutral' : 'button-accent'} ${BUTTON}`}
+          onCopied={() => noteCopy(message)}
+          className={`${isAwaited || (agent && !agent.quiet) ? 'button-neutral' : 'button-accent'} ${BUTTON}`}
         />
+        {isAwaited && !isExhibition && <AgentAwaited />}
       </div>
     );
   };

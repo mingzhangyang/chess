@@ -6,6 +6,7 @@ import { BoardPiece } from './BoardPiece';
 import { useI18n } from '../i18n/I18nContext';
 import { useMaxBoardSize } from '../utils/useMaxBoardSize';
 import { useBoardTilt } from '../hooks/useBoardAppearance';
+import { countOnce } from '../utils/usage';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
 import { CircleStop, Flag, Handshake, Trophy } from 'lucide-react';
@@ -126,7 +127,11 @@ export function BoardStage({
   }), [bottom, drawing, cleared, reviewLabel, exitReview]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
-  const size = useMaxBoardSize(viewport, useBoardTilt()?.aspect ?? 1, expanded ? Infinity : undefined);
+  const tilt = useBoardTilt();
+  const size = useMaxBoardSize(viewport, tilt?.aspect ?? 1, expanded ? Infinity : undefined);
+  useEffect(() => {
+    if (tilt) countOnce('feature/tilted-board');
+  }, [tilt]);
   const balance = materialBalance(fen);
   const turn = fen.split(' ')[1];
   const shownResult = finished ? result : undefined;

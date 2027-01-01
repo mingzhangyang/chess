@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createErrorReporter, type ErrorReport } from '../../src/utils/errorReporting';
+import { createErrorReporter, recentErrors, reportError, type ErrorReport } from '../../src/utils/errorReporting';
 
 function setup() {
   const sent: ErrorReport[] = [];
@@ -36,4 +36,12 @@ test('long messages fit the limit of the endpoint', () => {
   error.stack = '棋'.repeat(50_000);
   report('huge', error);
   assert.ok(new TextEncoder().encode(JSON.stringify(sent[0])).length <= 8_192);
+});
+
+test('the last errors are kept for feedback, without room ids', () => {
+  for (let i = 0; i < 8; i += 1) reportError('odd', new Error(`e${i} at /?room=ABCDEFGHJK`));
+  reportError('odd', new Error('e7 at /?room=ABCDEFGHJK'));
+  assert.deepEqual(recentErrors(), [3, 4, 5, 6, 7].map((i) => `odd: Error: e${i} at /?room=…`));
+  reportError('long', 'x'.repeat(5_000));
+  assert.ok(recentErrors().at(-1)!.length <= 320);
 });

@@ -14,11 +14,12 @@ interface CopyButtonProps {
   labels: Record<CopyState, string>;
   /** Shows only the icon. */
   isIconOnly?: boolean;
+  onCopied?: () => void;
   className: string;
 }
 
 /** Copies a text and says so itself, where the player is looking. */
-export function CopyButton({ text, labels, isIconOnly = false, className }: CopyButtonProps) {
+export function CopyButton({ text, labels, isIconOnly = false, onCopied, className }: CopyButtonProps) {
   const [state, copy] = useCopy();
   const Icon = ICONS[state];
   const label = labels[state];
@@ -26,7 +27,7 @@ export function CopyButton({ text, labels, isIconOnly = false, className }: Copy
     <>
       <button
         type="button"
-        onClick={() => void copy(text)}
+        onClick={() => void copy(text).then((isCopied) => isCopied && onCopied?.())}
         className={className}
         title={isIconOnly ? label : undefined}
         aria-label={isIconOnly ? label : undefined}

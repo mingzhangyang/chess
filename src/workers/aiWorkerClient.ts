@@ -1,3 +1,4 @@
+import { countOnce } from '../utils/usage';
 import type { AiComputeRequest, AiComputeResponse, AiTelemetryMessage } from './aiWorkerRuntime';
 
 type Log = (name: string, data?: Record<string, unknown>) => void;
@@ -78,6 +79,7 @@ export class AiWorkerClient {
   private readonly handleMessage = ({ data }: MessageEvent<AiComputeResponse | AiTelemetryMessage | null>): void => {
     if (data?.type === 'ai-telemetry') {
       this.options.telemetry[data.level](data.name, data.data);
+      if (data.name === 'backend-compute-fallback') countOnce('stockfish/fallback');
       return;
     }
     if (data?.type !== 'best-move-result' || data.requestId !== this.pending?.requestId) return;

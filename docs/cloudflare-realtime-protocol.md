@@ -77,7 +77,7 @@ A seated player can bring their own AI agent (Claude, ChatGPT and others) to the
 - After the game `wait_for_turn` returns at once for an opponent. For a coach it waits for messages, once the coach has been told that the game is over. `review` is `open` until the player has not written for 10 minutes, then `closed`, and `open` again when they write. A rematch ends it.
 - The agent sees `opponent.away_minutes` while its opponent is away.
 - `request-undo` in a room with an agent, or reserved for one, needs no consent. It takes back the player's last move at once, along with the agent's reply if there is one. The next answers to the agent carry `moves_taken_back: true` until it moves again. A move it chose before it was told is refused with `moves-taken-back`, because it may be legal in the new position too.
-- An agent cannot answer draw requests, and its opponent cannot restart mid-game while the agent is present. After the game, restarting clears the seat: the next game needs a new invite. With the old code `get_state` and `wait_for_turn` still return how that game ended, until the next game with an agent is restarted too.
+- An agent cannot answer draw requests, and its opponent cannot restart mid-game while the agent is present. After the game, restarting clears the seat: the next game needs a new invite. The page asks for it right after `request-reset`, for the same role. With the old code `get_state` and `wait_for_turn` still return how that game ended, until the next game with an agent is restarted too.
 - 60 calls per agent per minute, and 600 per client address (`AGENT_CALL_LIMIT` in `wrangler.toml`); more get `rate-limited`. A wrong code is answered without storing anything.
 - Agents get no calls: clients send no signaling to a user with `agent: true`, and turn the camera off when one takes the other seat.
 - The guide for agents is the static page `/agents/` (`public/agents/index.html`). The invite message and the MCP server's instructions link to it. Keep it in step with the tools and errors here.
@@ -149,6 +149,53 @@ The Worker logs these events as JSON (`worker/src/eventLog.ts`). They contain no
 - Closing the tab counts as `dropped`. `left` and `cancelled` mean that the player pressed the button.
 - A deploy drops every connection without a `player-away`. The players then return with an `awayMs` close to 0.
 - An undone and replayed first move writes `game-started` again.
+
+## Usage counts
+
+Apart from the log, the site adds up how often things happen. One `UsageDurableObject` keeps a total per counter and UTC day, and nothing else, for an unlimited time. `shared/usage.ts` lists all counters. Counting never delays or fails a game: if it breaks, the log shows `usage-count-failed`.
+
+| Counters | Counted by | Go up |
+| --- | --- | --- |
+| `match/*` | queue | Once per player: `entered`, then `matched`, `cancelled` or `dropped`. A full queue counts as `dropped` |
+| `agent/invited`, `joined`, `ten-moves` | room | Once per game. `joined` once every invited agent is there, `ten-moves` after ten moves by each side |
+| `agent/copied` | browser | When the message for the agent is copied, once per game |
+| `game-started/*` | room, or browser against the computer | Once per game, when both sides have moved |
+| `game-finished/*` | room, or browser against the computer | Once per started game, when it ends by mate, a draw, resigning or time. Not when a win is claimed because the other player is gone, and not when the host stops a game between agents |
+| `connection/*` | room | With `player-away` (`left` or `dropped`) and `player-returned` in the log |
+| `client-error/*` | Worker | With each report to `/api/client-errors`, by name. Unknown names count as `other` |
+| `agent-error/*` | Worker | With each error that a tool of `/mcp` answers, by its code |
+| `feature/video-call` | room | When a call is answered, once per game |
+| `feature/*`, `stockfish/fallback` | browser | At most once per page load |
+| `visit/*`, `device/*`, `language/*` | browser | Together, at most once per week and browser. The browser keeps the Monday of that week in `localStorage` as `usage-week` and sends only `new` or `returning` |
+
+- The kind of a game is settled when it starts: `friends`, `random`, `agent-opponent`, `agent-coach`, `agent-watch`, or the computer's level. Taking back moves does not start it again.
+- A phone is a touch device whose screen is less than 768 pixels wide on its shorter side. All others count as `desktop`.
+- A browser with Global Privacy Control or Do Not Track reports nothing, and remembers no week. Offline, nothing is counted, and it is not made up for later.
+- `POST /api/usage` takes a JSON array of one to five counters from the browser's part of the list. Anything else is refused with `400`. Crawlers are answered but not counted.
+
+## Feedback
+
+`POST /api/feedback` takes `kind` (`bug`, `idea` or `other`), `text` (up to 4,000 characters), and optionally `email` and `diagnostics` (`version`, `page`, `browser`, `language`, `screen` and `errors`, all as text). It answers `204`. Control characters are removed, and everything is treated as plain text. `website` is a field that people do not see: if it is filled in, the answer is the same, but nothing is stored.
+
+One `FeedbackDurableObject` keeps the feedback with the time it came. Its alarm deletes each one after 180 days. It takes 200 per day, then answers `503`.
+
+## Addresses for the owner
+
+They need `Authorization: Bearer <ADMIN_KEY>`. Without that secret in the Worker they answer `404`, with a wrong key `401`.
+
+- `GET /api/admin/usage?from=2027-01-04&to=2027-01-10`: `{ "days": { "2027-01-04": { "visit/new": 3 } } }`
+- `GET /api/admin/feedback`: `{ "feedback": [...] }`, the newest 500, newest first
+- `POST /api/admin/feedback` with `{ "id": "..." }`: marks it as handled. `DELETE` deletes it.
+
+## Limits for requests from browsers
+
+`/api/client-errors`, `/api/usage` and `/api/feedback` accept only `POST` with an `Origin` that is allowed and a `Content-Length` within the limit.
+
+| Address | Size | Per address and minute |
+| --- | --- | --- |
+| `/api/client-errors` | 8,192 bytes | 20 |
+| `/api/usage` | 1,024 bytes | 60, together with failed calls of agents, which are not counted beyond that |
+| `/api/feedback` | 32,768 bytes | 5 |
 
 ## Validation Bounds
 - Max inbound websocket message size: `64,000` bytes.

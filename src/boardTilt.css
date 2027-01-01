@@ -5,8 +5,8 @@
 }
 
 /* The frame gives way to a rim around the squares and the front of the board
-   below it. Both lie in the tilted plane, and so does the outline that shows
-   whose turn it is or that the board is being drawn on. */
+   below it. Both lie in the tilted plane, and so do the glow on your turn and
+   the outline that shows that the board is being drawn on. */
 .board-stage .chess-board-frame:has([data-board-view="tilted"]),
 .chess-board-frame:has([data-board-view="tilted"]) {
   padding: 0;
@@ -27,11 +27,10 @@
 [data-board-view="tilted"] [id$="-board"]::before {
   border-radius: 0.8cqw 0.8cqw 0 0;
   background: linear-gradient(100deg, color-mix(in srgb, var(--board-wood) 86%, #fff), var(--board-wood) 45%, color-mix(in srgb, var(--board-wood) 90%, #fff));
-  box-shadow: inset 0 0 0 0.35cqw var(--turn-color, rgb(255 255 255 / 14%));
+  box-shadow: 0 0 1.125rem 0.125rem var(--turn-glow, transparent), inset 0 0 0 0.35cqw var(--rim-line, rgb(255 255 255 / 14%));
   transition: box-shadow var(--turn-change);
 }
-.board-stage:is([data-turn="you"], [data-drawing]) [data-board-view="tilted"] { --turn-color: var(--accent); }
-.board-stage[data-turn="you"][data-check] [data-board-view="tilted"] { --turn-color: var(--danger); }
+.board-stage[data-drawing] [data-board-view="tilted"] { --rim-line: var(--accent); }
 [data-board-view="tilted"] [id$="-board"]::after {
   top: calc(100% + var(--rim));
   bottom: auto;

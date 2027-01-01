@@ -213,11 +213,42 @@ test('an agent invited as a coach stays after the game to go over it', async ({ 
   await callTool(request, 'send_message', { code, text: 'You gave up too early.' });
   await expect(page.getByText('You gave up too early.')).toBeVisible();
 
-  // The next invite asks for a coach again.
-  await page.getByRole('button', { name: 'Rematch' }).first().click();
-  await page.getByRole('button', { name: 'Let my AI agent play' }).click();
+  // The next invite asks for a coach again, also after a reload.
+  await page.reload();
+  await page.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
   await expect(message).toContainText('coach');
   await expect(message).not.toContainText(code);
+});
+
+test('a rematch with an agent brings the next invite and waits for the agent', async ({ browser, request }) => {
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
+  const page = await (await browser.newContext({ ...phone, locale: 'en-US' })).newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'My AI agent' }).click();
+  await page.getByLabel('Your name').fill('Alice');
+  await page.getByRole('button', { name: 'Play my AI agent' }).click();
+  const message = page.getByTestId('agent-invite-message');
+  const readCode = async () => /([A-Z0-9]{10}\.[A-Za-z0-9]{32})/.exec((await message.textContent()) ?? '')![1];
+  const first = await readCode();
+  await callTool(request, 'join_game', { code: first, name: 'Claude' });
+  await expect(message).toHaveCount(0);
+  await move(page, 'e2', 'e4');
+  await callTool(request, 'wait_for_turn', { code: first });
+  await callTool(request, 'resign', { code: first });
+  await page.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
+
+  // The agent has stopped and its code is used up. Nothing else would bring it back.
+  await expect(message).toBeInViewport();
+  const second = await readCode();
+  expect(second).not.toBe(first);
+  await page.getByRole('button', { name: 'Hide controls' }).last().click();
+  await expect(page.locator('[role=status]:not([aria-hidden=true] *)', { hasText: 'Waiting for your agent to join' })).toHaveCount(1);
+  await expect(page.getByText(/Opponent disconnected/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Invite your AI agent' }).click();
+  await callTool(request, 'join_game', { code: second, name: 'Claude' });
+  await expect(message).toHaveCount(0);
+  await move(page, 'd2', 'd4');
+  expect((await callTool(request, 'wait_for_turn', { code: second })).structuredContent).toMatchObject({ status: 'your_turn', moves: '1. d4' });
 });
 
 test('a phone shows that the agent wrote something', async ({ browser, request }) => {
@@ -265,6 +296,40 @@ test('from the lobby a phone goes straight to the invite, and to the board once 
   await expect(page.getByRole('button', { name: 'Open chat' })).toBeVisible();
   await move(page, 'e2', 'e4');
   expect((await callTool(request, 'wait_for_turn', { code })).structuredContent).toMatchObject({ status: 'your_turn' });
+});
+
+test('once the message is copied, the invite keeps saying that it waits for the agent', async ({ browser, request }) => {
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
+  const page = await (await browser.newContext({ ...phone, locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] })).newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'My AI agent' }).click();
+  await page.getByLabel('Your name').fill('Alice');
+  await page.getByRole('button', { name: 'Play my AI agent' }).click();
+  const waiting = page.getByText('Waiting for your agent. Paste');
+  const copy = page.locator('button', { hasText: 'Copy message' });
+  await expect(copy).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+
+  await copy.click();
+  await expect(waiting).toBeInViewport({ ratio: 1 });
+  // It is still there when the button has long gone back.
+  await expect(copy).toBeVisible();
+  await expect(waiting).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Hide controls' }).last().click();
+  await page.getByRole('button', { name: 'Invite your AI agent' }).click();
+  await expect(waiting).toBeVisible();
+
+  // The coach's message is another one, which has not been copied yet.
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
+  await expect(page.getByTestId('agent-invite-message')).toContainText('coach');
+  await expect(waiting).toHaveCount(0);
+  await copy.click();
+  await expect(waiting).toBeVisible();
+
+  const code = /([A-Z0-9]{10}\.[A-Za-z0-9]{32})/.exec((await page.getByTestId('agent-invite-message').textContent()) ?? '')![1];
+  await callTool(request, 'join_game', { code, name: 'Claude' });
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByText('Claude (AI agent)').first()).toBeVisible();
 });
 
 test('leaving a game with an agent goes back to where it began', async ({ page }) => {

@@ -9,7 +9,8 @@ import {
 import { logEvent } from './eventLog';
 import { isInboundMessageWithinLimit } from './payloadValidation';
 import { lastPathSegment } from './requestPath';
-import type { PlayerColor, ServerEnvelope } from './types';
+import type { Env, PlayerColor, ServerEnvelope } from './types';
+import { countUsage } from './usage';
 
 /** What a socket remembers while its player waits. It is null once the player is matched or gone. */
 interface Waiting {
@@ -36,9 +37,11 @@ export const MAX_WAITING = 100;
  */
 export class MatchmakingDurableObject {
   private readonly state: DurableObjectState;
+  private readonly env: Env;
 
-  constructor(state: DurableObjectState) {
+  constructor(state: DurableObjectState, env: Env) {
     this.state = state;
+    this.env = env;
     this.state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(HEARTBEAT_REQUEST, HEARTBEAT_RESPONSE),
     );
@@ -62,6 +65,7 @@ export class MatchmakingDurableObject {
       this.close(stale, ROOM_CLOSE_CODES.joinTimeout, 'queue-full');
     }
     logEvent({ event: 'queue-entered', timeControl, waiting: this.waiting().length });
+    void countUsage(this.env, 'match/entered');
     const now = Date.now();
     this.remember(ws, { timeControl, enteredAt: now, seenAt: now, asked: false });
     this.askOthers(ws);
@@ -101,6 +105,7 @@ export class MatchmakingDurableObject {
       if (waiting) {
         const { timeControl, enteredAt } = waiting;
         logEvent({ event: 'queue-matched', timeControl, waitedMs: Date.now() - enteredAt });
+        void countUsage(this.env, 'match/matched');
       }
       this.remember(ws, null);
       this.send(ws, { type: 'match-found', payload: { roomId, color: colors[index] } });
@@ -138,6 +143,7 @@ export class MatchmakingDurableObject {
     if (waiting) {
       const { timeControl, enteredAt } = waiting;
       logEvent({ event: 'queue-left', timeControl, waitedMs: Date.now() - enteredAt, reason });
+      void countUsage(this.env, reason === 'cancelled' ? 'match/cancelled' : 'match/dropped');
       this.remember(ws, null);
     }
   }

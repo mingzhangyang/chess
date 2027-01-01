@@ -4,10 +4,12 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { I18nProvider } from './i18n/I18nContext';
 import { installErrorReporting } from './utils/errorReporting';
+import { installUsageReporting } from './utils/usage';
 import './index.css';
 
 if (import.meta.env.PROD) {
   installErrorReporting(__APP_BUILD_ID__);
+  installUsageReporting();
 }
 
 createRoot(document.getElementById('root')!).render(

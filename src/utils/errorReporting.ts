@@ -39,10 +39,21 @@ export function createErrorReporter({ build, page, send }: ErrorReporterOptions)
   };
 }
 
+const MAX_RECENT = 5;
+const MAX_RECENT_LENGTH = 320;
+let recent: string[] = [];
+
+/** The last errors on this page, for feedback. Without room ids. */
+export function recentErrors(): readonly string[] {
+  return recent;
+}
+
 let report: ReturnType<typeof createErrorReporter> | null = null;
 
 /** Reports go nowhere until `installErrorReporting` has run. */
 export function reportError(name: string, error: unknown): void {
+  const line = withoutRoomIds(`${name}: ${String(error)}`).slice(0, MAX_RECENT_LENGTH);
+  recent = [...recent.filter((other) => other !== line), line].slice(-MAX_RECENT);
   report?.(name, error);
 }
 

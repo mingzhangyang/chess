@@ -16,6 +16,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
 - Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces in eight materials, from ivory and wood to crystal and blue and white porcelain
 - Touch controls support tap or drag, off-board cancellation, optional vibration on supported devices, landscape side controls and focus mode.
+- Feedback form in the lobby, in the game menu and on the crash screen
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)
 - Localized SEO entry pages and localized privacy pages
@@ -46,7 +47,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 
 ## Let your AI agent play
 
-Choose **My AI agent** in the lobby and start: a room opens with the invite. In a friends' room without a clock, **Let my AI agent play** does the same. Add the address it shows, `https://<your site>/mcp`, to your agent as an MCP server once (in Claude, as a custom connector), then send your agent the message for this game. The agent joins with the code and plays through six tools: `join_game`, `get_state`, `wait_for_turn`, `make_move`, `send_message` and `resign`. Swap colors before the first move to play Black, or cancel the invite to give the seat to a friend. The game says so when your agent has not called for two minutes.
+Choose **My AI agent** in the lobby and start: a room opens with the invite. In a friends' room without a clock, **Let my AI agent play** does the same. Add the address it shows, `https://<your site>/mcp`, to your agent as an MCP server once (in Claude, as a custom connector), then send your agent the message for this game. The agent joins with the code and plays through six tools: `join_game`, `get_state`, `wait_for_turn`, `make_move`, `send_message` and `resign`. Swap colors before the first move to play Black, or cancel the invite to give the seat to a friend. The game says so when your agent has not called for two minutes. After the game, **Rematch** makes the next invite at once: send your agent the new message, because it has stopped and the old code is used up.
 
 Talk with your agent in the chat of the game: ask why it played a move, or what it thinks of yours. It can also add a comment to each move. The chat button shows how many messages you have not read. The agent hears only the player who invited it, and only while it keeps calling: it answers at once while it waits for you, and after its move while it is thinking. After the game it usually stops, so go on talking in its own app.
 
@@ -135,6 +136,8 @@ Worker security configuration:
   ```
 
   For local development, put them in `.dev.vars`, which git ignores.
+- `ADMIN_KEY`: opens the addresses under `/api/admin/` that give the [usage counts and the feedback](#usage-counts-and-feedback). While it is not set, they answer `404`. Use a long random value, such as the output of `openssl rand -hex 32`, and set it as a secret.
+- `WEEKLY_REPORT_TO` and `FEEDBACK_NOTIFY_TO`: optional secrets, the addresses for [mails to the owner](#mails-to-the-owner).
 
 ## Commands
 
@@ -144,6 +147,8 @@ Worker security configuration:
 - `npm run test`: run test suite
 - `npm run test:e2e`: build the app and run the browser tests in `e2e/`. Run `npx playwright install chromium` once before.
 - `npm run lint`: TypeScript type-check (`tsc --noEmit`)
+- `npm run usage`: print the usage counts of the last week
+- `npm run feedback`: list the feedback that is not handled yet
 - `npm run worker:dev`: run Cloudflare Worker locally with development WebSocket origins enabled
 - `npm run worker:typegen`: generate Worker types
 - `npm run worker:deploy`: build and deploy Worker
@@ -154,16 +159,52 @@ Worker config is in `wrangler.toml`:
 
 - Worker name: `chess`. Cloudflare Workers Builds builds and deploys this Worker from `main`. Keep the name equal to the one in the Cloudflare dashboard: with another name, `npm run worker:deploy` creates a separate, empty Worker with its own rooms and without the secrets.
 - Worker entry: `worker/src/index.ts`
-- Durable Objects: `RoomDurableObject` for each room and `MatchmakingDurableObject` for each time control's queue of players looking for an opponent
+- Durable Objects: `RoomDurableObject` for each room, `MatchmakingDurableObject` for each time control's queue of players looking for an opponent, and one `UsageDurableObject` and one `FeedbackDurableObject` for the whole site
 - Static assets binding: `ASSETS` -> `./dist`
 
 Set `ALLOWED_ORIGINS` to the deployed app origin before production use. Generated room IDs are 10 characters; shorter custom IDs are rejected to keep room IDs difficult to guess. Rooms also enforce per-room connection and per-session message limits.
+
+### Logs
 
 Errors in visitors' browsers are sent to `/api/client-errors` and appear in the Worker log with `event: "client-error"`. Reports contain no names or room IDs. Each address may send 20 per minute.
 
 The Worker log also shows how well matching works: `queue-entered`, `queue-matched`, `queue-left`, `game-started`, `player-away`, `player-returned` and `win-claimed`. They contain no names or room IDs. The [protocol notes](docs/cloudflare-realtime-protocol.md#usage-log) describe the fields. Cloudflare keeps these logs for 3 days on the free plan and 7 days on the paid plan.
 
-Typical deployment flow:
+### Usage counts and feedback
+
+The site counts how often things happen, such as games started or errors, and keeps nothing but the totals of each day. There are no cookies, no identifiers and no free text: [`shared/usage.ts`](shared/usage.ts) lists every counter. Rooms, queues and the Worker count what they see. What only the browser sees goes to `/api/usage`, unless the browser sends Global Privacy Control or Do Not Track, or is offline. The [protocol notes](docs/cloudflare-realtime-protocol.md#usage-counts) say when each counter goes up.
+
+Feedback is stored in the Worker and deleted after 180 days.
+
+To read both, put the key in `.env.local`, which git ignores, as `ADMIN_KEY=…`. Then:
+
+```bash
+npm run usage                    # the last complete week (Monday to Sunday, UTC) against the one before
+npm run usage -- now             # the current week so far
+npm run usage -- 2027-01-06      # the week of that day
+npm run feedback                 # what is not handled yet
+npm run feedback -- all          # everything of the last 180 days
+npm run feedback -- done <id>    # marks feedback as handled
+npm run feedback -- delete <id>  # deletes it early, when its writer asks for that
+```
+
+Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
+
+### Mails to the owner
+
+The Worker can send two kinds of mail. Each is off until its address is set as a secret:
+
+- `WEEKLY_REPORT_TO`: every Monday at 01:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
+- `FEEDBACK_NOTIFY_TO`: a mail for each new feedback, with its type.
+
+No mail holds the feedback itself, which would outlive the 180 days in a mailbox. To turn them on:
+
+1. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Routing** > **Destination Addresses**, add the address and confirm it in the mail that Cloudflare sends there. An address in the domain itself first needs a routing rule that forwards it to a mailbox.
+2. Run `npx wrangler secret put WEEKLY_REPORT_TO`, or the same with `FEEDBACK_NOTIFY_TO`, and enter the address.
+
+Mails to confirmed addresses [cost nothing on any plan](https://developers.cloudflare.com/email-service/configuration/destination-addresses/#send-to-destination-addresses). The sender is in `worker/src/ownerMail.ts` and has to be in a domain with Email Routing or Email Sending. If a mail cannot be sent, the Worker log shows `event: "owner-mail-failed"` with the code of the error. To try the weekly mail without sending it, run `npx wrangler dev --var WEEKLY_REPORT_TO:you@example.com`, open `http://localhost:8787/cdn-cgi/local/scheduled` and look at the files named in the output.
+
+### Deploying by hand
 
 ```bash
 npm run build

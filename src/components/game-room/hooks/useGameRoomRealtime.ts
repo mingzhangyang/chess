@@ -407,6 +407,8 @@ export function useGameRoomRealtime({
       onResetGame: () => {
         invalidatePremove();
         pendingMoveRef.current = null;
+        // The room's state follows and says who is here for the new game.
+        setOpponentSeen(false);
         const initialGame = new Chess();
         fenHistoryRef.current = [initialGame.fen()];
         setGame(initialGame);

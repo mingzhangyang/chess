@@ -1,13 +1,20 @@
 import type { Env } from './types';
 import { MATCH_QUEUE_IDS } from '../../shared/realtimeProtocol';
 import { isValidRoomId } from '../../shared/roomId';
+import { FeedbackDurableObject } from './FeedbackDurableObject';
 import { MatchmakingDurableObject } from './MatchmakingDurableObject';
 import { RoomDurableObject } from './RoomDurableObject';
+import { UsageDurableObject } from './UsageDurableObject';
+import { ADMIN_PATH, handleAdminRequest } from './admin';
 import { callAgentRoom } from './agentRoom';
 import { MCP_PATH, handleMcpRequest } from './mcp';
+import { clientAddress } from './browserPost';
 import { handleClientError } from './clientErrors';
+import { handleFeedback } from './feedback';
 import { lastPathSegment } from './requestPath';
 import { isAllowedOrigin, withSecurityHeaders } from './security';
+import { countFailedAgentCall, handleUsageReport } from './usage';
+import { sendWeeklyReport } from './weeklyReport';
 
 const EDGE_TTL_LONG_SECONDS = 31_536_000;
 const EDGE_TTL_SHORT_SECONDS = 60;
@@ -62,7 +69,7 @@ function resolveBrowserCacheControl(pathname: string, contentType: string): stri
 }
 
 const app: ExportedHandler<Env> = {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const isRealtimePath = url.pathname.startsWith('/ws/') || url.pathname.startsWith('/api/ws/');
 
@@ -79,17 +86,32 @@ const app: ExportedHandler<Env> = {
       }
       const response = await handleMcpRequest(request, async (roomId, agentRequest) => {
         // Room IDs in calls can be made up, and each one starts a room object.
-        const { success } = await env.AGENT_CALL_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+        const { success } = await env.AGENT_CALL_LIMIT.limit({ key: clientAddress(request) });
         if (!success) {
           return { error: 'rate-limited' };
         }
         return callAgentRoom(env.ROOMS.get(env.ROOMS.idFromName(roomId)), agentRequest);
-      });
+      }, (error) => ctx.waitUntil(countFailedAgentCall(request, env, error)));
       return withSecurityHeaders(response, { isSecure: url.protocol === 'https:' });
     }
 
     if (url.pathname === '/api/client-errors') {
       return withSecurityHeaders(await handleClientError(request, env), { isSecure: url.protocol === 'https:' });
+    }
+
+    if (url.pathname === '/api/usage') {
+      return withSecurityHeaders(await handleUsageReport(request, env), { isSecure: url.protocol === 'https:' });
+    }
+
+    if (url.pathname === '/api/feedback') {
+      return withSecurityHeaders(await handleFeedback(request, env, ctx), { isSecure: url.protocol === 'https:' });
+    }
+
+    if (url.pathname.startsWith(ADMIN_PATH)) {
+      return withSecurityHeaders(await handleAdminRequest(request, env), {
+        isSecure: url.protocol === 'https:',
+        cacheControl: 'no-store',
+      });
     }
 
     if (isRealtimePath) {
@@ -130,7 +152,11 @@ const app: ExportedHandler<Env> = {
       cacheControl: resolveBrowserCacheControl(url.pathname, contentType),
     });
   },
+
+  async scheduled(controller, env) {
+    await sendWeeklyReport(env, new Date(controller.scheduledTime));
+  },
 };
 
 export default app;
-export { MatchmakingDurableObject, RoomDurableObject };
+export { FeedbackDurableObject, MatchmakingDurableObject, RoomDurableObject, UsageDurableObject };

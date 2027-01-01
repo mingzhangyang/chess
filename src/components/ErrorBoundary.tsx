@@ -3,6 +3,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { reportError } from '../utils/errorReporting';
 import { getTabStorage } from '../utils/resumeToken';
 import { forgetActiveRoom, withRoom } from '../utils/roomLink';
+import { FeedbackButton } from './Feedback';
 
 function returnToLobby(): void {
   forgetActiveRoom(getTabStorage());
@@ -34,6 +35,9 @@ export function CrashScreen() {
             {t('common.reload')}
           </button>
         </div>
+        <FeedbackButton className="min-h-11 text-sm text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]">
+          {t('feedback.report')}
+        </FeedbackButton>
       </div>
     </main>
   );

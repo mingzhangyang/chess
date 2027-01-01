@@ -13,11 +13,22 @@ interface DurableObjectNamespace {
   get(id: DurableObjectId): Fetcher;
 }
 
+interface DurableObjectListOptions {
+  prefix?: string;
+  /** Included. */
+  start?: string;
+  /** Not included. */
+  end?: string;
+  limit?: number;
+  reverse?: boolean;
+}
+
 interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
   deleteAll(): Promise<void>;
+  list<T = unknown>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
   setAlarm(scheduledTime: number | Date): Promise<void>;
   deleteAlarm(): Promise<void>;
 }
@@ -58,7 +69,18 @@ declare var WebSocketPair: {
 
 type ExportedHandler<Env = unknown> = {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>;
+  scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): void | Promise<void>;
 };
+
+interface ScheduledController {
+  /** In milliseconds. */
+  readonly scheduledTime: number;
+  readonly cron: string;
+}
+
+interface SendEmail {
+  send(mail: { from: string; to: string; subject: string; text: string; html?: string }): Promise<unknown>;
+}
 
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;

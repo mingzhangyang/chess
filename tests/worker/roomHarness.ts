@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { RoomDurableObject } from '../../worker/src/RoomDurableObject';
 import { callAgentRoom } from '../../worker/src/agentRoom';
 import type { AgentRoomRequest } from '../../worker/src/mcp';
+import { recordUsage } from './usageHarness';
 
 export interface WireEnvelope {
   type: string;
@@ -78,6 +79,14 @@ export class MockDurableObjectStorage {
 
   async deleteAll(): Promise<void> {
     this.values.clear();
+  }
+
+  /** In the order of the keys, like the real one. `start` is included, `end` is not. */
+  async list<T = unknown>({ prefix = '', start = '', end, limit = Infinity, reverse = false }: DurableObjectListOptions = {}): Promise<Map<string, T>> {
+    const keys = [...this.values.keys()]
+      .filter((key) => key.startsWith(prefix) && key >= start && (end === undefined || key < end))
+      .sort();
+    return new Map((reverse ? keys.reverse() : keys).slice(0, limit).map((key) => [key, this.values.get(key) as T]));
   }
 
   get size(): number {
@@ -169,7 +178,7 @@ export interface TestSession {
 }
 
 export async function createRoom(state = new MockDurableObjectState(), env: Record<string, unknown> = {}) {
-  const room = new RoomDurableObject(state as unknown as DurableObjectState, env as never);
+  const room = new RoomDurableObject(state as unknown as DurableObjectState, { ...recordUsage().env, ...env } as never);
   state.room = room;
   stateOf.set(room, state);
   await state.waitForReady();

@@ -170,7 +170,9 @@
    color when the move is yours. This stays when the clocks take over the label.
    Everything that shows the turn changes at one pace. The delay lets the piece
    set off first, and a reply within it changes nothing instead of flashing. */
-.board-stage { --turn-change: 280ms cubic-bezier(0.4, 0, 0.2, 1) 120ms; }
+.board-stage { --turn-change: 280ms cubic-bezier(0.4, 0, 0.2, 1) 120ms; --turn-glow: transparent; }
+.board-stage[data-turn="you"] { --turn-glow: color-mix(in srgb, var(--accent) 60%, transparent); }
+.board-stage[data-turn="you"][data-check] { --turn-glow: color-mix(in srgb, var(--danger) 60%, transparent); }
 .board-stage .board-player {
   border-radius: 0.75rem;
   padding-inline-start: 0.5rem;
@@ -218,16 +220,10 @@
 .board-turn[data-you] { background: var(--accent); color: var(--accent-contrast); }
 .board-turn[data-you][data-check] { background: var(--danger); color: var(--danger-contrast); }
 
-/* The frame is outlined when the person at this screen has a move to make. */
+/* The board glows when the person at this screen has a move to make. */
 .board-stage .chess-board-frame {
-  box-shadow: 0 0 0 2px transparent, 0 4px 14px rgb(12 22 32 / 12%);
+  box-shadow: 0 0 1.125rem 0.125rem var(--turn-glow), 0 4px 14px rgb(12 22 32 / 12%);
   transition: box-shadow var(--turn-change);
-}
-.board-stage[data-turn="you"] .chess-board-frame {
-  box-shadow: 0 0 0 2px var(--accent), 0 4px 14px rgb(12 22 32 / 12%);
-}
-.board-stage[data-turn="you"][data-check] .chess-board-frame {
-  box-shadow: 0 0 0 2px var(--danger), 0 4px 14px rgb(12 22 32 / 12%);
 }
 
 /* The result stays on the board after the result dialog is closed. */
