@@ -86,7 +86,7 @@ test('only the right secret works, and only after joining', async () => {
   const { secret } = await inviteAgent(room, host);
   assert.deepEqual(await agentCall(room, { op: 'state', secret: 'B'.repeat(32) }), { error: 'invalid-code' });
   assert.equal((await agentCall(room, { op: 'state', secret })).error, 'not-joined');
-  assert.deepEqual(await agentCall(room, null as never), { error: 'invalid-code' });
+  assert.deepEqual(await room.handleAgentRequest(null), { error: 'invalid-code' });
 });
 
 test('a joined agent shows in the room as an agent player', async () => {
