@@ -13,11 +13,22 @@ interface DurableObjectNamespace {
   get(id: DurableObjectId): Fetcher;
 }
 
+interface DurableObjectListOptions {
+  prefix?: string;
+  /** Included. */
+  start?: string;
+  /** Not included. */
+  end?: string;
+  limit?: number;
+  reverse?: boolean;
+}
+
 interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
   deleteAll(): Promise<void>;
+  list<T = unknown>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
   setAlarm(scheduledTime: number | Date): Promise<void>;
   deleteAlarm(): Promise<void>;
 }

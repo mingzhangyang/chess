@@ -150,6 +150,53 @@ The Worker logs these events as JSON (`worker/src/eventLog.ts`). They contain no
 - A deploy drops every connection without a `player-away`. The players then return with an `awayMs` close to 0.
 - An undone and replayed first move writes `game-started` again.
 
+## Usage counts
+
+Apart from the log, the site adds up how often things happen. One `UsageDurableObject` keeps a total per counter and UTC day, and nothing else, for an unlimited time. `shared/usage.ts` lists all counters. Counting never delays or fails a game: if it breaks, the log shows `usage-count-failed`.
+
+| Counters | Counted by | Go up |
+| --- | --- | --- |
+| `match/*` | queue | Once per player: `entered`, then `matched`, `cancelled` or `dropped`. A full queue counts as `dropped` |
+| `agent/invited`, `joined`, `ten-moves` | room | Once per game. `joined` once every invited agent is there, `ten-moves` after ten moves by each side |
+| `agent/copied` | browser | When the message for the agent is copied, once per game |
+| `game-started/*` | room, or browser against the computer | Once per game, when both sides have moved |
+| `game-finished/*` | room, or browser against the computer | Once per started game, when it ends by mate, a draw, resigning or time. Not when a win is claimed because the other player is gone, and not when the host stops a game between agents |
+| `connection/*` | room | With `player-away` (`left` or `dropped`) and `player-returned` in the log |
+| `client-error/*` | Worker | With each report to `/api/client-errors`, by name. Unknown names count as `other` |
+| `agent-error/*` | Worker | With each error that a tool of `/mcp` answers, by its code |
+| `feature/video-call` | room | When a call is answered, once per game |
+| `feature/*`, `stockfish/fallback` | browser | At most once per page load |
+| `visit/*`, `device/*`, `language/*` | browser | Together, at most once per week and browser. The browser keeps the Monday of that week in `localStorage` as `usage-week` and sends only `new` or `returning` |
+
+- The kind of a game is settled when it starts: `friends`, `random`, `agent-opponent`, `agent-coach`, `agent-watch`, or the computer's level. Taking back moves does not start it again.
+- A phone is a touch device whose screen is less than 768 pixels wide on its shorter side. All others count as `desktop`.
+- A browser with Global Privacy Control or Do Not Track reports nothing, and remembers no week. Offline, nothing is counted, and it is not made up for later.
+- `POST /api/usage` takes a JSON array of one to five counters from the browser's part of the list. Anything else is refused with `400`. Crawlers are answered but not counted.
+
+## Feedback
+
+`POST /api/feedback` takes `kind` (`bug`, `idea` or `other`), `text` (up to 4,000 characters), and optionally `email` and `diagnostics` (`version`, `page`, `browser`, `language`, `screen` and `errors`, all as text). It answers `204`. Control characters are removed, and everything is treated as plain text. `website` is a field that people do not see: if it is filled in, the answer is the same, but nothing is stored.
+
+One `FeedbackDurableObject` keeps the feedback with the time it came. Its alarm deletes each one after 180 days. It takes 200 per day, then answers `503`.
+
+## Addresses for the owner
+
+They need `Authorization: Bearer <ADMIN_KEY>`. Without that secret in the Worker they answer `404`, with a wrong key `401`.
+
+- `GET /api/admin/usage?from=2027-01-04&to=2027-01-10`: `{ "days": { "2027-01-04": { "visit/new": 3 } } }`
+- `GET /api/admin/feedback`: `{ "feedback": [...] }`, the newest 500, newest first
+- `POST /api/admin/feedback` with `{ "id": "..." }`: marks it as handled. `DELETE` deletes it.
+
+## Limits for requests from browsers
+
+`/api/client-errors`, `/api/usage` and `/api/feedback` accept only `POST` with an `Origin` that is allowed and a `Content-Length` within the limit.
+
+| Address | Size | Per address and minute |
+| --- | --- | --- |
+| `/api/client-errors` | 8,192 bytes | 20 |
+| `/api/usage` | 1,024 bytes | 60, together with failed calls of agents, which are not counted beyond that |
+| `/api/feedback` | 32,768 bytes | 5 |
+
 ## Validation Bounds
 - Max inbound websocket message size: `64,000` bytes.
 - Max `chat-message` length: `500` chars after trim.

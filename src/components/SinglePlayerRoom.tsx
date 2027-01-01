@@ -26,6 +26,7 @@ import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 import { useGameReview } from '../hooks/useGameReview';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
+import { useComputerGameCounter } from '../hooks/useComputerGameCounter';
 import type { AiTuning, AiStyle } from '../utils/chessAI';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -455,9 +456,10 @@ export default function SinglePlayerRoom({
     setMoveFrom(null);
   }, []);
 
-  const [premoveEpoch, setPremoveEpoch] = useState(0);
+  /** Goes up with each new game. */
+  const [round, setRound] = useState(0);
   const resetGame = useCallback(() => {
-    setPremoveEpoch(epoch => epoch + 1);
+    setRound(current => current + 1);
     cancelComputerMove();
     setResetPulse(true);
     if (resetFeedbackTimerRef.current) {
@@ -521,6 +523,7 @@ export default function SinglePlayerRoom({
     ? describeGameEnd({ winner: playerColor === 'w' ? 'b' : 'w', reason: 'resignation' }, playerColor)
     : describeGameResult(game, playerColor)), [game, playerColor, resigned]);
   const isGameFinished = gameResult !== null;
+  useComputerGameCounter(difficulty, { round, moves: moves.length, isFinished: isGameFinished });
   // Keep the screen on while the game is still being played.
   useScreenWakeLock(!isGameFinished);
   const showAiThinking = isThinking && !aiComputeError && !isGameFinished && !review.active;
@@ -539,7 +542,7 @@ export default function SinglePlayerRoom({
     game,
     color: playerColor,
     previousFen: moves.at(-1)?.before,
-    epoch: premoveEpoch,
+    epoch: round,
     thinking: isThinking,
     // Without an engine no reply will come to premove against, but the player can still move.
     blocked: isGameFinished || !!pendingPromotion || resetRequested || resignRequested || review.active

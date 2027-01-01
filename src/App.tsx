@@ -16,6 +16,7 @@ import { getFamousPosition } from './data/famousPositions';
 import { RatingTestPanel, formatRatingProgress } from './components/RatingTestPanel';
 import { useRatingTest } from './hooks/useRatingTest';
 import type { RatedGame, RatingTest } from './utils/ratingTest';
+import { countOnce, reportVisit } from './utils/usage';
 import { LANGUAGE_PATHS, OG_LANGUAGE_TAGS, normalizeLanguageTag } from './i18n/language';
 
 const GameRoom = lazy(() => import('./components/GameRoom'));
@@ -49,6 +50,8 @@ function isStandaloneMode(): boolean {
 
 export default function App() {
   const { language, setLanguage, t } = useI18n();
+  // Only when the page opens: a later change of the language is no new visit.
+  useEffect(() => reportVisit(language), []);
   const [invitedRoomId, setInvitedRoomId] = useState(() => roomIdFromUrl(window.location.href));
   // After a reload, go straight back to the room this tab was in.
   const [roomData, setRoomData] = useState<OpenRoom | null>(
@@ -117,6 +120,7 @@ export default function App() {
   const [openFamousPractice, setOpenFamousPractice] = useState(false);
   const [openRatingTest, setOpenRatingTest] = useState(false);
   const openFamousGame = useCallback((game: FamousGame, mode: 'watch' | 'practice') => {
+    countOnce(`feature/famous-${mode}`);
     setOpenAgent(false);
     setFamousGame(game);
     setFamousMode(mode);

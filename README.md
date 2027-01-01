@@ -16,6 +16,7 @@ A real-time online chess app with shareable multiplayer rooms, built-in single-p
 - Custom allows skill 0–20 and 0.2–60 s per move. Only this mode reads and writes custom preferences.
 - Board appearance: three board colors, two piece sets, and an optional 2.5D view with the board seen at an angle and sculpted pieces in eight materials, from ivory and wood to crystal and blue and white porcelain
 - Touch controls support tap or drag, off-board cancellation, optional vibration on supported devices, landscape side controls and focus mode.
+- Feedback form in the lobby, in the game menu and on the crash screen
 - In-app language switching (`en`, `zh`, `fr`, `es`, `ja`)
 - PWA support (manifest + service worker + install prompt)
 - Localized SEO entry pages and localized privacy pages
@@ -135,6 +136,8 @@ Worker security configuration:
   ```
 
   For local development, put them in `.dev.vars`, which git ignores.
+- `ADMIN_KEY`: opens the addresses under `/api/admin/` that give the [usage counts and the feedback](#usage-counts-and-feedback). While it is not set, they answer `404`. Use a long random value, such as the output of `openssl rand -hex 32`, and set it as a secret.
+- `FEEDBACK_NOTIFY_TO`: optional secret, the address that gets a mail when there is new feedback. It also takes the steps under [Mail about new feedback](#mail-about-new-feedback).
 
 ## Commands
 
@@ -144,6 +147,8 @@ Worker security configuration:
 - `npm run test`: run test suite
 - `npm run test:e2e`: build the app and run the browser tests in `e2e/`. Run `npx playwright install chromium` once before.
 - `npm run lint`: TypeScript type-check (`tsc --noEmit`)
+- `npm run usage`: print the usage counts of the last week
+- `npm run feedback`: list the feedback that is not handled yet
 - `npm run worker:dev`: run Cloudflare Worker locally with development WebSocket origins enabled
 - `npm run worker:typegen`: generate Worker types
 - `npm run worker:deploy`: build and deploy Worker
@@ -154,16 +159,48 @@ Worker config is in `wrangler.toml`:
 
 - Worker name: `chess`. Cloudflare Workers Builds builds and deploys this Worker from `main`. Keep the name equal to the one in the Cloudflare dashboard: with another name, `npm run worker:deploy` creates a separate, empty Worker with its own rooms and without the secrets.
 - Worker entry: `worker/src/index.ts`
-- Durable Objects: `RoomDurableObject` for each room and `MatchmakingDurableObject` for each time control's queue of players looking for an opponent
+- Durable Objects: `RoomDurableObject` for each room, `MatchmakingDurableObject` for each time control's queue of players looking for an opponent, and one `UsageDurableObject` and one `FeedbackDurableObject` for the whole site
 - Static assets binding: `ASSETS` -> `./dist`
 
 Set `ALLOWED_ORIGINS` to the deployed app origin before production use. Generated room IDs are 10 characters; shorter custom IDs are rejected to keep room IDs difficult to guess. Rooms also enforce per-room connection and per-session message limits.
+
+### Logs
 
 Errors in visitors' browsers are sent to `/api/client-errors` and appear in the Worker log with `event: "client-error"`. Reports contain no names or room IDs. Each address may send 20 per minute.
 
 The Worker log also shows how well matching works: `queue-entered`, `queue-matched`, `queue-left`, `game-started`, `player-away`, `player-returned` and `win-claimed`. They contain no names or room IDs. The [protocol notes](docs/cloudflare-realtime-protocol.md#usage-log) describe the fields. Cloudflare keeps these logs for 3 days on the free plan and 7 days on the paid plan.
 
-Typical deployment flow:
+### Usage counts and feedback
+
+The site counts how often things happen, such as games started or errors, and keeps nothing but the totals of each day. There are no cookies, no identifiers and no free text: [`shared/usage.ts`](shared/usage.ts) lists every counter. Rooms, queues and the Worker count what they see. What only the browser sees goes to `/api/usage`, unless the browser sends Global Privacy Control or Do Not Track, or is offline. The [protocol notes](docs/cloudflare-realtime-protocol.md#usage-counts) say when each counter goes up.
+
+Feedback is stored in the Worker and deleted after 180 days.
+
+To read both, put the key in `.env.local`, which git ignores, as `ADMIN_KEY=…`. Then:
+
+```bash
+npm run usage                    # the last complete week (Monday to Sunday, UTC) against the one before
+npm run usage -- now             # the current week so far
+npm run usage -- 2027-01-06      # the week of that day
+npm run feedback                 # what is not handled yet
+npm run feedback -- all          # everything of the last 180 days
+npm run feedback -- done <id>    # marks feedback as handled
+npm run feedback -- delete <id>  # deletes it early, when its writer asks for that
+```
+
+Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
+
+### Mail about new feedback
+
+Off by default. The mail says that there is new feedback and of which type. It does not hold the feedback itself, which would outlive the 180 days in a mailbox. To turn it on:
+
+1. In the Cloudflare dashboard, set up `orangely.xyz` for sending under **Email Service**, and add your own address as a verified destination address.
+2. Remove the `# ` in front of the `send_email` binding in `wrangler.toml` and deploy.
+3. Run `npx wrangler secret put FEEDBACK_NOTIFY_TO` and enter that address.
+
+If a mail cannot be sent, the feedback is stored all the same, and the Worker log shows `event: "feedback-mail-failed"` with the code of the error.
+
+### Deploying by hand
 
 ```bash
 npm run build

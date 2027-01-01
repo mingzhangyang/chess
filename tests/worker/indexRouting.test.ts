@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../../worker/src/index';
 import { TIME_CONTROLS, matchQueueId } from '../../shared/realtimeProtocol';
+import { recordUsage } from './usageHarness';
 
 const ctx = {
   waitUntil: () => undefined,
@@ -168,6 +169,8 @@ function createMcpEnv(callsAllowed = Infinity) {
   const limitKeys: string[] = [];
   const roomCalls: { name: string; url: string; body: unknown }[] = [];
   const env = {
+    ...recordUsage().env,
+    USAGE_LIMIT: { limit: async () => ({ success: true }) },
     ALLOWED_ORIGINS: 'https://chess.example',
     AGENT_CALL_LIMIT: {
       limit: async ({ key }: { key: string }) => ({ success: limitKeys.push(key) <= callsAllowed }),

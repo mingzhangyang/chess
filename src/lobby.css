@@ -77,8 +77,8 @@
 }
 
 .lobby-footer { margin-top: auto; padding-top: 0.5rem; font-size: 0.8125rem; color: var(--text-muted); }
-.lobby-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; text-underline-offset: 0.25em; }
-.lobby-footer a:hover { color: var(--text-primary); text-decoration: underline; }
+.lobby-footer :is(a, a + button) { display: inline-flex; align-items: center; min-height: 2.75rem; text-underline-offset: 0.25em; }
+.lobby-footer :is(a, a + button):hover { color: var(--text-primary); text-decoration: underline; }
 
 /* The board that plays by itself, or shows the position about to be picked. */
 /* --board-aspect is the height of the board by its width. */

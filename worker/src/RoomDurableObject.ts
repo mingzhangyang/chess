@@ -28,6 +28,7 @@ import {
   parseWireEnvelope,
 } from '../../shared/realtimeProtocol';
 import { RoomStateStore } from './RoomStateStore';
+import { RoomUsage, type RoomGameKind } from './RoomUsage';
 import { COLORS, SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
@@ -38,6 +39,7 @@ import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, r
 import { otherColor, sideToMove } from './chessRules';
 import type { AgentRoomRequest, AgentRoomResponse } from './mcp';
 import type { PlayerColor, RoomUser } from './types';
+import { countUsage } from './usage';
 
 interface JoinPayload {
   userName?: unknown;
@@ -150,7 +152,7 @@ export class RoomDurableObject {
   private readonly sessions: SessionRegistry;
   private readonly seats = new SeatStore();
   private expiresAt = 0;
-  /** The players were brought together by the matchmaker. Only used for the log. */
+  /** The players were brought together by the matchmaker. */
   private matched = false;
   private alarmAt: number | null = null;
   private readonly rateLimiters = new Map<WebSocket, SessionRateLimiters>();
@@ -165,15 +167,20 @@ export class RoomDurableObject {
   private readonly agentWaiters = new Set<WebSocket>();
   /** `agentStatuses` in the last room state. Null if there was none yet. */
   private shownAgentStatuses: string | null = null;
+  private readonly env: Env;
+  private readonly usage: RoomUsage;
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
     this.getIceServers = createIceServerProvider(env);
     this.roomState = new RoomStateStore(state);
     this.sessions = new SessionRegistry();
+    this.env = env;
+    this.usage = new RoomUsage(state.storage, (counter) => void countUsage(env, counter), (work) => this.runInBackground(work));
 
     this.state.blockConcurrencyWhile(async () => {
       await this.roomState.hydrate();
+      await this.usage.hydrate();
       this.pendingRoomAction = parsePendingRoomAction(
         await this.state.storage.get<unknown>(PENDING_ACTION_STORAGE_KEY),
       );
@@ -445,6 +452,7 @@ export class RoomDurableObject {
       this.dropSession(ws, ROOM_CLOSE_CODES.joinTimeout, 'join-timeout');
     }
     this.roomState.clear();
+    this.usage.startOver();
     this.seats.clear();
     this.agents = [];
     this.endedAgentGames = [];
@@ -576,6 +584,23 @@ export class RoomDurableObject {
       await this.resolveAction(this.pendingRoomAction, false);
     }
     this.syncRoomStateToAll();
+    this.countProgress();
+  }
+
+  /** Counts how far the game has come. To be called after each move and at the end. */
+  private countProgress(): void {
+    this.usage.noteProgress(this.gameKind(), this.roomState.getMoveCount(), this.roomState.isFinished(), this.roomState.getResult());
+  }
+
+  private gameKind(): RoomGameKind {
+    if (this.isExhibition()) {
+      return 'agent-watch';
+    }
+    const agent = this.agents.find((candidate) => candidate.hasJoined());
+    if (agent) {
+      return agent.role === 'coach' ? 'agent-coach' : 'agent-opponent';
+    }
+    return this.matched ? 'random' : 'friends';
   }
 
   private async sendIceServers(ws: WebSocket): Promise<void> {
@@ -637,6 +662,11 @@ export class RoomDurableObject {
   private logGame(event: GameEvent): void {
     if (this.roomState.isUnderWay()) {
       logEvent({ ...event, matched: this.matched, timeControl: timeControlName(this.roomState.getTimeControl()) });
+      if (event.event === 'player-away') {
+        void countUsage(this.env, `connection/${event.reason}`);
+      } else if (event.event === 'player-returned') {
+        void countUsage(this.env, 'connection/returned');
+      }
     }
   }
 
@@ -740,6 +770,7 @@ export class RoomDurableObject {
         actorId: session.id,
       },
     });
+    this.countProgress();
   }
 
   private async handleResetGame(ws: WebSocket, session: Session): Promise<void> {
@@ -781,6 +812,7 @@ export class RoomDurableObject {
       this.sendError(ws, result.code);
       return;
     }
+    this.usage.startOver();
     if (agentsAreDone) {
       if (endedGames.length > 0) {
         this.endedAgentGames = endedGames;
@@ -795,6 +827,7 @@ export class RoomDurableObject {
     this.broadcast({ type: 'reset-game' });
     this.syncRoomStateToAll();
     if (isNextExhibition) {
+      this.usage.once('agent/invited');
       this.sendAgentInvites(ws);
     }
   }
@@ -962,9 +995,11 @@ export class RoomDurableObject {
 
     await this.resolveAction(pendingAction, true);
     if (pendingAction.action === 'reset') {
+      this.usage.startOver();
       this.broadcast({ type: 'reset-game' });
     }
     this.syncRoomStateToAll();
+    this.countProgress();
   }
 
   private async resolveAction(pending: PendingRoomAction, accepted: boolean): Promise<void> {
@@ -1017,6 +1052,7 @@ export class RoomDurableObject {
           answer: validated.signalPayload as unknown as RTCSessionDescriptionInit,
         },
       });
+      this.usage.once('feature/video-call');
       return;
     }
 
@@ -1252,6 +1288,7 @@ export class RoomDurableObject {
       : this.seats.isFree(otherColor(color), this.occupiedSeats(), now);
     if (role === 'exhibition' && isOpen) {
       await this.openExhibition(ws, session, color, now);
+      this.usage.once('agent/invited');
     } else if (role !== 'exhibition' && agent?.isInvitedBy(inviter)) {
       if (role) {
         agent.setRole(role);
@@ -1261,6 +1298,7 @@ export class RoomDurableObject {
       this.agents = [AgentSeat.reserve(otherColor(color), role ?? 'opponent', inviter, now)];
       await this.persistAgents();
       this.syncRoomStateToAll();
+      this.usage.once('agent/invited');
     } else {
       this.sendError(ws, 'agent-invite-unavailable');
       return;
@@ -1384,6 +1422,9 @@ export class RoomDurableObject {
     }
     if (request.op === 'join') {
       agent.join(request.name, now);
+      if (this.agents.every((seat) => seat.hasJoined())) {
+        this.usage.once('agent/joined');
+      }
       const state = await this.answerAgent(agent, now);
       await this.persistOccupancy();
       this.syncRoomStateToAll();
@@ -1474,6 +1515,7 @@ export class RoomDurableObject {
       type: 'chess-move',
       payload: { fen: result.fen, previousFen, clock: this.roomState.getClock(now), actorId: agent.userId },
     });
+    this.countProgress();
     return undefined;
   }
 

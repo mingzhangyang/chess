@@ -4,8 +4,9 @@ import { MAX_WAITING, MatchmakingDurableObject } from '../../worker/src/Matchmak
 import { isValidRoomId } from '../../shared/roomId';
 import type { MatchFoundPayload } from '../../shared/realtimeProtocol';
 import { captureEvents } from './logCapture';
+import { recordUsage } from './usageHarness';
 import {
-  MockDurableObjectState, createSocketPair, findLastMessage, parseMessages, type MockSocketEndpoint,
+  MockDurableObjectState, createSocketPair, findLastMessage, flushAsyncWork, parseMessages, type MockSocketEndpoint,
 } from './roomHarness';
 
 const freezeTime = (t: { mock: { timers: any } }) => {
@@ -13,12 +14,13 @@ const freezeTime = (t: { mock: { timers: any } }) => {
   return (ms: number) => t.mock.timers.tick(ms);
 };
 
-function createQueue(state = new MockDurableObjectState()) {
-  const queue = new MatchmakingDurableObject(state as unknown as DurableObjectState);
+function createQueue(state = new MockDurableObjectState(), usage = recordUsage()) {
+  const queue = new MatchmakingDurableObject(state as unknown as DurableObjectState, usage.env);
   const say = (player: Player, message: string) => queue.webSocketMessage(player.server as unknown as WebSocket, message);
   return {
     queue,
     state,
+    counted: usage.counted,
     /** Opens a socket the way fetch() does. */
     enter(): Player {
       const player = createSocketPair();
@@ -224,4 +226,20 @@ test('a socket that makes room for others is logged once', (t) => {
   leave(oldest, 1006);
   assert.deepEqual(events.filter(({ event }) => event === 'queue-left'),
     [{ event: 'queue-left', timeControl: '5+3', waitedMs: MAX_WAITING, reason: 'queue-full' }]);
+});
+
+test('the way through the queue is counted', async () => {
+  const { enter, answer, leave, counted } = createQueue();
+  const alice = enter();
+  const bob = enter();
+  answer(alice);
+  leave(alice);
+  leave(bob);
+  leave(enter());
+  leave(enter(), 1006);
+  await flushAsyncWork();
+  assert.deepEqual(counted, [
+    'match/entered', 'match/entered', 'match/matched', 'match/matched',
+    'match/entered', 'match/cancelled', 'match/entered', 'match/dropped',
+  ]);
 });

@@ -7,6 +7,7 @@ import { parseTimeControl } from '../utils/clock';
 import { AgentGameIntro } from './AgentGameIntro';
 import { DifficultyLadder } from './DifficultyLadder';
 import { FamousGameList } from './FamousGameList';
+import { FeedbackButton } from './Feedback';
 import { MiniBoard } from './MiniBoard';
 import { OpponentSearch } from './OpponentSearch';
 import { useBoardAppearance } from '../hooks/useBoardAppearance';
@@ -552,6 +553,7 @@ export default function Lobby({
           <a href="/third-party-notices.txt">
             {t('lobby.licenses')}
           </a>
+          <FeedbackButton>{t('feedback.report')}</FeedbackButton>
           <div className="flex items-center gap-2 sm:ml-auto">
             <label htmlFor="language-switcher" className="sr-only">
               {t('language.label')}

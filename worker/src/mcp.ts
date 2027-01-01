@@ -224,7 +224,7 @@ function toolResult(text: string, structured?: Record<string, unknown>, isError 
   };
 }
 
-async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
+async function callTool(params: Record<string, unknown>, callRoom: RoomCaller, onFailedCall: (error: string) => void) {
   const name = typeof params.name === 'string' ? params.name : '';
   const op = TOOL_OPS[name];
   if (!op) {
@@ -235,6 +235,7 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
     : {};
   const code = parseAgentCode(args.code);
   if (!code) {
+    onFailedCall('invalid-code');
     return toolResult(ERROR_TEXT['invalid-code'], undefined, true);
   }
   const request: AgentRoomRequest = { op, secret: code.secret };
@@ -256,6 +257,7 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
   });
   const state = response.state && { ...response.state, ...roleHints(op, response.state) };
   if (response.error) {
+    onFailedCall(response.error);
     const message = ERROR_TEXT[response.error] ?? `The room refused: ${response.error}.`;
     return state
       ? toolResult(`${message}\n\n${JSON.stringify(state, null, 2)}`, state, true)
@@ -264,7 +266,12 @@ async function callTool(params: Record<string, unknown>, callRoom: RoomCaller) {
   return toolResult(JSON.stringify(state ?? {}, null, 2), state ?? {});
 }
 
-async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller, origin: string): Promise<JsonRpcResponse | null> {
+async function handleRpc(
+  message: JsonRpcRequest,
+  callRoom: RoomCaller,
+  onFailedCall: (error: string) => void,
+  origin: string,
+): Promise<JsonRpcResponse | null> {
   const { id, method, params = {} } = message;
   const isNotification = id === undefined;
 
@@ -287,7 +294,7 @@ async function handleRpc(message: JsonRpcRequest, callRoom: RoomCaller, origin: 
     case 'tools/list':
       return { jsonrpc: '2.0', id: id ?? null, result: { tools: TOOLS } };
     case 'tools/call': {
-      const result = await callTool(params, callRoom);
+      const result = await callTool(params, callRoom, onFailedCall);
       return result
         ? { jsonrpc: '2.0', id: id ?? null, result }
         : rpcError(id, -32602, `Unknown tool: ${String(params.name)}`);
@@ -325,7 +332,12 @@ async function readBody(request: Request): Promise<string | null> {
   }
 }
 
-export async function handleMcpRequest(request: Request, callRoom: RoomCaller): Promise<Response> {
+/** `onFailedCall` gets the code of every error that an agent is told about. */
+export async function handleMcpRequest(
+  request: Request,
+  callRoom: RoomCaller,
+  onFailedCall: (error: string) => void = () => undefined,
+): Promise<Response> {
   if (request.method !== 'POST') {
     // No server-to-client stream: everything is answered in the POST response.
     return new Response(null, { status: 405, headers: { Allow: 'POST' } });
@@ -356,7 +368,7 @@ export async function handleMcpRequest(request: Request, callRoom: RoomCaller): 
       responses.push(rpcError(null, -32600, 'Invalid request'));
       continue;
     }
-    const response = await handleRpc(message, callRoom, new URL(request.url).origin);
+    const response = await handleRpc(message, callRoom, onFailedCall, new URL(request.url).origin);
     if (response) {
       responses.push(response);
     }

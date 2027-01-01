@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import { Bot, X } from 'lucide-react';
 import { formatAgentCode } from '../../shared/agentCode';
 import { AGENT_ROLES, type AgentInvitePayload, type AgentRole, type PlayerColor, type RoomUser } from '../../shared/realtimeProtocol';
 import { useI18n } from '../i18n/I18nContext';
+import { countUsage } from '../utils/usage';
 import { CopyButton } from './CopyButton';
 
 /** The address an agent's MCP client connects to. */
@@ -61,6 +63,12 @@ const TO_COPY = 'select-all break-all rounded-lg border border-[var(--panel-bord
  */
 export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRequestInvite, onChooseRole, onCancelInvite }: AgentInvitePanelProps) {
   const { t } = useI18n();
+  // Once per game: two agents take two messages, and a message can be copied again.
+  const copiedSecrets = useRef<string[]>([]);
+  const countCopy = () => {
+    if (!invites.some(({ secret }) => copiedSecrets.current.includes(secret))) countUsage('agent/copied');
+    copiedSecrets.current = invites.map(({ secret }) => secret);
+  };
   const cancel = isSeatReserved && (
     <button type="button" onClick={onCancelInvite} className={`button-neutral ${BUTTON}`}>
       <X aria-hidden="true" className="h-4 w-4" />
@@ -114,6 +122,7 @@ export function AgentInvitePanel({ roomId, invites, agents, isSeatReserved, onRe
             copied: t('agent.copied'),
             failed: t('agent.copyFailed'),
           }}
+          onCopied={countCopy}
           className={`${agent && !agent.quiet ? 'button-neutral' : 'button-accent'} ${BUTTON}`}
         />
       </div>

@@ -38,4 +38,11 @@ export interface TurnSecrets {
   TURN_KEY_API_TOKEN?: string;
 }
 
-export type Env = globalThis.Env & TurnSecrets;
+/** Without the key nobody can read the counts or the feedback. Without the rest there is no mail about feedback. */
+export interface OwnerSettings {
+  ADMIN_KEY?: string;
+  EMAIL?: { send(mail: { from: string; to: string; subject: string; text: string }): Promise<unknown> };
+  FEEDBACK_NOTIFY_TO?: string;
+}
+
+export type Env = globalThis.Env & TurnSecrets & OwnerSettings;

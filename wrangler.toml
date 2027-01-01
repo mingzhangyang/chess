@@ -19,10 +19,22 @@ name = "AGENT_CALL_LIMIT"
 namespace_id = "7322"
 simple = { limit = 600, period = 60 }
 
+[[env.dev.ratelimits]]
+name = "USAGE_LIMIT"
+namespace_id = "31001603"
+simple = { limit = 60, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "FEEDBACK_LIMIT"
+namespace_id = "31001604"
+simple = { limit = 5, period = 60 }
+
 [env.dev.durable_objects]
 bindings = [
   { name = "ROOMS", class_name = "RoomDurableObject" },
-  { name = "MATCHMAKER", class_name = "MatchmakingDurableObject" }
+  { name = "MATCHMAKER", class_name = "MatchmakingDurableObject" },
+  { name = "USAGE", class_name = "UsageDurableObject" },
+  { name = "FEEDBACK", class_name = "FeedbackDurableObject" }
 ]
 
 [observability]
@@ -46,6 +58,22 @@ name = "AGENT_CALL_LIMIT"
 namespace_id = "7302"
 simple = { limit = 600, period = 60 }
 
+# Counts from browsers and failed calls of agents, per client address.
+[[ratelimits]]
+name = "USAGE_LIMIT"
+namespace_id = "31001601"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "FEEDBACK_LIMIT"
+namespace_id = "31001602"
+simple = { limit = 5, period = 60 }
+
+# Optional: a mail whenever there is new feedback. First set up orangely.xyz for
+# sending in the Cloudflare dashboard (see README), then remove the two "# ".
+# [[send_email]]
+# name = "EMAIL"
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"
@@ -57,7 +85,9 @@ run_worker_first = true
 [durable_objects]
 bindings = [
   { name = "ROOMS", class_name = "RoomDurableObject" },
-  { name = "MATCHMAKER", class_name = "MatchmakingDurableObject" }
+  { name = "MATCHMAKER", class_name = "MatchmakingDurableObject" },
+  { name = "USAGE", class_name = "UsageDurableObject" },
+  { name = "FEEDBACK", class_name = "FeedbackDurableObject" }
 ]
 
 [[migrations]]
@@ -67,3 +97,7 @@ new_sqlite_classes = ["RoomDurableObject"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["MatchmakingDurableObject"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["UsageDurableObject", "FeedbackDurableObject"]
