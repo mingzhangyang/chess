@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { getCommittedOpeningMove, getOpeningBookMove, wouldAllowImmediateMate } from '../../src/utils/chess-ai/chessAIOpeningRuntime';
 import { getAiHistoryWindow, MAX_REPETITION_HISTORY_LENGTH } from '../../src/utils/chess-ai/chessAIRepetition';
-import { createIndependentPosition } from '../../src/utils/chess-ai/independentSearch';
+import { createIndependentPosition, searchForComparison } from '../../src/utils/chess-ai/independentSearch';
 import { clearKernelSearchTable } from '../../src/utils/chess-ai/independent/kernelEngine';
 import {
   DEFAULT_AI_TUNING, getLastSearchDiagnostics, hasStandardOpeningProvenance, pickMoveFromTopBand, resetOpeningState,
@@ -300,7 +300,9 @@ test('the engine does not give up its queen for a defended pawn or minor piece, 
 });
 
 test('the top move is the expected one in simple positions', () => {
-  const top = (fen: string, tuning: Partial<AiTuning> = TOP_MOVE) => bestMove(new Chess(fen), 'hard', tuning);
+  // To a fixed depth: in drawn endings the move changes with the depth, so a time limit would test the machine.
+  const top = (fen: string, tuning: Partial<AiTuning> = TOP_MOVE) =>
+    searchForComparison({ input: { fen, difficulty: 'hard', tuning }, maxDepth: 4, timeLimitMs: 60_000 }).move;
   // Rxd5 loses the rook for a pawn: ...Bxd5.
   assert.notEqual(top('2k5/8/8/3p4/4b3/8/3R4/2K5 w - - 0 1'), 'Rxd5');
   assert.equal(top('6k1/4P3/8/8/8/K7/8/8 w - - 0 1'), 'e8=Q+');

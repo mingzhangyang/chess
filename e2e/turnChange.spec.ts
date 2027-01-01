@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { joinAs, move, pickTimeControl } from './helpers';
 
-interface Frame { ring: number; row: number; label: number | null; labels: number }
+interface Frame { ring: number; row: number; label: number | null; labels: number; changing: string[] }
 
 /** Records White's side of the board on every frame, while `act` passes the turn on. */
 async function record(page: Page, act: () => Promise<void>): Promise<Frame[]> {
@@ -15,12 +15,20 @@ async function record(page: Page, act: () => Promise<void>): Promise<Frame[]> {
     const sample = () => {
       const row = document.querySelector('[data-player="w"]')!;
       const label = row.querySelector('.board-turn');
-      const [ring] = getComputedStyle(document.querySelector('.board-stage .chess-board-frame')!).boxShadow.match(/rgba?\([^)]*\)[^,]*2px/) ?? ['rgba(0, 0, 0, 0)'];
+      const board = document.querySelector('.board-stage .chess-board-frame')!;
+      const isChanging = (element: Element | null, property: string) => !!element?.getAnimations()
+        .some((animation) => (animation as CSSTransition).transitionProperty === property);
+      const [ring] = getComputedStyle(board).boxShadow.match(/rgba?\([^)]*\)[^,]*2px/) ?? ['rgba(0, 0, 0, 0)'];
       frames.push({
         ring: alpha(ring.match(/rgba?\([^)]*\)/)![0]),
         row: alpha(getComputedStyle(row).backgroundColor),
         label: label && Number(getComputedStyle(label).opacity),
         labels: document.querySelectorAll('.board-turn:not([data-leaving])').length,
+        changing: [
+          ...(isChanging(board, 'box-shadow') ? ['ring'] : []),
+          ...(isChanging(row, 'background-color') ? ['row'] : []),
+          ...(isChanging(label, 'opacity') ? ['label'] : []),
+        ],
       });
       requestAnimationFrame(sample);
     };
@@ -54,10 +62,9 @@ test('the turn passes to the other side in one gradual change', async ({ page, b
   await startGame(page, browser);
   const frames = await record(page, () => move(page, 'e2', 'e4'));
 
-  // The frame, the row and the label all pass through values in between.
-  expect(between(frames.map((frame) => frame.ring), 0.05, 0.95)).toBeGreaterThan(2);
-  expect(between(frames.map((frame) => frame.row), 0.01, 0.14)).toBeGreaterThan(2);
-  expect(between(frames.map((frame) => frame.label), 0.05, 0.95)).toBeGreaterThan(2);
+  // The frame, the row and the label change gradually, and together. Asks for the transitions,
+  // because a slow machine may draw no frame in between.
+  expect(frames.map((frame) => frame.changing)).toContainEqual(['ring', 'row', 'label']);
   // They never go back on the way, and only one side is announced at a time.
   const rings = frames.map((frame) => frame.ring);
   expect(rings.every((ring, index) => index === 0 || ring <= rings[index - 1] + 0.001)).toBe(true);
@@ -88,6 +95,7 @@ test('with reduced motion the turn changes at once', async ({ page, browser }) =
   expect(frames.at(-1)!.ring).toBe(0);
   expect(between(frames.map((frame) => frame.ring), 0.05, 0.95)).toBe(0);
   expect(between(frames.map((frame) => frame.label), 0.05, 0.95)).toBe(0);
+  expect(frames.flatMap((frame) => frame.changing)).toEqual([]);
 });
 
 test('the clock and the label stay in place while the label fades', async ({ page, browser }) => {
