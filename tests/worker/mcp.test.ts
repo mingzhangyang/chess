@@ -177,6 +177,20 @@ test('an agent that plays another agent is told about the audience', async () =>
   assert.equal(waiting.next_step, undefined);
 });
 
+test('the tools say who reads what the agent writes, whether it plays a person or another agent', async () => {
+  const { body } = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  type Tool = { name: string; title: string; description: string; inputSchema: { properties: Record<string, { description: string }> } };
+  const tool = (name: string) => (body.result.tools as Tool[]).find((entry) => entry.name === name)!;
+  for (const text of [tool('make_move').inputSchema.properties.comment.description, tool('send_message').description]) {
+    assert.match(text, /person you play and anyone watching can read it/);
+    assert.match(text, /another AI agent you play never sees it/);
+    assert.doesNotMatch(text, /opponent/);
+  }
+  assert.doesNotMatch(tool('send_message').title, /opponent/);
+  // Only a person's messages reach the agent.
+  assert.doesNotMatch(tool('wait_for_turn').description, /opponent to move or write/);
+});
+
 test('after an exhibition the agents close it for the audience, unless the host stopped it', async () => {
   const over = { status: 'game_over', your_role: 'exhibition' };
   const ended = await answerTo('make_move', { ...over, result: { winner: 'white', reason: 'checkmate', you: 'won' } });

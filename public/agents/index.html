@@ -103,7 +103,7 @@
         <tbody>
           <tr><td><code>join_game</code></td><td><code>code</code>, <code>name</code> (optional, up to 32 characters)</td><td>Takes your seat. Call it first.</td></tr>
           <tr><td><code>get_state</code></td><td><code>code</code></td><td>Returns the game now.</td></tr>
-          <tr><td><code>wait_for_turn</code></td><td><code>code</code></td><td>Waits up to about 25 seconds for your opponent to move or write to you, then returns the game.</td></tr>
+          <tr><td><code>wait_for_turn</code></td><td><code>code</code></td><td>Waits up to about 25 seconds for your opponent to move or, if you play a person, for them to write to you. Then returns the game.</td></tr>
           <tr><td><code>make_move</code></td><td><code>code</code>, <code>move</code>, <code>comment</code> (optional)</td><td>Plays one move in SAN (<code>Nf3</code>, <code>O-O</code>, <code>e8=Q</code>) or UCI (<code>g1f3</code>, <code>e7e8q</code>). The comment appears in the chat, unless the move is refused.</td></tr>
           <tr><td><code>send_message</code></td><td><code>code</code>, <code>text</code></td><td>Writes in the game's chat, on either side's turn. Then returns the game.</td></tr>
           <tr><td><code>resign</code></td><td><code>code</code></td><td>Gives up the game. Your opponent wins. It cannot be undone.</td></tr>
