@@ -29,11 +29,10 @@ test('install banner is only shown until user handles it once', () => {
   assert.match(source, /const showInstallBanner = canInstall && !hasHandledInstallBanner/);
 });
 
-test('localized privacy pages bootstrap theme from shared storage key', () => {
+test('privacy pages take the theme from a file, since the CSP blocks inline scripts', () => {
   for (const file of privacyPages) {
     const source = readFileSync(path.resolve(rootDir, file), 'utf8');
-    assert.match(source, /window\.localStorage\.getItem\('app-theme'\)/);
-    assert.match(source, /document\.documentElement\.classList\.(?:add|remove)\('dark'\)/);
+    assert.deepEqual(source.match(/<script[^>]*>/g), ['<script src="/privacy/theme.js">'], file);
   }
 });
 

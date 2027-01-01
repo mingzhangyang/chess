@@ -66,6 +66,18 @@ for (const [path, language] of [['/zh/', 'zh-CN'], ['/fr/', 'fr'], ['/es/', 'es'
   });
 }
 
+test('the privacy pages have the theme of the app', async ({ page }) => {
+  const paths = ['', '/zh', '/fr', '/es', '/ja'].map((language) => `${language}/privacy/`);
+  await page.goto('/');
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((chosen) => localStorage.setItem('app-theme', chosen), theme);
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.locator('body')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(14, 20, 18)' : 'rgb(233, 236, 228)');
+    }
+  }
+});
+
 test('licenses of third-party software are published', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Open-source licenses' }).click();
