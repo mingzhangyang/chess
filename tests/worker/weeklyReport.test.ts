@@ -5,7 +5,7 @@ import { FeedbackDurableObject } from '../../worker/src/FeedbackDurableObject';
 import { UsageDurableObject } from '../../worker/src/UsageDurableObject';
 import { MockDurableObjectState } from './roomHarness';
 
-const MONDAY = Date.parse('2027-01-11T01:07:00Z');
+const MONDAY = Date.parse('2027-01-11T13:07:00Z');
 const OWNER = 'owner@example.com';
 
 interface Mail { to: string; subject: string; text: string; html: string }
@@ -30,7 +30,7 @@ async function createSite({ sendTo = OWNER as string | null, fail = undefined as
     USAGE: serve(new UsageDurableObject(usageState as unknown as DurableObjectState)),
     FEEDBACK: serve(new FeedbackDurableObject(feedbackState as unknown as DurableObjectState)),
   } as any;
-  const runCron = () => app.scheduled!({ scheduledTime: MONDAY, cron: '7 1 * * MON' }, env, { waitUntil: () => undefined } as unknown as ExecutionContext);
+  const runCron = () => app.scheduled!({ scheduledTime: MONDAY, cron: '7 13 * * MON' }, env, { waitUntil: () => undefined } as unknown as ExecutionContext);
   return { env, mails, runCron };
 }
 

@@ -194,7 +194,7 @@ Set `CHESS_URL` to read another site, such as `http://localhost:8787`.
 
 The Worker can send two kinds of mail. Each is off until its address is set as a secret:
 
-- `WEEKLY_REPORT_TO`: every Monday at 01:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
+- `WEEKLY_REPORT_TO`: every Monday at 13:07 UTC the last complete week, as `npm run usage` prints it, and how much feedback there is.
 - `FEEDBACK_NOTIFY_TO`: a mail for each new feedback, with its type.
 
 No mail holds the feedback itself, which would outlive the 180 days in a mailbox. To turn them on:

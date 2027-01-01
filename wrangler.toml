@@ -76,10 +76,10 @@ simple = { limit = 5, period = 60 }
 [[send_email]]
 name = "EMAIL"
 
-# The weekly report: Mondays at 01:07 UTC, when the week is over. By number,
+# The weekly report: Mondays at 13:07 UTC, when the week is over. By number,
 # Monday would be 2 here.
 [triggers]
-crons = ["7 1 * * MON"]
+crons = ["7 13 * * MON"]
 
 [assets]
 directory = "./dist"
