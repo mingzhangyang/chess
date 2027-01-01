@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { AGENT_AWAY_MS, AGENT_QUIET_MS, MAX_AGENT_MESSAGE_LENGTH, REVIEW_IDLE_MS } from '../../worker/src/AgentSeat';
 import type { RoomDurableObject } from '../../worker/src/RoomDurableObject';
-import type { AgentRoomRequest } from '../../worker/src/mcp';
-import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
+import { agentCall, closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
 
 const TOKEN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const TOKEN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -15,10 +14,6 @@ const freezeTime = (t: { mock: { timers: any } }) => {
 };
 
 type State = Record<string, any>;
-
-async function agentCall(room: RoomDurableObject, request: AgentRoomRequest) {
-  return await room.handleAgentRequest(request) as { error?: string; state?: State };
-}
 
 async function inviteAgent(room: RoomDurableObject, host: TestSession, role?: string) {
   await sendTo(room, host, 'create-agent-invite', role && { role });
@@ -91,7 +86,7 @@ test('only the right secret works, and only after joining', async () => {
   const { secret } = await inviteAgent(room, host);
   assert.deepEqual(await agentCall(room, { op: 'state', secret: 'B'.repeat(32) }), { error: 'invalid-code' });
   assert.equal((await agentCall(room, { op: 'state', secret })).error, 'not-joined');
-  assert.deepEqual(await agentCall(room, null as never), { error: 'invalid-code' });
+  assert.deepEqual(await room.handleAgentRequest(null), { error: 'invalid-code' });
 });
 
 test('a joined agent shows in the room as an agent player', async () => {

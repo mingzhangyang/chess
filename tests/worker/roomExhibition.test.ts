@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { AGENT_AWAY_MS, AGENT_QUIET_MS } from '../../worker/src/AgentSeat';
 import { MAX_ROOM_SESSIONS, type RoomDurableObject } from '../../worker/src/RoomDurableObject';
-import type { AgentRoomRequest } from '../../worker/src/mcp';
 import type { AgentInvitePayload, RoomChatMessage, RoomStatePayload } from '../../shared/realtimeProtocol';
-import { closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
+import { agentCall, closeSocket, createRoom, findLastMessage, flushAsyncWork, joinRoom, parseMessages, seatOf, sendTo, type TestSession } from './roomHarness';
 
 const HOST = { resumeToken: 'aaaaaaaa-0000-4000-8000-000000000001', supportsAbandonment: true };
 const GUEST = { resumeToken: 'bbbbbbbb-0000-4000-8000-000000000002', supportsAbandonment: true };
@@ -14,10 +13,6 @@ const freezeTime = (t: { mock: { timers: any } }) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   return (ms: number) => t.mock.timers.tick(ms);
 };
-
-async function agentCall(room: RoomDurableObject, request: AgentRoomRequest) {
-  return await room.handleAgentRequest(request) as { error?: string; state?: Record<string, any> };
-}
 
 const roomStateOf = (session: TestSession) => findLastMessage(session.client.incoming, 'room-state')?.payload as RoomStatePayload;
 const errorOf = (session: TestSession) => (findLastMessage(session.client.incoming, 'error')?.payload as { code: string } | undefined)?.code;

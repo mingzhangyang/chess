@@ -32,6 +32,7 @@ import { COLORS, SeatStore } from './SeatStore';
 import { createIceServerProvider } from './turnCredentials';
 import { SessionRegistry, type Session } from './SessionRegistry';
 import { AgentSeat, normalizeAgentMessage, sameSecret } from './AgentSeat';
+import { AGENT_REQUEST_PATH, AGENT_SECRET_HEADER } from './agentRoom';
 import { ChatLog } from './ChatLog';
 import { describeEnding, lastMoveLabel, lastMoveSan, legalSanMoves, movesText, resolveAgentMove } from './agentMoves';
 import { otherColor, sideToMove } from './chessRules';
@@ -62,10 +63,7 @@ const OCCUPANCY_STORAGE_KEY = 'room-occupancy';
 const AGENT_STORAGE_KEY = 'agent-seat';
 const ENDED_AGENT_GAME_STORAGE_KEY = 'ended-agent-game';
 const CHAT_STORAGE_KEY = 'chat-log';
-/** The path the Worker uses for an agent's calls. Public requests never carry it. */
-export const AGENT_REQUEST_PATH = '/agent';
-/** How long wait_for_turn holds a call open before the agent has to ask again. */
-export const AGENT_WAIT_MS = 25_000;
+const SHOWN_AGENT_STATUSES_STORAGE_KEY = 'shown-agent-statuses';
 /** People in a room. Players returning to their own seat are always let in. */
 export const MAX_ROOM_SESSIONS = 32;
 /** Sockets that opened but have not joined; the oldest makes way for a new one. */
@@ -140,6 +138,12 @@ function identityOf(session: Session): string {
   return session.resumeToken ?? session.id;
 }
 
+/** The secret of the agent a socket waits for, or null for the socket of a person and once the wait is over. */
+function waitingAgentOf(ws: WebSocket): string | null {
+  const attachment = ws.deserializeAttachment();
+  return isObjectRecord(attachment) && typeof attachment.waitingAgent === 'string' ? attachment.waitingAgent : null;
+}
+
 export class RoomDurableObject {
   private readonly state: DurableObjectState;
   private readonly roomState: RoomStateStore;
@@ -157,8 +161,9 @@ export class RoomDurableObject {
   private agents: AgentSeat[] = [];
   private endedAgentGames: EndedAgentGame[] = [];
   private readonly chatLog = new ChatLog();
-  private readonly agentWaiters = new Set<() => void>();
-  /** `agentStatuses` in the last room state. Null after a restart or hibernation: nobody knows what was sent. */
+  /** Sockets on which the Worker waits for an agent's answer, except those about to get another look. */
+  private readonly agentWaiters = new Set<WebSocket>();
+  /** `agentStatuses` in the last room state. Null if there was none yet. */
   private shownAgentStatuses: string | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
@@ -172,12 +177,16 @@ export class RoomDurableObject {
       this.pendingRoomAction = parsePendingRoomAction(
         await this.state.storage.get<unknown>(PENDING_ACTION_STORAGE_KEY),
       );
-      this.sessions.hydrateFromWebSockets(this.state.getWebSockets());
+      const sockets = this.state.getWebSockets();
+      this.sessions.hydrateFromWebSockets(sockets.filter((ws) => !waitingAgentOf(ws)));
+      sockets.filter(waitingAgentOf).forEach((ws) => this.agentWaiters.add(ws));
       this.agents = AgentSeat.parseAll(await this.state.storage.get<unknown>(AGENT_STORAGE_KEY));
       // Before there were exhibitions there was only one, stored by itself.
       const ended = await this.state.storage.get<EndedAgentGame | EndedAgentGame[]>(ENDED_AGENT_GAME_STORAGE_KEY) ?? [];
       this.endedAgentGames = Array.isArray(ended) ? ended : [ended];
       this.chatLog.hydrate(await this.state.storage.get<unknown>(CHAT_STORAGE_KEY));
+      // While agents wait, the room sleeps and wakes all the time. Without this each time would bring a room update.
+      this.shownAgentStatuses = await this.state.storage.get<string>(SHOWN_AGENT_STATUSES_STORAGE_KEY) ?? null;
       const stored = await this.state.storage.get<unknown>(OCCUPANCY_STORAGE_KEY);
       const occupancy = isObjectRecord(stored) ? stored : {};
       this.seats.hydrate(occupancy.seats, this.occupiedSeats(), Date.now());
@@ -197,6 +206,9 @@ export class RoomDurableObject {
     const isUpgrade = request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
     if (!isUpgrade) {
       return new Response('Expected websocket upgrade', { status: 426 });
+    }
+    if (new URL(request.url).pathname === AGENT_REQUEST_PATH) {
+      return this.openAgentWait(request.headers.get(AGENT_SECRET_HEADER) ?? '');
     }
 
     const pair = new WebSocketPair();
@@ -234,6 +246,11 @@ export class RoomDurableObject {
   }
 
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void {
+    if (waitingAgentOf(ws)) {
+      // The Worker has only one thing to say: the time is up.
+      this.lookForWaiter(ws, true);
+      return;
+    }
     const session = this.sessions.get(ws);
     if (!session) {
       return;
@@ -432,6 +449,7 @@ export class RoomDurableObject {
     this.agents = [];
     this.endedAgentGames = [];
     this.chatLog.clear();
+    this.shownAgentStatuses = null;
     this.matched = false;
     this.pendingRoomAction = null;
     await this.state.storage.deleteAlarm();
@@ -439,10 +457,18 @@ export class RoomDurableObject {
   }
 
   webSocketClose(ws: WebSocket, code?: number): void {
+    if (waitingAgentOf(ws)) {
+      this.endAgentWait(ws);
+      return;
+    }
     this.handleDisconnect(ws, code === ROOM_CLOSE_CODES.leave);
   }
 
   webSocketError(ws: WebSocket): void {
+    if (waitingAgentOf(ws)) {
+      this.endAgentWait(ws);
+      return;
+    }
     this.handleDisconnect(ws);
   }
 
@@ -1115,11 +1141,18 @@ export class RoomDurableObject {
     return this.agents.map((agent) => agent.status(now)).join();
   }
 
-  private wakeAgentWaiters(): void {
-    for (const wake of this.agentWaiters) {
-      wake();
+  private noteShownAgentStatuses(statuses: string): void {
+    // A room without agents has nothing to remember.
+    if (statuses !== (this.shownAgentStatuses ?? '')) {
+      this.runInBackground(this.state.storage.put(SHOWN_AGENT_STATUSES_STORAGE_KEY, statuses));
     }
-    this.agentWaiters.clear();
+    this.shownAgentStatuses = statuses;
+  }
+
+  private wakeAgentWaiters(): void {
+    for (const ws of this.agentWaiters) {
+      this.lookForWaiter(ws, false);
+    }
   }
 
   private async persistAgents(): Promise<void> {
@@ -1255,37 +1288,72 @@ export class RoomDurableObject {
       // Answered without a command, which would store an alarm in a room that may not exist.
       return { error: 'invalid-code' };
     }
-    if (request.op !== 'wait') {
-      return this.runCommand(() => this.handleAgentCommand(request));
-    }
+    return this.runCommand(async () => request.op === 'wait'
+      // Only from a Worker of the previous version, during a deploy. Its agent asks again.
+      ? (await this.lookAsWaiter(request.secret, true)).response
+      : this.handleAgentCommand(request));
+  }
 
-    // Wait outside the command queue, so the room goes on while the agent waits.
-    const deadline = Date.now() + AGENT_WAIT_MS;
-    for (let isNewCall = true; ; isNewCall = false) {
-      const { response, isNews } = await this.runCommand(async () => {
-        const agent = this.agentWith(request.secret);
-        const hasNewMessages = agent?.hasNewMessages();
-        const knewEnding = agent?.isReviewing();
-        const response = await this.handleAgentCommand({ ...request, op: 'state' }, isNewCall);
-        const state = response.state;
-        const isIdle = state?.status === 'opponent_turn' || (state?.review === 'open' && knewEnding);
-        return { response, isNews: !!response.error || !isIdle || hasNewMessages };
-      });
-      const remaining = deadline - Date.now();
-      if (isNews || remaining <= 0) {
-        return response;
-      }
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, remaining);
-        const waiters = this.agentWaiters;
-        function done() {
-          clearTimeout(timer);
-          waiters.delete(done);
-          resolve();
-        }
-        waiters.add(done);
-      });
+  /** Answers a waiting agent at once if there is news, or else with a socket for the answer. */
+  private async openAgentWait(secret: string): Promise<Response> {
+    if (!this.knowsAgentSecret(secret)) {
+      return Response.json({ error: 'invalid-code' } satisfies AgentRoomResponse);
     }
+    return this.runCommand(async () => {
+      const { response, isNews } = await this.lookAsWaiter(secret, true);
+      if (isNews) {
+        return Response.json(response);
+      }
+      // Within the command, so that nothing can happen between the look and the wait.
+      const { 0: client, 1: server } = new WebSocketPair();
+      this.state.acceptWebSocket(server);
+      server.serializeAttachment({ waitingAgent: secret });
+      this.agentWaiters.add(server);
+      return new Response(null, { status: 101, webSocket: client });
+    });
+  }
+
+  /** Looks again for a waiting agent and answers it if there is news or its time is up. */
+  private lookForWaiter(ws: WebSocket, isLast: boolean): void {
+    this.agentWaiters.delete(ws);
+    this.runCommand(async () => {
+      const secret = waitingAgentOf(ws);
+      if (!secret) {
+        return;
+      }
+      const { response, isNews } = await this.lookAsWaiter(secret, false);
+      if (isNews || isLast) {
+        this.endAgentWait(ws, response);
+      } else {
+        this.agentWaiters.add(ws);
+      }
+    // The Worker reports a socket that closes without an answer as a failed call.
+    }).catch(() => this.endAgentWait(ws));
+  }
+
+  private endAgentWait(ws: WebSocket, response?: AgentRoomResponse): void {
+    this.agentWaiters.delete(ws);
+    // The socket stays listed until its close is confirmed.
+    ws.serializeAttachment(null);
+    try {
+      if (response) {
+        ws.send(JSON.stringify(response));
+      }
+      ws.close(response ? 1000 : 1011);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  /** The game for a waiting agent, and whether that is news to it. */
+  private async lookAsWaiter(secret: string, isNewCall: boolean): Promise<{ response: AgentRoomResponse; isNews: boolean }> {
+    const agent = this.agentWith(secret);
+    const hasNewMessages = agent?.hasNewMessages();
+    const knewEnding = agent?.isReviewing();
+    const response = await this.handleAgentCommand({ op: 'state', secret }, isNewCall);
+    const state = response.state;
+    const isIdle = state?.status === 'opponent_turn' || (state?.review === 'open' && knewEnding);
+    return { response, isNews: !!response.error || !isIdle || !!hasNewMessages };
   }
 
   private agentWith(secret: string): AgentSeat | undefined {
@@ -1463,7 +1531,7 @@ export class RoomDurableObject {
     const now = Date.now();
     const users = this.roomUsers(now);
     const agentAwaited = this.agents.some((agent) => !agent.isListed(now));
-    this.shownAgentStatuses = this.agentStatuses(now);
+    this.noteShownAgentStatuses(this.agentStatuses(now));
     this.wakeAgentWaiters();
     const fen = this.roomState.getFen();
     const fenHistory = this.roomState.getFenHistory();

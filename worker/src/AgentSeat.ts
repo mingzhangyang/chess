@@ -47,6 +47,8 @@ interface AgentSeatState {
   takeback: 'new' | 'shown' | null;
   /** When a coach learned that the game is over, or the player last wrote after that. Null while the game goes on. */
   reviewFrom: number | null;
+  /** When it called in the last minute. Stored because the room sleeps while the agent waits. */
+  calls: number[];
 }
 
 function createSecret(): string {
@@ -89,13 +91,15 @@ function isUnansweredMessage(value: unknown): value is UnansweredMessage {
 export class AgentSeat {
   private readonly seat: AgentSeatState;
   /** Each seat has its own, so that one agent cannot use up the calls of the other. */
-  private readonly limiter = new SlidingWindowRateLimiter({
-    maxRequests: MAX_CALLS_PER_WINDOW,
-    windowMs: RATE_WINDOW_MS,
-  });
+  private readonly limiter: SlidingWindowRateLimiter;
 
   private constructor(seat: AgentSeatState) {
     this.seat = seat;
+    this.limiter = new SlidingWindowRateLimiter({
+      maxRequests: MAX_CALLS_PER_WINDOW,
+      windowMs: RATE_WINDOW_MS,
+      timestamps: seat.calls,
+    });
   }
 
   /** Reserves `color` for an agent of `inviter`, with a new secret. */
@@ -112,6 +116,7 @@ export class AgentSeat {
       messages: [],
       takeback: null,
       reviewFrom: null,
+      calls: [],
     });
   }
 
@@ -120,7 +125,7 @@ export class AgentSeat {
     if (!isObjectRecord(stored)) {
       return null;
     }
-    const { color, secret, inviter, name, joinedAt, lastSeenAt, activeSince, messages, takeback, role, reviewFrom } = stored;
+    const { color, secret, inviter, name, joinedAt, lastSeenAt, activeSince, messages, takeback, role, reviewFrom, calls } = stored;
     if ((color !== 'w' && color !== 'b') || !isAgentSecret(secret)
       || typeof name !== 'string' || (joinedAt !== null && typeof joinedAt !== 'number')
       || typeof lastSeenAt !== 'number') {
@@ -141,6 +146,7 @@ export class AgentSeat {
       messages: Array.isArray(messages) ? messages.filter(isUnansweredMessage) : [],
       takeback: takeback === 'new' || takeback === 'shown' ? takeback : null,
       reviewFrom: typeof reviewFrom === 'number' ? reviewFrom : null,
+      calls: Array.isArray(calls) ? calls.filter((at) => typeof at === 'number') : [],
     });
   }
 
