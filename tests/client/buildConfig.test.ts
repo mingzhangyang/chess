@@ -51,6 +51,14 @@ test('wrangler deploys the Worker that Cloudflare Workers Builds serves', () => 
   assert.match(source, /^name\s*=\s*"chess"\s*$/m);
 });
 
+test('the Worker answers only at its own domain, not at workers.dev', () => {
+  const source = readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
+  const topLevel = source.slice(0, source.search(/^\[/m));
+
+  assert.match(topLevel, /^workers_dev\s*=\s*false\s*$/m);
+  assert.match(topLevel, /^preview_urls\s*=\s*false\s*$/m);
+});
+
 test('every Durable Object is bound in both environments and has a migration', () => {
   const source = readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
   const worker = readFileSync(path.resolve(process.cwd(), 'worker/src/index.ts'), 'utf8');
