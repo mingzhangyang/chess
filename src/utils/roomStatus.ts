@@ -7,7 +7,7 @@ interface RoomStatus {
   /** Whether a move has been played. */
   started: boolean;
   opponentMissing: boolean;
-  /** Whether the opponent has been in the room since this player entered it. */
+  /** Whether the opponent has been in the room since this player entered it or the game was reset. */
   opponentSeen: boolean;
   /** Whether this player can claim the win over an absent opponent. */
   claim: 'later' | 'now' | null;

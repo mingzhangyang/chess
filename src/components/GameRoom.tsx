@@ -398,6 +398,7 @@ export default function GameRoom({
   const needsNewOpponent = isMatched && (opponentMissing || isGameFinished);
   // Giving up on a present opponent in mid-game takes resigning or leaving the room.
   const canReplaceOpponent = needsNewOpponent || !isGameStarted;
+  const opponentIsCoach = users.some((user) => user.coach && user.color !== myColor);
   const isAgentQuiet = opponentIsAgent && users.some((user) => user.agent && user.quiet);
   const isAwaitingQuietAgent = !isGameFinished && game.turn() !== myColor && isAgentQuiet;
   const canAskOpponent = canRequestRoomAction && !opponentIsAgent;
@@ -418,9 +419,15 @@ export default function GameRoom({
     if (!canRestart || !socket) return;
     premove.cancel();
     socket.emit('request-reset');
+    if (isAgentSeat && (isGameStarted || isGameFinished)) {
+      // Agents stop after a game, and a code is for one game. So the next invite comes right away.
+      inviteAgent(opponentIsCoach ? 'coach' : undefined);
+      agentInviteStep.current = 'close';
+      setShowControls(true);
+    }
     setPendingPromotion(null);
     setIsResultModalOpen(false);
-  }, [canRestart, socket, premove.cancel]);
+  }, [canRestart, inviteAgent, isAgentSeat, isGameFinished, isGameStarted, opponentIsCoach, setShowControls, socket, premove.cancel]);
 
   const requestUndo = useCallback(() => {
     // An agent's player gets no second question, so a double tap must not take back another move.
@@ -525,7 +532,6 @@ export default function GameRoom({
     return displayName(opponent) || t('game.opponentFallback');
   }, [clientId, users, t, displayName]);
 
-  const opponentIsCoach = users.some((user) => user.coach && user.color !== myColor);
   const emptyChatText = t(
     exhibition ? 'agent.emptyExhibitionChat' : opponentIsCoach ? 'agent.emptyCoachChat' : opponentIsAgent ? 'agent.emptyChat' : canInvite ? 'game.emptyChatState' : 'game.emptyChatGreeting',
   );
