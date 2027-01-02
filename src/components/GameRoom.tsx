@@ -31,7 +31,7 @@ import { MobileQuickActionBar } from './MobileQuickActionBar';
 import { MoveHistory, ReviewControls } from './MoveHistory';
 import { useGameReview } from '../hooks/useGameReview';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
-import { replayFenHistory, type FenReplayCache } from '../utils/fenHistoryReplay';
+import { appendFenHistory, replayFenHistory, type FenReplayCache } from '../utils/fenHistoryReplay';
 import { useGameRoomRealtime } from './game-room/hooks/useGameRoomRealtime';
 import { useGameRoomMoveHandlers } from './game-room/hooks/useGameRoomMoveHandlers';
 import { GameResultModal } from './GameResultModal';
@@ -548,7 +548,8 @@ export default function GameRoom({
     reviewLabel: review.label,
     reviewControls: review.end > 0 ? <ReviewControls review={review} /> : null,
     exitReview: isGameFinished || !myColor ? undefined : review.live,
-    captures: review.frame?.captures ?? capturesFromFens(fenHistory),
+    // Your own move is on the board before the room has confirmed it.
+    captures: review.frame?.captures ?? capturesFromFens(appendFenHistory(fenHistory, fenHistory.at(-1), game.fen())),
     inCheck: statusAlert,
     finished: isGameFinished && !review.active,
     // Agents take their time. This tells the audience that the game goes on.
@@ -571,7 +572,7 @@ export default function GameRoom({
         />
       ),
     } : undefined,
-  }), [users, t, fenHistory, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName,
+  }), [users, t, fenHistory, game, review, statusAlert, isGameFinished, myColor, clock, opponentMissing, displayName,
     gameResult, resultLine, canRestart, handleResetGame, exhibition, waitingFor]);
 
   // Only the two players can call each other. Seats are unknown until the room has answered.
