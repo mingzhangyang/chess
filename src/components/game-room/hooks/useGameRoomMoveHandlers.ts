@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { Chess, Square } from 'chess.js';
 import type React from 'react';
 import { vibrateOnMove } from '../../../utils/moveHaptics';
-import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { RealtimeClient } from '../../../utils/realtimeClient';
 import type { LastMove } from '../../../utils/moveHighlights';
 import type { MoveRequestPayload } from '../../../../shared/realtimeProtocol';
@@ -63,7 +63,7 @@ export function useGameRoomMoveHandlers({
   pendingPromotion,
   setPendingPromotion,
 }: UseGameRoomMoveHandlersParams): UseGameRoomMoveHandlersResult {
-  const commitMove = useCallback((sourceSquare: string, targetSquare: string, promotion: PromotionPiece = 'q') => {
+  const commitMove = useCallback((sourceSquare: string, targetSquare: string, promotion: PromotionPiece = 'q', dropped = false) => {
     if (isGameFinished) return false;
     if (!socket || socket.connectionState !== 'connected' || game.turn() !== myColor) {
       return false;
@@ -96,7 +96,7 @@ export function useGameRoomMoveHandlers({
         optimisticFen: newGame.fen(),
         lastMove: nextLastMove,
       };
-      playMoveSound(getMoveSoundKind(newGame, move, fenHistory));
+      playMoveSound(getMoveSoundKind(newGame, move, fenHistory), captureSoundDelay(move, { dropped }));
       socket.emit('chess-move', { requestId, fen: newGame.fen() } satisfies MoveRequestPayload);
       vibrateOnMove();
       return true;
@@ -180,7 +180,7 @@ export function useGameRoomMoveHandlers({
       setMoveFrom(null);
       return false;
     }
-    return commitMove(sourceSquare, targetSquare);
+    return commitMove(sourceSquare, targetSquare, 'q', true);
   }, [commitMove, game, isGameFinished, isLegalCandidate, myColor, pendingPromotion, setMoveFrom, setPendingPromotion, socket, triggerInvalidMove]);
 
   const onPromotionSelect = useCallback((promotion: PromotionPiece) => {

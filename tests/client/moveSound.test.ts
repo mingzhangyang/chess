@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Chess } from 'chess.js';
-import { getMoveSoundKind } from '../../src/utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind } from '../../src/utils/moveSound';
 
 test('quiet moves, ordinary captures and en passant have their own cues', () => {
   const quiet = new Chess();
@@ -56,4 +56,26 @@ test('multiplayer recognizes threefold repetition from server history and optimi
   assert.equal(getMoveSoundKind(fenOnly, lastMove, positions), 'game-over');
   assert.equal(getMoveSoundKind(fenOnly, lastMove, positions.slice(0, -1)), 'game-over');
   assert.equal(getMoveSoundKind(new Chess(positions[4]), null, positions.slice(0, 5)), 'move');
+});
+
+test('a capture is heard when the piece arrives, unless it is already there', () => {
+  const game = new Chess();
+  for (const san of ['e4', 'd5']) game.move(san);
+  const capture = game.move('exd5');
+  const delay = captureSoundDelay(capture);
+  // Shorter than the slide of the piece, as starting to play takes time too.
+  assert.ok(delay >= 80 && delay <= 130, `${delay} ms`);
+  assert.equal(captureSoundDelay(capture, { dropped: true }), 0);
+  assert.equal(captureSoundDelay(capture, { dropped: false }), delay);
+  assert.equal(captureSoundDelay(game.move('e6')), 0);
+  assert.equal(captureSoundDelay(null), 0);
+
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { matchMedia: () => ({ matches: true }) } });
+  try {
+    assert.equal(captureSoundDelay(capture), 0, 'nothing slides with reduced motion');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });

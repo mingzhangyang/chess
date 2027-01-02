@@ -11,7 +11,7 @@ import { pickOpponentName } from '../utils/opponentName';
 import { useSinglePlayerAi } from '../hooks/useSinglePlayerAi';
 import { prepareSinglePlayerMove, type PreparedSinglePlayerMove } from '../utils/prepareSinglePlayerMove';
 import { vibrateOnMove } from '../utils/moveHaptics';
-import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { useBoardFeedback } from '../hooks/useBoardFeedback';
 import { BoardStage } from './BoardStage';
 import { PgnExport } from './PgnExport';
@@ -282,7 +282,7 @@ export default function SinglePlayerRoom({
 
   const onAiMove = useCallback((nextGame: Chess, move: Move) => {
     applyGameState(nextGame, move);
-    playMoveSound(getMoveSoundKind(nextGame, move));
+    playMoveSound(getMoveSoundKind(nextGame, move), captureSoundDelay(move));
   }, [applyGameState]);
 
   const aiTuning = useMemo<Partial<AiTuning>>(() => {
@@ -351,6 +351,7 @@ export default function SinglePlayerRoom({
     targetSquare: string,
     promotion: PromotionPiece = 'q',
     validated?: PreparedSinglePlayerMove,
+    dropped = false,
   ) => {
     try {
       // A click or drop already validated its move. Reuse the prepared clone
@@ -366,7 +367,7 @@ export default function SinglePlayerRoom({
       if (aiComputeError) retryComputerMove();
       setMoveFrom(null);
       setPendingPromotion(null);
-      playMoveSound(getMoveSoundKind(prepared.game, prepared.move));
+      playMoveSound(getMoveSoundKind(prepared.game, prepared.move), captureSoundDelay(prepared.move, { dropped }));
       vibrateOnMove();
       return true;
     } catch {
@@ -439,7 +440,7 @@ export default function SinglePlayerRoom({
         return false;
       }
 
-      return commitPlayerMove(sourceSquare, targetSquare, 'q', prepared);
+      return commitPlayerMove(sourceSquare, targetSquare, 'q', prepared, true);
     } catch {
       triggerInvalidMove(targetSquare);
       return false;

@@ -23,6 +23,7 @@ Revised from PR #38. The lobby and single-player controls are the primary scope.
 - The AI style is a segmented control under Advanced AI settings, whose row shows the current style. White on the dark theme’s teal had only 1.86:1 contrast, so a selected segment is raised instead of tinted.
 - Keep one Tab stop across the whole board, including the drag handles injected by react-chessboard. Arrow keys follow the displayed orientation and stop at edges. Enter or Space selects a piece and then its destination. Tab leaves the board. Keep pointer dragging available.
 - While the computer is thinking, Undo cancels the outstanding request and retracts the player’s move. After a reply it retracts both plies. A computer opening alone cannot be undone. This uses the existing cancellation path. Forcing an immediate engine reply would require a separate contract for partial search results.
+- A taken piece is pushed off its square in the direction of the attack and fades within 0.4 seconds, on every board that plays moves. A fade in place would stay hidden behind the piece that takes, above all in the 2.5D view. The sound of a capture waits until the pieces meet, and a dropped piece takes at once. Reduced motion shows neither the slide nor the push.
 - Keep elapsed time and promotion labels at least 0.75rem. Retain reduced motion, safe-area padding and the elapsed-time cue.
 
 ## Reset and exit

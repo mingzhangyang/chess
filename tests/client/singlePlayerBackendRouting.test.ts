@@ -74,7 +74,7 @@ test('player clicks and drops reuse a prepared move rather than repeating histor
   const source = readFileSync(singlePlayerPath, 'utf8');
   assert.match(source, /const prepared = validated \?\? prepareSinglePlayerMove\(game, sourceSquare, targetSquare, promotion\)/);
   assert.match(source, /commitPlayerMove\(moveFrom, square, 'q', prepared\)/);
-  assert.match(source, /commitPlayerMove\(sourceSquare, targetSquare, 'q', prepared\)/);
+  assert.match(source, /commitPlayerMove\(sourceSquare, targetSquare, 'q', prepared, true\)/);
 });
 
 test('single-player UI delegates all AI worker orchestration without importing search runtime', () => {
@@ -82,8 +82,8 @@ test('single-player UI delegates all AI worker orchestration without importing s
   const hook = readFileSync(aiHookPath, 'utf8');
   assert.match(ui, /\} = useSinglePlayerAi\(\{/);
   assert.match(ui, /const onAiMove = useCallback\(\(nextGame: Chess, move: Move\) => \{/);
-  assert.match(ui, /playMoveSound\(getMoveSoundKind\(nextGame, move\)\)/);
-  assert.match(ui, /playMoveSound\(getMoveSoundKind\(prepared\.game, prepared\.move\)\)/);
+  assert.match(ui, /playMoveSound\(getMoveSoundKind\(nextGame, move\), captureSoundDelay\(move\)\)/);
+  assert.match(ui, /playMoveSound\(getMoveSoundKind\(prepared\.game, prepared\.move\), captureSoundDelay\(prepared\.move, \{ dropped \}\)\)/);
   assert.doesNotMatch(ui, /new Worker\(|AiWorkerClient/);
   assert.doesNotMatch(ui, /import \{[^\n]*\} from '\.\.\/utils\/chessAI'/);
   assert.match(hook, /new Worker\(new URL\('\.\.\/workers\/chessAiWorker\.ts', import\.meta\.url\)/);

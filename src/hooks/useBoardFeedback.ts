@@ -1,14 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PieceHandlerArgs } from 'react-chessboard';
 import { boardMotionOptions } from '../utils/moveHighlights';
-
-const motion = typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const prefersReducedMotion = () => motion?.matches ?? false;
-
-function subscribeToMotionChange(update: () => void) {
-  motion?.addEventListener('change', update);
-  return () => motion?.removeEventListener('change', update);
-}
+import { prefersReducedMotion, subscribeToMotionChange } from '../utils/reducedMotion';
 
 export function useBoardFeedback(
   draggableColor: 'w' | 'b' | null,

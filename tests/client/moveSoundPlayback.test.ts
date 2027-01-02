@@ -20,7 +20,8 @@ test('all new effects are short, valid PCM WAV files and unused tracks are remov
   assert.equal(existsSync(path.resolve(process.cwd(), 'public', 'fahhhahahahah.mp3')), false);
 });
 
-test('playback reuses audio objects, stops overlapping cues, and respects mute', () => {
+test('playback reuses audio objects, stops overlapping cues, and respects mute', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const originalAudio = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
   const sounds: FakeAudio[] = [];
@@ -64,8 +65,26 @@ test('playback reuses audio objects, stops overlapping cues, and respects mute',
     playMoveSound('capture');
     assert.equal(sounds.length, 5, 'repeat playback reuses an audio element');
     assert.equal(sounds[1].plays, 2);
+
+    playMoveSound('capture', 100);
+    context.mock.timers.tick(99);
+    assert.equal(sounds[1].plays, 2, 'a delayed cue waits');
+    context.mock.timers.tick(1);
+    assert.equal(sounds[1].plays, 3);
+    playMoveSound('capture', 100);
+    playMoveSound('move');
+    context.mock.timers.tick(100);
+    assert.equal(sounds[1].plays, 3, 'the next cue replaces one that still waits');
+    playMoveSound('capture', 100);
     setMoveSoundEnabled(false);
-    assert.equal(sounds[1].pauses, 2);
+    context.mock.timers.tick(100);
+    assert.equal(sounds[1].plays, 3, 'mute also applies to a cue that waits');
+    setMoveSoundEnabled(true);
+
+    playMoveSound('capture');
+    const pauses = sounds[1].pauses;
+    setMoveSoundEnabled(false);
+    assert.equal(sounds[1].pauses, pauses + 1);
     playMoveSound('game-over');
     assert.equal(sounds[3].plays, 1, 'mute suppresses end-game audio too');
     assert.equal(saved.get('chess:move-sound-enabled'), 'false');
