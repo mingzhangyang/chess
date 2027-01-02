@@ -13,7 +13,7 @@ import { capturesFromMoves } from '../utils/boardPlayers';
 import { DARK_SQUARE_STYLE, LIGHT_SQUARE_STYLE } from '../utils/boardStyles';
 import { getFenMoveCounter } from '../utils/gameStartFen';
 import { loadGuessGame } from '../utils/guessGame';
-import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { BoardStage } from './BoardStage';
 import { MobileQuickActionBar } from './MobileQuickActionBar';
@@ -57,7 +57,7 @@ export default function FamousGameViewer({ game, onLeave, onNext, onPractice }: 
     shownPly.current = review.index;
     if (review.index !== previous + 1) return;
     const move = moves[review.index - 1];
-    playMoveSound(getMoveSoundKind(new Chess(move.after), move));
+    playMoveSound(getMoveSoundKind(new Chess(move.after), move), captureSoundDelay(move));
   }, [moves, review.index]);
 
   const togglePlay = () => {

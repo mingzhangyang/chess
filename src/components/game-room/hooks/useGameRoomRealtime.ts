@@ -9,7 +9,7 @@ import { appendFenHistory } from '../../../utils/fenHistoryReplay';
 import { mergeChatHistory } from '../../../utils/chatHistory';
 import { roomStateKeepsPremove } from '../../../utils/premove';
 import { deriveLastMoveFromFen, deriveMoveFromFen } from '../../../utils/lastMove';
-import { getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind, playMoveSound } from '../../../utils/moveSound';
 import type { LastMove } from '../../../utils/moveHighlights';
 import type { LiveClock } from '../../../utils/clock';
 import type { RealtimeClient } from '../../../utils/realtimeClient';
@@ -412,7 +412,7 @@ export function useGameRoomRealtime({
         if (playedMove && (!clientIdRef.current || actorId !== clientIdRef.current)) {
           // Local optimistic moves have already sounded. Never replay
           // their server broadcast, including an end-of-game broadcast.
-          playMoveSound(getMoveSoundKind(syncedGame, playedMove, nextHistory));
+          playMoveSound(getMoveSoundKind(syncedGame, playedMove, nextHistory), captureSoundDelay(playedMove));
         }
         setGame(syncedGame);
         setFenHistory(nextHistory);

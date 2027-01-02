@@ -1,5 +1,6 @@
 import type { Chess, Move } from 'chess.js';
 import { describeGameResult } from './gameResult';
+import { prefersReducedMotion } from './reducedMotion';
 
 export type MoveSoundKind = 'move' | 'capture' | 'check' | 'game-over';
 type SoundKind = MoveSoundKind | 'match-found';
@@ -14,8 +15,11 @@ const SOUND_ASSETS: Record<SoundKind, string> = {
 
 const soundPlayers = new Map<SoundKind, HTMLAudioElement>();
 let activeSound: HTMLAudioElement | null = null;
+let waitingSound: ReturnType<typeof setTimeout> | undefined;
 let cachedEnabled: boolean | null = null;
 const MOVE_SOUND_ENABLED_KEY = 'chess:move-sound-enabled';
+/** From the start of a move until the sliding piece hits the other one (see boardAppearance.css). */
+const CAPTURE_SOUND_DELAY_MS = 100;
 
 /** One cue per move, with the most important event taking precedence. */
 export function getMoveSoundKind(
@@ -29,6 +33,14 @@ export function getMoveSoundKind(
   if (game.isCheck()) return 'check';
   if (move?.captured) return 'capture'; // Also covers en passant.
   return 'move';
+}
+
+/** How long the sound of a move waits, so that a capture is heard when it is seen. */
+export function captureSoundDelay(
+  move: Pick<Move, 'captured'> | null | undefined,
+  { dropped = false }: { dropped?: boolean } = {},
+): number {
+  return move?.captured && !dropped && !prefersReducedMotion() ? CAPTURE_SOUND_DELAY_MS : 0;
 }
 
 function readMoveSoundEnabled(): boolean {
@@ -64,7 +76,13 @@ export function setMoveSoundEnabled(enabled: boolean): void {
   }
 }
 
-export function playMoveSound(kind: SoundKind = 'move'): void {
+export function playMoveSound(kind: SoundKind = 'move', delayMs = 0): void {
+  // Like a sound that is playing, one that still waits gives way to the next.
+  clearTimeout(waitingSound);
+  if (delayMs > 0) {
+    waitingSound = setTimeout(playMoveSound, delayMs, kind);
+    return;
+  }
   if (typeof window === 'undefined' || typeof Audio === 'undefined' || !readMoveSoundEnabled()) {
     return;
   }

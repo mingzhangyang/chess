@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ChessboardOptions } from 'react-chessboard';
 import { Chess, type Square } from 'chess.js';
 import { ArrowRight, Lightbulb, LogOut, Play, RotateCcw, SkipBack } from 'lucide-react';
@@ -22,7 +22,7 @@ import {
   type GuessState,
 } from '../utils/guessGame';
 import { vibrateOnMove } from '../utils/moveHaptics';
-import { getMoveSoundKind, playMoveSound } from '../utils/moveSound';
+import { captureSoundDelay, getMoveSoundKind, playMoveSound } from '../utils/moveSound';
 import { getBrowserStorage } from '../utils/singlePlayerSavedGame';
 import { AccessibleChessboard } from './AccessibleChessboard';
 import { BoardStage } from './BoardStage';
@@ -84,10 +84,12 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
     return () => window.clearTimeout(timer);
   }, [replying]);
 
+  const dropped = useRef(false);
   useEffect(() => {
     if (state.ply === guess.startPly) return;
     const move = guess.moves[state.ply - 1];
-    playMoveSound(getMoveSoundKind(new Chess(move.after), move));
+    playMoveSound(getMoveSoundKind(new Chess(move.after), move), captureSoundDelay(move, { dropped: dropped.current }));
+    dropped.current = false;
   }, [guess, state.ply]);
 
   useEffect(() => {
@@ -121,7 +123,8 @@ export default function FamousGameRoom({ game, onLeave, onNext }: FamousGameRoom
       setMoveFrom(null);
       return false;
     }
-    return tryMove(sourceSquare, targetSquare);
+    dropped.current = tryMove(sourceSquare, targetSquare);
+    return dropped.current;
   }, [canMove, tryMove]);
 
   const restart = () => {
