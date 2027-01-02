@@ -44,7 +44,7 @@
 
 /* A hit goes to the square under the pointer, not to a taller piece in front of
    it. The box around the piece stands in for the piece itself. */
-[data-board-view="tilted"] .sculpted-piece { overflow: visible; }
+.sculpted-piece { overflow: visible; }
 [data-board-view="tilted"] [data-piece] { pointer-events: none; }
 [data-board-view="tilted"] [data-board-cell] > :has(> [data-piece]) {
   cursor: grab;
@@ -58,7 +58,7 @@
 }
 /* react-chessboard measures a square on the screen to know how far a piece has
    to slide, but moves it within the plane, where all squares are equally wide. */
-[data-board-view="tilted"] [data-board-cell] :is([data-piece], .captured-piece > span) { scale: calc(1 / var(--box-width)); }
+[data-board-view="tilted"] [data-board-cell] [data-piece] { scale: calc(1 / var(--box-width)); }
 [data-board-view="tilted"] [data-board-cell] .sculpted-piece { scale: var(--box-width); }
 
 /* The board in the lobby places its pieces by itself. */

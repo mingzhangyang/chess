@@ -2,6 +2,7 @@ import React, { createContext, useEffect, useRef, useState } from 'react';
 import { ArrowDownUp, Check, Ellipsis, Eraser, Expand, Pencil, Share2, Shrink } from 'lucide-react';
 import type { Color } from 'chess.js';
 import { useI18n } from '../i18n/I18nContext';
+import type { Drop, TakenPiece } from '../utils/capture';
 import { sharePosition, type ShareResult } from '../utils/sharePosition';
 
 const labels = {
@@ -19,6 +20,10 @@ interface BoardView {
   exitReview?: () => void;
   drawing: boolean;
   cleared: number;
+  /** What the latest move took. The piece itself may still be on the board. */
+  taken: TakenPiece | null;
+  /** Tells that the move about to be shown was dropped there, so that nothing slides. */
+  setDrop: (drop: Drop) => void;
 }
 export const BoardViewContext = createContext<BoardView | null>(null);
 

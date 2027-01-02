@@ -3,9 +3,11 @@ import { BoardTools, BoardViewContext } from './BoardTools';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Color, PieceSymbol } from 'chess.js';
 import { BoardPiece } from './BoardPiece';
+import { LeavingPiece } from './LeavingPiece';
 import { useI18n } from '../i18n/I18nContext';
 import { useMaxBoardSize } from '../utils/useMaxBoardSize';
 import { useBoardTilt } from '../hooks/useBoardAppearance';
+import { useTakenPieces } from '../hooks/useTakenPieces';
 import { countOnce } from '../utils/usage';
 import { materialBalance, type Captures } from '../utils/boardPlayers';
 import { AiThinkingActivity } from './AiThinkingIndicator';
@@ -54,7 +56,8 @@ const RESULT_ICONS: Record<GameOutcome, typeof Trophy> = {
 
 const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
-function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color }) {
+/** The pieces of a color that the other side took. One that is still on its way has a place, but does not count yet. */
+function CapturedPieces({ pieces, color, arriving }: { pieces: PieceSymbol[]; color: Color; arriving?: string }) {
   const { t } = useI18n();
   if (!pieces.length) return null;
   return (
@@ -64,13 +67,15 @@ function CapturedPieces({ pieces, color }: { pieces: PieceSymbol[]; color: Color
         const count = pieces.filter(piece => piece === type).length;
         if (!count) return null;
         const label = t('game.pieces.' + pieceNames[type]);
+        const piece = color + type.toUpperCase();
+        const arrived = piece === arriving ? count - 1 : count;
         return (
           <span key={type} title={label} className="inline-flex items-center text-xs font-semibold tabular-nums">
             <span className="sr-only">{label}</span>
-            <span aria-hidden="true" className="size-4 md:size-5">
+            <span aria-hidden="true" data-captures={piece} className={`size-4 md:size-5 ${arrived ? '' : 'invisible'}`}>
               <BoardPiece color={color} type={type} />
             </span>
-            {count > 1 && count}
+            {arrived > 1 && arrived}
           </span>
         );
       })}
@@ -122,9 +127,10 @@ export function BoardStage({
   const [drawing, setDrawing] = useState(false);
   const [cleared, setCleared] = useState(0);
   const bottom = flipped ? (playerSide === 'w' ? 'b' : 'w') : playerSide;
+  const { latest, leaving, arrived, setDrop } = useTakenPieces(fen);
   const view = React.useMemo(() => ({
-    bottom, drawing, cleared, reviewing: !!reviewLabel, exitReview,
-  }), [bottom, drawing, cleared, reviewLabel, exitReview]);
+    bottom, drawing, cleared, reviewing: !!reviewLabel, exitReview, taken: latest, setDrop,
+  }), [bottom, drawing, cleared, reviewLabel, exitReview, latest, setDrop]);
   const { t } = useI18n();
   const viewport = useRef<HTMLDivElement>(null);
   const tilt = useBoardTilt();
@@ -162,7 +168,7 @@ export function BoardStage({
             <span aria-hidden="true">½</span><span className="sr-only">{t('result.draw')}</span>
           </span>
         )}
-        <CapturedPieces pieces={captures[color]} color={color === 'w' ? 'b' : 'w'} />
+        <CapturedPieces pieces={captures[color]} color={color === 'w' ? 'b' : 'w'} arriving={leaving[color]?.piece} />
         {ahead > 0 && (
           <span className="text-xs font-bold tabular-nums text-[var(--accent)]" title={t('game.materialLead')}>
             <span className="sr-only">{t('game.materialLead')}</span>+{ahead}
@@ -206,6 +212,9 @@ export function BoardStage({
             </div>
           </div>
           {player(bottom)}
+          {(['w', 'b'] as const).map(side => leaving[side] && (
+            <LeavingPiece key={leaving[side].id} taken={leaving[side]} bottom={bottom} onArrived={arrived} />
+          ))}
         </div>
       </div>
     </div>
